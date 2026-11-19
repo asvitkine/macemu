@@ -54,6 +54,9 @@ extern void ether_packet_received(mblk_t *mp);
 
 extern void EtherResetCachedAllocation(void);
 
+extern bool ether_start_udp_thread(int socket_fd);
+extern void ether_stop_udp_thread(void);
+
 extern bool ether_driver_opened;
 
 // Ethernet packet allocator (optimized for 32-bit platforms in real addressing mode)
