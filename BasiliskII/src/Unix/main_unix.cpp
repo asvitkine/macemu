@@ -92,6 +92,7 @@ using std::string;
 #include "emul_op.h"
 #include "prefs.h"
 #include "prefs_editor.h"
+#include "vm_bundle.h"
 #include "macos_util.h"
 #include "user_strings.h"
 #include "version.h"
@@ -446,6 +447,7 @@ int main(int argc, char **argv)
 	int ret;
 #endif
 	const char *vmdir = NULL;
+	static std::string vmdir_storage;
 	char str[256];
 
 	// Initialize variables
@@ -526,6 +528,29 @@ int main(int argc, char **argv)
 			// Alternative commands to enter the GUI
 			use_gui = true;
 			argv[i] = NULL;
+		} else if (strcmp(argv[i], "--vmdir") == 0) {
+			argv[i++] = NULL;
+			if (i < argc) {
+				vmdir_storage = CanonicalizeVmDir(argv[i]);
+				vmdir = vmdir_storage.c_str();
+				argv[i] = NULL;
+				printf("Using %s as vmdir.\n", vmdir);
+				if (chdir(vmdir)) {
+					fprintf(stderr, "Failed to chdir to %s.\n", vmdir);
+					exit(1);
+				}
+			}
+		} else if (argv[i][0] != '-' && vmdir == NULL &&
+		           (i == 1 || argv[i - 1] == NULL || argv[i - 1][0] != '-') &&
+		           IsVmBundleDir(argv[i])) {
+			vmdir_storage = CanonicalizeVmDir(argv[i]);
+			vmdir = vmdir_storage.c_str();
+			argv[i] = NULL;
+			printf("Using %s as vmdir.\n", vmdir);
+			if (chdir(vmdir)) {
+				fprintf(stderr, "Failed to chdir to %s.\n", vmdir);
+				exit(1);
+			}
 		}
 		
 #if defined(__APPLE__) && defined(__MACH__)
@@ -565,6 +590,7 @@ int main(int argc, char **argv)
 	}
 
 	// Read preferences
+	SetXPRAMVmDir(vmdir);
 	PrefsInit(vmdir, argc, argv);
 	// Only use nogui preference if not passed as command line argument
 	if (use_gui == -1)
@@ -626,6 +652,13 @@ int main(int argc, char **argv)
 
 	// Init system routines
 	SysInit();
+
+#if SDL_PLATFORM_MACOS
+	if (!vmdir) {
+		extern void set_current_directory();
+		set_current_directory();
+	}
+#endif
 
 #ifdef ENABLE_GTK3
 	if (!gui_connection) {
@@ -749,11 +782,6 @@ int main(int argc, char **argv)
 #if REAL_ADDRESSING
 	RAMBaseMac = Host2MacAddr(RAMBaseHost);
 	ROMBaseMac = Host2MacAddr(ROMBaseHost);
-#endif
-
-#if SDL_PLATFORM_MACOS
-	extern void set_current_directory();
-	set_current_directory();
 #endif
 
 	// Get rom file path from preferences

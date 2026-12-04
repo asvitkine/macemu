@@ -27,6 +27,7 @@
 typedef std::basic_string<TCHAR> tstring;
 
 #include "prefs.h"
+#include "util_windows.h"
 
 
 // Platform-specific preferences items
@@ -73,7 +74,12 @@ static tstring prefs_path;
 void LoadPrefs(const char *vmdir)
 {
 	// Construct prefs path
-	if (UserPrefsPath.empty()) {
+	if (vmdir && *vmdir) {
+		prefs_path = to_tstring(vmdir);
+		if (!prefs_path.empty() && prefs_path.back() != TEXT('\\') && prefs_path.back() != TEXT('/'))
+			prefs_path += TEXT('\\');
+		prefs_path += TEXT("prefs");
+	} else if (UserPrefsPath.empty()) {
 		int pwd_len = GetCurrentDirectory(0, NULL);
 		prefs_path.resize(pwd_len);
 		pwd_len = GetCurrentDirectory(pwd_len, &prefs_path.front());

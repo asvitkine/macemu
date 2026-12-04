@@ -44,6 +44,7 @@
 #include "vm_alloc.h"
 #include "sigsegv.h"
 #include "util_windows.h"
+#include "vm_bundle.h"
 //#include "kernel_windows.h"
 
 #define DEBUG 0
@@ -172,6 +173,8 @@ static void usage(const char *prg_name)
 int main(int argc, char **argv)
 {
 	char str[256];
+	const char *vmdir = NULL;
+	static std::string vmdir_storage;
 	int16 i16;
 	HANDLE rom_fh;
 	const char *rom_path;
@@ -199,6 +202,27 @@ int main(int argc, char **argv)
 				UserPrefsPath = to_tstring(argv[i]);
 				argv[i] = NULL;
 			}
+		} else if (strcmp(argv[i], "--vmdir") == 0) {
+			argv[i++] = NULL;
+			if (i < argc) {
+				vmdir_storage = CanonicalizeVmDir(argv[i]);
+				vmdir = vmdir_storage.c_str();
+				argv[i] = NULL;
+				if (!SetCurrentDirectoryA(vmdir)) {
+					fprintf(stderr, "Failed to chdir to %s.\n", vmdir);
+					exit(1);
+				}
+			}
+		} else if (argv[i][0] != '-' && vmdir == NULL &&
+		           (i == 1 || argv[i - 1] == NULL || argv[i - 1][0] != '-') &&
+		           IsVmBundleDir(argv[i])) {
+			vmdir_storage = CanonicalizeVmDir(argv[i]);
+			vmdir = vmdir_storage.c_str();
+			argv[i] = NULL;
+			if (!SetCurrentDirectoryA(vmdir)) {
+				fprintf(stderr, "Failed to chdir to %s.\n", vmdir);
+				exit(1);
+			}
 		}
 	}
 
@@ -217,7 +241,8 @@ int main(int argc, char **argv)
 	}
 
 	// Read preferences
-	PrefsInit(NULL, argc, argv);
+	SetXPRAMVmDir(vmdir);
+	PrefsInit(vmdir, argc, argv);
 
 	for (int i=1; i<argc; i++) {
 		if (argv[i][0] == '-') {
@@ -419,7 +444,7 @@ int main(int argc, char **argv)
 	timer_init();
 
 	// Initialize everything
-	if (!InitAll(NULL))
+	if (!InitAll(vmdir))
 		goto quit;
 	D(bug("Initialization complete\n"));
 
