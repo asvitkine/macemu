@@ -52,7 +52,7 @@ GRESOURCE_XML = ui/basiliskii.gresource.xml
 XPLAT_SRCS = ../CrossPlatform/vm_alloc.cpp ../CrossPlatform/sigsegv.cpp ../CrossPlatform/video_blit.cpp
 
 ## Files
-SRCS = ../main.cpp ../prefs.cpp ../prefs_items.cpp \
+SRCS = ../main.cpp ../prefs.cpp ../prefs_items.cpp ../vm_bundle.cpp \
     sys_unix.cpp ../rom_patches.cpp ../slot_rom.cpp ../rsrc_patches.cpp \
     ../emul_op.cpp ../macos_util.cpp ../xpram.cpp xpram_unix.cpp ../timer.cpp \
     timer_unix.cpp ../adb.cpp ../serial.cpp ../ether.cpp \

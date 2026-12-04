@@ -44,6 +44,7 @@
 #include "vm_alloc.h"
 #include "sigsegv.h"
 #include "util_windows.h"
+#include "vm_bundle.h"
 //#include "kernel_windows.h"
 
 #define DEBUG 0
@@ -172,6 +173,7 @@ static void usage(const char *prg_name)
 int main(int argc, char **argv)
 {
 	char str[256];
+	const char *vmdir = NULL;
 	int16 i16;
 	HANDLE rom_fh;
 	const char *rom_path;
@@ -199,6 +201,8 @@ int main(int argc, char **argv)
 				UserPrefsPath = to_tstring(argv[i]);
 				argv[i] = NULL;
 			}
+		} else if (TryConsumeVmDirArg(argc, argv, i, &vmdir)) {
+			// handled
 		}
 	}
 
@@ -216,8 +220,12 @@ int main(int argc, char **argv)
 		}
 	}
 
+	if (vmdir)
+		vmdir = EnterVmBundleDir(vmdir);
+
 	// Read preferences
-	PrefsInit(NULL, argc, argv);
+	SetXPRAMVmDir(vmdir);
+	PrefsInit(vmdir, argc, argv);
 
 	for (int i=1; i<argc; i++) {
 		if (argv[i][0] == '-') {
@@ -419,7 +427,7 @@ int main(int argc, char **argv)
 	timer_init();
 
 	// Initialize everything
-	if (!InitAll(NULL))
+	if (!InitAll(vmdir))
 		goto quit;
 	D(bug("Initialization complete\n"));
 

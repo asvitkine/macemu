@@ -32,6 +32,19 @@ using std::string;
 // XPRAM file name, set by LoadPrefs() in prefs_unix.cpp
 string xpram_name;
 
+void SetXPRAMVmDir(const char *vmdir)
+{
+	if (vmdir && *vmdir) {
+#if POWERPC_ROM
+		xpram_name = string(vmdir) + "/nvram";
+#else
+		xpram_name = string(vmdir) + "/xpram";
+#endif
+	} else {
+		xpram_name.clear();
+	}
+}
+
 /*
  *  Load XPRAM from settings file
  */
@@ -100,6 +113,19 @@ static void build_default_xpram_path(void)
 	}
 }
 
+void SetXPRAMVmDir(const char *vmdir)
+{
+	if (vmdir && *vmdir) {
+#if POWERPC_ROM
+		snprintf(xpram_path, sizeof(xpram_path), "%s/nvram", vmdir);
+#else
+		snprintf(xpram_path, sizeof(xpram_path), "%s/xpram", vmdir);
+#endif
+	} else {
+		xpram_path[0] = 0;
+	}
+}
+
 
 /*
  *  Load XPRAM from settings file
@@ -107,13 +133,9 @@ static void build_default_xpram_path(void)
 
 void LoadXPRAM(const char *vmdir)
 {
-	if (vmdir) {
-#if POWERPC_ROM
-		snprintf(xpram_path, sizeof(xpram_path), "%s/nvram", vmdir);
-#else
-		snprintf(xpram_path, sizeof(xpram_path), "%s/xpram", vmdir);
-#endif
-	} else {
+	if (vmdir && *vmdir) {
+		SetXPRAMVmDir(vmdir);
+	} else if (xpram_path[0] == 0) {
 		build_default_xpram_path();
 	}
 

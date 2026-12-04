@@ -51,6 +51,7 @@
     <ClCompile Include="..\main.cpp" />
     <ClCompile Include="..\prefs.cpp" />
     <ClCompile Include="..\prefs_items.cpp" />
+    <ClCompile Include="..\vm_bundle.cpp" />
     <ClCompile Include="..\rom_patches.cpp" />
     <ClCompile Include="..\rsrc_patches.cpp" />
     <ClCompile Include="..\scsi.cpp" />
@@ -176,6 +177,7 @@
     <ClInclude Include="..\include\main.h" />
     <ClInclude Include="..\include\pict.h" />
     <ClInclude Include="..\include\prefs.h" />
+    <ClInclude Include="..\include\vm_bundle.h" />
     <ClInclude Include="..\include\prefs_editor.h" />
     <ClInclude Include="..\include\rom_patches.h" />
     <ClInclude Include="..\include\rsrc_patches.h" />

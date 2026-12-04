@@ -89,6 +89,7 @@ prefs_desc common_prefs_items[] = {
 	{"delay", TYPE_INT32, false,	"additional delay [uS] every 64k instructions"},
 	{"init_grab", TYPE_BOOLEAN, false,	"initially grabbing mouse"},
 	{"xpram", TYPE_STRING, false, "path of xpram file"},
+	{"arch", TYPE_STRING, false, "VM architecture hint (68k or ppc)"},
 	{NULL, TYPE_END, false, NULL} // End of list
 };
 
