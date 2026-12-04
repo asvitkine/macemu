@@ -55,6 +55,8 @@ static string prefs_path;
 void LoadPrefs(const char *vmdir)
 {
 	if (vmdir) {
+		extern void SetXPRAMVmDir(const char *vmdir);
+		SetXPRAMVmDir(vmdir);
 		prefs_path = string(vmdir) + '/' + string("prefs");
 		FILE *prefs = fopen(prefs_path.c_str(), "r");
 		if (!prefs) {

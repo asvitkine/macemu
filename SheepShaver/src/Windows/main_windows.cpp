@@ -44,6 +44,7 @@
 #include "vm_alloc.h"
 #include "sigsegv.h"
 #include "util_windows.h"
+#include "vm_bundle.h"
 //#include "kernel_windows.h"
 
 #define DEBUG 0
@@ -172,6 +173,8 @@ static void usage(const char *prg_name)
 int main(int argc, char **argv)
 {
 	char str[256];
+	const char *vmdir = NULL;
+	static std::string vmdir_storage;
 	int16 i16;
 	HANDLE rom_fh;
 	const char *rom_path;
@@ -199,6 +202,25 @@ int main(int argc, char **argv)
 				UserPrefsPath = to_tstring(argv[i]);
 				argv[i] = NULL;
 			}
+		} else if (strcmp(argv[i], "--vmdir") == 0) {
+			argv[i++] = NULL;
+			if (i < argc) {
+				vmdir_storage = CanonicalizeVmDir(argv[i]);
+				vmdir = vmdir_storage.c_str();
+				argv[i] = NULL;
+				if (!SetCurrentDirectoryA(vmdir)) {
+					fprintf(stderr, "Failed to chdir to %s.\n", vmdir);
+					exit(1);
+				}
+			}
+		} else if (argv[i][0] != '-' && vmdir == NULL && IsVmBundleDir(argv[i])) {
+			vmdir_storage = CanonicalizeVmDir(argv[i]);
+			vmdir = vmdir_storage.c_str();
+			argv[i] = NULL;
+			if (!SetCurrentDirectoryA(vmdir)) {
+				fprintf(stderr, "Failed to chdir to %s.\n", vmdir);
+				exit(1);
+			}
 		}
 	}
 
@@ -217,7 +239,7 @@ int main(int argc, char **argv)
 	}
 
 	// Read preferences
-	PrefsInit(NULL, argc, argv);
+	PrefsInit(vmdir, argc, argv);
 
 	for (int i=1; i<argc; i++) {
 		if (argv[i][0] == '-') {
@@ -307,7 +329,11 @@ int main(int argc, char **argv)
 	sdl_flags |= SDL_INIT_AUDIO;
 #endif
 	assert(sdl_flags != 0);
+#if SDL_VERSION_ATLEAST(3, 0, 0)
+	if (!SDL_Init(sdl_flags)) {
+#else
 	if (SDL_Init(sdl_flags) == -1) {
+#endif
 		char str[256];
 		snprintf(str, sizeof(str), "Could not initialize SDL: %s.\n", SDL_GetError());
 		ErrorAlert(str);
@@ -371,8 +397,8 @@ int main(int argc, char **argv)
 		goto quit;
 	}
 	dr_cache_area_mapped = true;
-	DRCacheAddr = DR_CACHE_BASE;
-	D(bug("DR Cache at %08x (%08x)\n", DRCacheAddr, DR_CACHE_BASE));
+	DRCacheAddr = (uint32)Mac2HostAddr(DR_CACHE_BASE);
+	D(bug("DR Cache at %p (%08x)\n", DRCacheAddr, DR_CACHE_BASE));
 #endif
 	// Create area for SheepShaver data
 	if (!SheepMem::Init()) {
@@ -419,7 +445,7 @@ int main(int argc, char **argv)
 	timer_init();
 
 	// Initialize everything
-	if (!InitAll(NULL))
+	if (!InitAll(vmdir))
 		goto quit;
 	D(bug("Initialization complete\n"));
 

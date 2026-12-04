@@ -347,6 +347,7 @@ m4_ifndef([PKG_PROG_PKG_CONFIG], [m4_fatal(
 PKG_PROG_PKG_CONFIG
 
 dnl We use GTK+ if possible.
+CXXFLAGS="$CXXFLAGS -std=c++17"
 UISRCS=../dummy/prefs_editor_dummy.cpp
 if [[ "$WANT_GTK" = "GTK3" -o "$WANT_GTK" = "any" ]]; then
   PKG_CHECK_MODULES([GTK3], [gtk+-3.0 >= 3.14.5], [
@@ -678,7 +679,7 @@ solaris*)
 dnl Needed for sys/socket.h
   LDFLAGS="$LDFLAGS -lsocket -lnsl"
 dnl Needed for SDL2
-  CXXFLAGS="$CXXFLAGS -std=c++11"
+  CXXFLAGS="$CXXFLAGS -std=c++17"
   ;;
 darwin*)
   ETHERSRC=ether_unix.cpp

@@ -76,8 +76,16 @@ static string prefs_path;
 
 void LoadPrefs(const char *vmdir)
 {
+	extern void SetXPRAMVmDir(const char *vmdir);
+	SetXPRAMVmDir(vmdir);
+
 	// Construct prefs path
-	if (UserPrefsPath.empty()) {
+	if (vmdir && *vmdir) {
+		prefs_path = string(vmdir);
+		if (!prefs_path.empty() && prefs_path.back() != '\\' && prefs_path.back() != '/')
+			prefs_path += '\\';
+		prefs_path += "prefs";
+	} else if (UserPrefsPath.empty()) {
 		int pwd_len = GetCurrentDirectory(0, NULL);
 		char *pwd = new char[pwd_len];
 		if (GetCurrentDirectory(pwd_len, pwd) == pwd_len - 1)

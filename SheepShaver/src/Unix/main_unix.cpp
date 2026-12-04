@@ -99,6 +99,7 @@
 #include "version.h"
 #include "prefs.h"
 #include "prefs_editor.h"
+#include "vm_bundle.h"
 #include "cpu_emulation.h"
 #include "emul_op.h"
 #include "xlowmem.h"
@@ -404,17 +405,7 @@ static void usage(const char *prg_name)
 
 static bool valid_vmdir(const char *path)
 {
-	const int suffix_len = sizeof(".sheepvm") - 1;
-	int len = strlen(path);
-	if (len && path[len - 1] == '/') // to support both ".sheepvm" and ".sheepvm/"
-		len--;
-	if (len > suffix_len && !strncmp(path + len - suffix_len, ".sheepvm", suffix_len)) {
-		struct stat d;
-		if (!stat(path, &d) && S_ISDIR(d.st_mode)) {
-			return true;
-		}
-	}
-	return false;
+	return IsVmBundleDir(path);
 }
 
 static void get_system_info(void)
@@ -745,7 +736,11 @@ static bool init_sdl()
 	setenv("SDL_HAS3BUTTONMOUSE", "1", true);
 #endif
 
+#if SDL_VERSION_ATLEAST(3, 0, 0)
+	if (!SDL_Init(sdl_flags)) {
+#else
 	if (SDL_Init(sdl_flags) == -1) {
+#endif
 		char str[256];
 		snprintf(str, sizeof(str), "Could not initialize SDL: %s.\n", SDL_GetError());
 		ErrorAlert(str);
@@ -817,6 +812,7 @@ int main(int argc, char **argv)
 	char str[256];
 	bool memory_mapped_from_zero, ram_rom_areas_contiguous;
 	const char *vmdir = NULL;
+	static std::string vmdir_storage;
 
 	// Initialize variables
 	RAMBase = 0;
@@ -837,17 +833,14 @@ int main(int argc, char **argv)
 #endif
 #endif
 
-#if SDL_PLATFORM_MACOS
-	set_current_directory();
-#endif
-	
 #ifdef USE_SDL
 	// Initialize SDL system
 	if (!init_sdl())
 		goto quit;
 #if SDL_VERSION_ATLEAST(2,0,0)
 	if (valid_vmdir(sdl_vmdir.c_str())) {
-		vmdir = sdl_vmdir.c_str();
+		vmdir_storage = CanonicalizeVmDir(sdl_vmdir.c_str());
+		vmdir = vmdir_storage.c_str();
 		printf("Using %s as vmdir.\n", vmdir);
 		if (chdir(vmdir)) {
 			printf("Failed to chdir to %s. Good bye.", vmdir);
@@ -902,17 +895,34 @@ int main(int argc, char **argv)
 			// Alternative commands to enter the GUI
 			use_gui = true;
 			argv[i] = NULL;
-		} else if (valid_vmdir(argv[i])) {
-			vmdir = argv[i];
+		} else if (strcmp(argv[i], "--vmdir") == 0) {
+			argv[i++] = NULL;
+			if (i < argc) {
+				vmdir_storage = CanonicalizeVmDir(argv[i]);
+				vmdir = vmdir_storage.c_str();
+				argv[i] = NULL;
+				printf("Using %s as vmdir.\n", vmdir);
+				if (chdir(vmdir)) {
+					printf("Failed to chdir to %s. Good bye.\n", vmdir);
+					exit(1);
+				}
+			}
+		} else if (argv[i][0] != '-' && vmdir == NULL && valid_vmdir(argv[i])) {
+			vmdir_storage = CanonicalizeVmDir(argv[i]);
+			vmdir = vmdir_storage.c_str();
 			argv[i] = NULL;
 			printf("Using %s as vmdir.\n", vmdir);
 			if (chdir(vmdir)) {
 				printf("Failed to chdir to %s. Good bye.", vmdir);
 				exit(1);
 			}
-			break;
 		}
 	}
+
+#if SDL_PLATFORM_MACOS
+	if (!vmdir)
+		set_current_directory();
+#endif
 
 	// Remove processed arguments
 	for (int i=1; i<argc; i++) {

@@ -470,6 +470,7 @@ m4_ifndef([PKG_PROG_PKG_CONFIG], [m4_fatal(
 PKG_PROG_PKG_CONFIG
 
 dnl We use GTK+ if possible.
+CXXFLAGS="$CXXFLAGS -std=c++17"
 UISRCS=../dummy/prefs_editor_dummy.cpp
 if [[ "$WANT_GTK" = "any" -o "$WANT_GTK" = "GTK3" ]]; then
   PKG_CHECK_MODULES([GTK3], [gtk+-3.0 >= 3.14.5], [
@@ -804,7 +805,7 @@ solaris*)
 dnl Needed for sys/socket.h
   LIBS="$LIBS -lsocket -lnsl"
 dnl Needed for SDL2
-  CXXFLAGS="$CXXFLAGS -std=c++11"
+  CXXFLAGS="$CXXFLAGS -std=c++17"
   ;;
 irix*)
   AUDIOSRC=Irix/audio_irix.cpp

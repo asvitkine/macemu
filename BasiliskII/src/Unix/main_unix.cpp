@@ -92,6 +92,7 @@ using std::string;
 #include "emul_op.h"
 #include "prefs.h"
 #include "prefs_editor.h"
+#include "vm_bundle.h"
 #include "macos_util.h"
 #include "user_strings.h"
 #include "version.h"
@@ -446,6 +447,7 @@ int main(int argc, char **argv)
 	int ret;
 #endif
 	const char *vmdir = NULL;
+	static std::string vmdir_storage;
 	char str[256];
 
 	// Initialize variables
@@ -526,6 +528,27 @@ int main(int argc, char **argv)
 			// Alternative commands to enter the GUI
 			use_gui = true;
 			argv[i] = NULL;
+		} else if (strcmp(argv[i], "--vmdir") == 0) {
+			argv[i++] = NULL;
+			if (i < argc) {
+				vmdir_storage = CanonicalizeVmDir(argv[i]);
+				vmdir = vmdir_storage.c_str();
+				argv[i] = NULL;
+				printf("Using %s as vmdir.\n", vmdir);
+				if (chdir(vmdir)) {
+					fprintf(stderr, "Failed to chdir to %s.\n", vmdir);
+					exit(1);
+				}
+			}
+		} else if (argv[i][0] != '-' && vmdir == NULL && IsVmBundleDir(argv[i])) {
+			vmdir_storage = CanonicalizeVmDir(argv[i]);
+			vmdir = vmdir_storage.c_str();
+			argv[i] = NULL;
+			printf("Using %s as vmdir.\n", vmdir);
+			if (chdir(vmdir)) {
+				fprintf(stderr, "Failed to chdir to %s.\n", vmdir);
+				exit(1);
+			}
 		}
 		
 #if defined(__APPLE__) && defined(__MACH__)
@@ -604,7 +627,11 @@ int main(int argc, char **argv)
 	sdl_flags |= SDL_INIT_AUDIO;
 #endif
 	assert(sdl_flags != 0);
+#if SDL_VERSION_ATLEAST(3, 0, 0)
+	if (!SDL_Init(sdl_flags)) {
+#else
 	if (SDL_Init(sdl_flags) == -1) {
+#endif
 		char str[256];
 		snprintf(str, sizeof(str), "Could not initialize SDL: %s.\n", SDL_GetError());
 		ErrorAlert(str);
@@ -626,6 +653,13 @@ int main(int argc, char **argv)
 
 	// Init system routines
 	SysInit();
+
+#if SDL_PLATFORM_MACOS
+	if (!vmdir) {
+		extern void set_current_directory();
+		set_current_directory();
+	}
+#endif
 
 #ifdef ENABLE_GTK3
 	if (!gui_connection) {
@@ -749,11 +783,6 @@ int main(int argc, char **argv)
 #if REAL_ADDRESSING
 	RAMBaseMac = Host2MacAddr(RAMBaseHost);
 	ROMBaseMac = Host2MacAddr(ROMBaseHost);
-#endif
-
-#if SDL_PLATFORM_MACOS
-	extern void set_current_directory();
-	set_current_directory();
 #endif
 
 	// Get rom file path from preferences

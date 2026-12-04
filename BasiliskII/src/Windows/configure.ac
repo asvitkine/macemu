@@ -81,6 +81,7 @@ AC_PROG_LN_S
 AC_CHECK_TOOL(WINDRES, windres)
 
 dnl We use GTK+ if possible.
+CXXFLAGS="$CXXFLAGS -std=c++17"
 if [[ "x$WANT_GTK" = "xyes" ]]; then
   AM_PATH_GTK_2_0(1.3.15, [], [
     AC_MSG_WARN([Could not find GTK+ 2.0, disabling user interface.])

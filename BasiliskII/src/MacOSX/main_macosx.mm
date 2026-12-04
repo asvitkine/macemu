@@ -45,6 +45,7 @@ using std::string;
 #include "xpram.h"
 #include "video.h"
 #include "prefs.h"
+#include "vm_bundle.h"
 #include "prefs_editor.h"
 #include "macos_util_macosx.h"
 #include "user_strings.h"
@@ -211,6 +212,8 @@ static void usage(const char *prg_name)
 	exit(0);
 }
 
+static std::string g_vmdir_storage;
+
 int main(int argc, char **argv)
 {
 	const char *vmdir = NULL;
@@ -248,6 +251,25 @@ int main(int argc, char **argv)
 		} else if (strcmp(argv[i], "--rominfo") == 0) {
 			argv[i] = NULL;
 			PrintROMInfo = true;
+		} else if (strcmp(argv[i], "--vmdir") == 0) {
+			argv[i++] = NULL;
+			if (i < argc) {
+				g_vmdir_storage = CanonicalizeVmDir(argv[i]);
+				vmdir = g_vmdir_storage.c_str();
+				argv[i] = NULL;
+				if (chdir(vmdir)) {
+					fprintf(stderr, "Failed to chdir to %s.\n", vmdir);
+					exit(1);
+				}
+			}
+		} else if (argv[i][0] != '-' && vmdir == NULL && IsVmBundleDir(argv[i])) {
+			g_vmdir_storage = CanonicalizeVmDir(argv[i]);
+			vmdir = g_vmdir_storage.c_str();
+			argv[i] = NULL;
+			if (chdir(vmdir)) {
+				fprintf(stderr, "Failed to chdir to %s.\n", vmdir);
+				exit(1);
+			}
 		}
 	}
 
@@ -279,10 +301,10 @@ int main(int argc, char **argv)
 	// Init system routines
 	SysInit();
 
-	// Set the current directory somewhere useful.
+	// Set the current directory somewhere useful (unless a VM bundle directory was specified).
 	// Handy for storing the ROM file
 	bundle = strstr(argv[0], "BasiliskII.app/Contents/MacOS/BasiliskII");
-	if (bundle)
+	if (!vmdir && bundle)
 	{
 		while (*bundle != '/')
 			++bundle;
@@ -311,7 +333,7 @@ int main(int argc, char **argv)
 
 bool InitEmulator (void)
 {
-	const char *vmdir = NULL;
+	const char *vmdir = g_vmdir_storage.empty() ? NULL : g_vmdir_storage.c_str();
 	char str[256];
 
 

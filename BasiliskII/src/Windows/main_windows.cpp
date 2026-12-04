@@ -42,6 +42,7 @@ typedef std::basic_string<TCHAR> tstring;
 #include "emul_op.h"
 #include "prefs.h"
 #include "prefs_editor.h"
+#include "vm_bundle.h"
 #include "macos_util.h"
 #include "user_strings.h"
 #include "version.h"
@@ -229,6 +230,8 @@ static void usage(const char *prg_name)
 int main(int argc, char **argv)
 {
 	char str[256];
+	const char *vmdir = NULL;
+	static std::string vmdir_storage;
 	bool cd_boot = false;
 
 	// Initialize variables
@@ -264,6 +267,25 @@ int main(int argc, char **argv)
 		} else if (strcmp(argv[i], "--cdboot") == 0) {
 			argv[i] = NULL;
 			cd_boot = true;
+		} else if (strcmp(argv[i], "--vmdir") == 0) {
+			argv[i++] = NULL;
+			if (i < argc) {
+				vmdir_storage = CanonicalizeVmDir(argv[i]);
+				vmdir = vmdir_storage.c_str();
+				argv[i] = NULL;
+				if (!SetCurrentDirectoryA(vmdir)) {
+					fprintf(stderr, "Failed to chdir to %s.\n", vmdir);
+					exit(1);
+				}
+			}
+		} else if (argv[i][0] != '-' && vmdir == NULL && IsVmBundleDir(argv[i])) {
+			vmdir_storage = CanonicalizeVmDir(argv[i]);
+			vmdir = vmdir_storage.c_str();
+			argv[i] = NULL;
+			if (!SetCurrentDirectoryA(vmdir)) {
+				fprintf(stderr, "Failed to chdir to %s.\n", vmdir);
+				exit(1);
+			}
 		}
 	}
 
@@ -282,7 +304,7 @@ int main(int argc, char **argv)
 	}
 
 	// Read preferences
-	PrefsInit(NULL, argc, argv);
+	PrefsInit(vmdir, argc, argv);
 
 	// Boot MacOS from CD-ROM?
 	if (cd_boot)
@@ -317,7 +339,11 @@ int main(int argc, char **argv)
 	sdl_flags |= SDL_INIT_AUDIO;
 #endif
 	assert(sdl_flags != 0);
+#if SDL_VERSION_ATLEAST(3, 0, 0)
+	if (!SDL_Init(sdl_flags)) {
+#else
 	if (SDL_Init(sdl_flags) == -1) {
+#endif
 		char str[256];
 		snprintf(str, sizeof(str), "Could not initialize SDL: %s.\n", SDL_GetError());
 		ErrorAlert(str);
@@ -368,7 +394,7 @@ int main(int argc, char **argv)
 
 #if USE_SCRATCHMEM_SUBTERFUGE
 	// Allocate scratch memory
-	ScratchMem = (uint8 *)vm_acquire_mac(SCRATCH_MEM_SIZE);
+	ScratchMem = (uint8 *)vm_acquire(SCRATCH_MEM_SIZE);
 	if (ScratchMem == VM_MAP_FAILED) {
 		ErrorAlert(STR_NO_MEM_ERR);
 		QuitEmulator();
@@ -417,7 +443,7 @@ int main(int argc, char **argv)
 	timer_init();
 
 	// Initialize everything
-	if (!InitAll(NULL))
+	if (!InitAll(vmdir))
 		QuitEmulator();
 	D(bug("Initialization complete\n"));
 
