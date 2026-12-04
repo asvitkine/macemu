@@ -45,6 +45,7 @@ using std::string;
 #include "xpram.h"
 #include "video.h"
 #include "prefs.h"
+#include "vm_bundle.h"
 #include "prefs_editor.h"
 #include "macos_util_macosx.h"
 #include "user_strings.h"
@@ -248,6 +249,8 @@ int main(int argc, char **argv)
 		} else if (strcmp(argv[i], "--rominfo") == 0) {
 			argv[i] = NULL;
 			PrintROMInfo = true;
+		} else if (TryConsumeVmDirArg(argc, argv, i, &vmdir)) {
+			// handled
 		}
 	}
 
@@ -265,7 +268,12 @@ int main(int argc, char **argv)
 		}
 	}
 
+	if (vmdir) {
+		vmdir = EnterVmBundleDir(vmdir);
+	}
+
 	// Read preferences
+	SetXPRAMVmDir(vmdir);
 	PrefsInit(vmdir, argc, argv);
 
 	// Any command line arguments left?
@@ -279,10 +287,10 @@ int main(int argc, char **argv)
 	// Init system routines
 	SysInit();
 
-	// Set the current directory somewhere useful.
+	// Set the current directory somewhere useful (unless a VM bundle directory was specified).
 	// Handy for storing the ROM file
 	bundle = strstr(argv[0], "BasiliskII.app/Contents/MacOS/BasiliskII");
-	if (bundle)
+	if (!vmdir && bundle)
 	{
 		while (*bundle != '/')
 			++bundle;
@@ -311,7 +319,7 @@ int main(int argc, char **argv)
 
 bool InitEmulator (void)
 {
-	const char *vmdir = NULL;
+	const char *vmdir = GetActiveVmBundleDir();
 	char str[256];
 
 

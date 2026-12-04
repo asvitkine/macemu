@@ -26,6 +26,8 @@ typedef std::basic_string<TCHAR> tstring;
 #include "xpram.h"
 
 #include "prefs.h"
+#include "util_windows.h"
+#include "vm_bundle.h"
 
 // XPRAM file name and path
 #if POWERPC_ROM
@@ -34,24 +36,44 @@ const TCHAR XPRAM_FILE_NAME[] = TEXT("SheepShaver_nvram.dat");
 const TCHAR XPRAM_FILE_NAME[] = TEXT("BasiliskII_xpram.dat");
 #endif
 static tstring xpram_path;
+static std::string xpram_vmdir;
+
+void SetXPRAMVmDir(const char *vmdir)
+{
+	if (vmdir && *vmdir) {
+		xpram_vmdir = vmdir;
+	} else {
+		xpram_vmdir.clear();
+	}
+	xpram_path.clear();
+}
 
 
 /*
  *  Construct XPRAM path
  */
 
-static void build_xpram_path(void)
+static void build_xpram_path(const char *vmdir = NULL)
 {
 	xpram_path.clear();
+	const char *effective_vmdir = (vmdir && *vmdir) ? vmdir : (xpram_vmdir.empty() ? NULL : xpram_vmdir.c_str());
 	const char *path = PrefsFindString("xpram");
-	if (path && *path) xpram_path = path;
-	else {
-	int pwd_len = GetCurrentDirectory(0, NULL);
-	TCHAR *pwd = new TCHAR[pwd_len];
-	if (GetCurrentDirectory(pwd_len, pwd) == pwd_len - 1)
-		xpram_path = tstring(pwd) + TEXT('\\');
-	delete[] pwd;
-	xpram_path += XPRAM_FILE_NAME;
+	if (path && *path) {
+		xpram_path = to_tstring(path);
+	} else if (effective_vmdir) {
+#if POWERPC_ROM
+		xpram_path = to_tstring(ResolvePathInBundle(effective_vmdir, "nvram").c_str());
+#else
+		xpram_path = to_tstring(ResolvePathInBundle(effective_vmdir, "xpram").c_str());
+#endif
+	} else {
+		int pwd_len = GetCurrentDirectory(0, NULL);
+		TCHAR *pwd = new TCHAR[pwd_len];
+		if (GetCurrentDirectory(pwd_len, pwd) == pwd_len - 1) {
+			xpram_path = tstring(pwd) + TEXT('\\');
+		}
+		delete[] pwd;
+		xpram_path += XPRAM_FILE_NAME;
 	}
 }
 
@@ -63,7 +85,7 @@ static void build_xpram_path(void)
 void LoadXPRAM(const char *vmdir)
 {
 	// Construct XPRAM path
-	build_xpram_path();
+	build_xpram_path(vmdir);
 
 	// Load XPRAM from settings file
 	HANDLE fh = CreateFile(xpram_path.c_str(), GENERIC_READ, 0, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0);
@@ -96,7 +118,7 @@ void SaveXPRAM(void)
 
 void ZapPRAM(void)
 {
-	// Construct PRAM path
+	// Recompute PRAM path so updated prefs ("xpram") are respected
 	build_xpram_path();
 
 	// Delete file

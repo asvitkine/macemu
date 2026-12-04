@@ -92,6 +92,7 @@ using std::string;
 #include "emul_op.h"
 #include "prefs.h"
 #include "prefs_editor.h"
+#include "vm_bundle.h"
 #include "macos_util.h"
 #include "user_strings.h"
 #include "version.h"
@@ -526,6 +527,8 @@ int main(int argc, char **argv)
 			// Alternative commands to enter the GUI
 			use_gui = true;
 			argv[i] = NULL;
+		} else if (TryConsumeVmDirArg(argc, argv, i, &vmdir)) {
+			// handled
 		}
 		
 #if defined(__APPLE__) && defined(__MACH__)
@@ -564,7 +567,13 @@ int main(int argc, char **argv)
 		}
 	}
 
+	// Enter VM bundle directory (after CLI parsing so other relative paths resolve against original CWD)
+	if (vmdir) {
+		vmdir = EnterVmBundleDir(vmdir);
+	}
+
 	// Read preferences
+	SetXPRAMVmDir(vmdir);
 	PrefsInit(vmdir, argc, argv);
 	// Only use nogui preference if not passed as command line argument
 	if (use_gui == -1)
@@ -626,6 +635,13 @@ int main(int argc, char **argv)
 
 	// Init system routines
 	SysInit();
+
+#if SDL_PLATFORM_MACOS
+	if (!vmdir) {
+		extern void set_current_directory();
+		set_current_directory();
+	}
+#endif
 
 #ifdef ENABLE_GTK3
 	if (!gui_connection) {
@@ -749,11 +765,6 @@ int main(int argc, char **argv)
 #if REAL_ADDRESSING
 	RAMBaseMac = Host2MacAddr(RAMBaseHost);
 	ROMBaseMac = Host2MacAddr(ROMBaseHost);
-#endif
-
-#if SDL_PLATFORM_MACOS
-	extern void set_current_directory();
-	set_current_directory();
 #endif
 
 	// Get rom file path from preferences
