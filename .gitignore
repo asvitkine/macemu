@@ -37,3 +37,10 @@ project.xcworkspace/
 # JetBrains IDE settings
 #
 *.idea
+
+# Unified Launcher build outputs
+Launcher/obj/
+Launcher/obj_sdl2/
+Launcher/obj_sdl3/
+Launcher/MacEmuLauncher
+Launcher/MacEmuLauncher.exe
