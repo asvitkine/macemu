@@ -1022,6 +1022,11 @@ int main(int argc, char **argv)
 		gtk_init(&argc, &argv);
 		gui_startup();
 	}
+#elif defined(ENABLE_IMGUI)
+	if (!gui_connection && use_gui) {
+		if (!PrefsEditor())
+			goto quit;
+	}
 #endif
 
 #if !EMULATED_PPC

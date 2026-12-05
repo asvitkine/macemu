@@ -82,6 +82,7 @@ AC_ARG_WITH(gtk,            [  --with-gtk              use GTK 2 or 3 for user i
    *)      	 WANT_GTK="no";;
    esac],
   [WANT_GTK="any"])
+AC_ARG_ENABLE(imgui,         [  --enable-imgui          use Dear ImGui preferences editor (requires SDL2 or SDL3) [default=no]], [WANT_IMGUI=$enableval], [WANT_IMGUI=no])
 AC_ARG_WITH(mon,             [  --with-mon              use mon as debugger [default=no]], [WANT_MON=$withval], [WANT_MON=no])
 
 AC_ARG_WITH(bincue,   
@@ -469,8 +470,23 @@ m4_ifndef([PKG_PROG_PKG_CONFIG], [m4_fatal(
 )])
 PKG_PROG_PKG_CONFIG
 
-dnl We use GTK+ if possible.
+dnl We use Dear ImGui (SDL3 or SDL2) or GTK+ if possible.
 UISRCS=../dummy/prefs_editor_dummy.cpp
+if [[ "x$WANT_IMGUI" = "xyes" ]]; then
+  if [[ "x$WANT_SDL_VIDEO" != "xyes" -o \( "$WANT_SDL_VERSION_MAJOR" != "3" -a "$WANT_SDL_VERSION_MAJOR" != "2" \) ]]; then
+    AC_MSG_ERROR([--enable-imgui requires SDL2 or SDL3 video enabled.])
+  fi
+  CXXFLAGS="$CXXFLAGS -std=c++17"
+  WANT_GTK="no"
+  WANT_STANDALONE_GUI="no"
+  AC_DEFINE(ENABLE_IMGUI, 1, [Define if using Dear ImGui preferences editor.])
+  UISRCS="../SDL/prefs_editor_imgui.cpp ../SDL/imgui_prefs_ui.cpp ../third_party/imgui/imgui.cpp ../third_party/imgui/imgui_draw.cpp ../third_party/imgui/imgui_tables.cpp ../third_party/imgui/imgui_widgets.cpp ../third_party/imgui/misc/cpp/imgui_stdlib.cpp"
+  if [[ "$WANT_SDL_VERSION_MAJOR" = "3" ]]; then
+    UISRCS="$UISRCS ../SDL/imgui_backend_sdl3.cpp ../SDL/imgui_file_dialog.cpp ../third_party/imgui/backends/imgui_impl_sdl3.cpp ../third_party/imgui/backends/imgui_impl_sdlrenderer3.cpp"
+  else
+    UISRCS="$UISRCS ../SDL/imgui_backend_sdl2.cpp ../SDL/imgui_file_dialog_sdl2.cpp ../third_party/imgui/backends/imgui_impl_sdl2.cpp ../third_party/imgui/backends/imgui_impl_sdlrenderer2.cpp"
+  fi
+fi
 if [[ "$WANT_GTK" = "any" -o "$WANT_GTK" = "GTK3" ]]; then
   PKG_CHECK_MODULES([GTK3], [gtk+-3.0 >= 3.14.5], [
     WANT_GTK=GTK3
@@ -865,6 +881,9 @@ AS_IF([test "x$with_vdeplug" = "xyes"], [
 ])
 
 if [[ "x$WANT_MACOSX_GUI" = "xyes" ]]; then
+  if [[ "x$WANT_IMGUI" = "xyes" ]]; then
+    AC_MSG_ERROR([--enable-imgui cannot be combined with --enable-macosx-gui.])
+  fi
   CPPFLAGS="$CPPFLAGS -I../MacOSX"
   LIBS="$LIBS -framework CoreAudio -framework AudioUnit -framework AudioToolbox"
 
@@ -1969,6 +1988,7 @@ echo fbdev DGA support ...................... : $WANT_FBDEV_DGA
 echo Enable video on SEGV signals ........... : $WANT_VOSF
 echo ESD sound support ...................... : $WANT_ESD
 echo GTK user interface ..................... : $WANT_GTK
+echo Dear ImGui user interface .............. : $WANT_IMGUI
 echo mon debugger support ................... : $WANT_MON
 echo Running m68k code natively ............. : $WANT_NATIVE_M68K
 echo Use JIT compiler ....................... : $WANT_JIT
