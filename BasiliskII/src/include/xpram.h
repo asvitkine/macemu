@@ -33,6 +33,7 @@ extern void XPRAMInit(const char *vmdir);
 extern void XPRAMExit(void);
 
 // System specific and internal functions/data
+extern void SetXPRAMVmDir(const char *vmdir);
 extern void LoadXPRAM(const char *vmdir);
 extern void SaveXPRAM(void);
 extern void ZapPRAM(void);
