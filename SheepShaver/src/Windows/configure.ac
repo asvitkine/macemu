@@ -16,6 +16,7 @@ AC_ARG_ENABLE(jit,          [  --enable-jit            enable JIT compiler [defa
 AC_ARG_WITH(gtk,          [  --with-gtk              use GTK user interface [default=yes]], [WANT_GTK=$withval], [WANT_GTK=yes])
 AC_ARG_ENABLE(vosf,         [  --enable-vosf           enable video on SEGV signals [default=no]], [WANT_VOSF=$enableval], [WANT_VOSF=no])
 AC_ARG_WITH(sdl3,            [  --with-sdl3             use SDL 3.x, rather than SDL 2.x [default=no]], [WANT_SDL_VERSION_MAJOR=3], [WANT_SDL_VERSION_MAJOR=2])
+AC_ARG_ENABLE(imgui,         [  --enable-imgui          use Dear ImGui preferences editor (requires SDL2 or SDL3) [default=no]], [WANT_IMGUI=$enableval], [WANT_IMGUI=no])
 
 AC_ARG_WITH(bincue,   
   AS_HELP_STRING([--with-bincue], [Allow cdrom image files in bin/cue mode]))
@@ -30,7 +31,25 @@ AC_PROG_LN_S
 AC_PATH_PROG(PERL, [perl])
 AC_CHECK_TOOL(WINDRES, windres)
 
-dnl We use GTK+ if possible.
+dnl We use Dear ImGui (SDL3 or SDL2) or GTK+ if possible.
+PREFS_EDITOR_SRCS="../dummy/prefs_editor_dummy.cpp"
+if [[ "x$WANT_IMGUI" = "xyes" ]]; then
+  if [[ "$WANT_SDL_VERSION_MAJOR" != "3" -a "$WANT_SDL_VERSION_MAJOR" != "2" ]]; then
+    AC_MSG_ERROR([--enable-imgui requires SDL2 or SDL3.])
+  fi
+  CXXFLAGS="$CXXFLAGS -std=c++17"
+  WANT_GTK=no
+  AC_DEFINE(ENABLE_IMGUI, 1, [Define if using Dear ImGui preferences editor.])
+  PREFS_EDITOR_SRCS="../SDL/prefs_editor_imgui.cpp ../SDL/imgui_prefs_ui.cpp ../third_party/imgui/imgui.cpp ../third_party/imgui/imgui_draw.cpp ../third_party/imgui/imgui_tables.cpp ../third_party/imgui/imgui_widgets.cpp ../third_party/imgui/misc/cpp/imgui_stdlib.cpp"
+  LIBS="$LIBS -lshell32"
+  if [[ "$WANT_SDL_VERSION_MAJOR" = "3" ]]; then
+    PREFS_EDITOR_SRCS="$PREFS_EDITOR_SRCS ../SDL/imgui_backend_sdl3.cpp ../SDL/imgui_file_dialog.cpp ../third_party/imgui/backends/imgui_impl_sdl3.cpp ../third_party/imgui/backends/imgui_impl_sdlrenderer3.cpp"
+  else
+    PREFS_EDITOR_SRCS="$PREFS_EDITOR_SRCS ../SDL/imgui_backend_sdl2.cpp ../SDL/imgui_file_dialog_sdl2.cpp ../third_party/imgui/backends/imgui_impl_sdl2.cpp ../third_party/imgui/backends/imgui_impl_sdlrenderer2.cpp"
+    LIBS="$LIBS -lcomdlg32 -lole32 -luuid"
+  fi
+fi
+AC_SUBST(PREFS_EDITOR_SRCS)
 if [[ "x$WANT_GTK" = "xyes" ]]; then
   AM_PATH_GTK_2_0(1.3.15, [], [
     AC_MSG_WARN([Could not find GTK+ 2.0, disabling user interface.])

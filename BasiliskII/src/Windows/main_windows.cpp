@@ -310,12 +310,6 @@ int main(int argc, char **argv)
 		QuitEmulator();
 #endif
 
-	// Install keyboard hook to block Windows key if enabled in prefs
-	if (PrefsFindBool("reservewindowskey"))
-	{
-		keyboard_hook = SetWindowsHookEx(WH_KEYBOARD_LL, low_level_keyboard_hook, GetModuleHandle(NULL), 0);
-	}
-
 	// Initialize SDL system
 	int sdl_flags = 0;
 #ifdef USE_SDL_VIDEO
@@ -340,6 +334,12 @@ int main(int argc, char **argv)
 	if (!PrefsFindBool("nogui"))
 		if (!PrefsEditor())
 			QuitEmulator();
+
+	// Install keyboard hook to block Windows key if enabled in prefs (after PrefsEditor so changes apply immediately)
+	if (PrefsFindBool("reservewindowskey"))
+	{
+		keyboard_hook = SetWindowsHookEx(WH_KEYBOARD_LL, low_level_keyboard_hook, GetModuleHandle(NULL), 0);
+	}
 
 	// Install the handler for SIGSEGV
 	if (!sigsegv_install_handler(sigsegv_handler)) {
