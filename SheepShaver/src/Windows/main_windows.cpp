@@ -235,11 +235,21 @@ int main(int argc, char **argv)
 		}
 	}
 
+	int sdl_flags = 0;
+
+#ifdef ENABLE_IMGUI
+	// Show ImGui preferences editor before allocating RAM, installing keyboard hooks, or installing SIGSEGV handler
+	if (!PrefsFindBool("nogui")) {
+		if (!PrefsEditor()) {
+			goto quit;
+		}
+	}
+#endif
+
 	// #chenchijung 2024/2/21: move vm_init(), memory allocation for Mac RAM and Mac ROM here to avoid "cannot map RAM: no Error" bug.
 	//   caused by MSI afterburner (RIVA Tuner statistic tuner Server?). It is a workaround since I don't know why. But it works in my test env.
 	//
 	// ------------ Start of workaround --------------
-	int sdl_flags = 0;
 	// Initialize VM system
 	vm_init();
 
@@ -351,10 +361,12 @@ int main(int argc, char **argv)
 	// Init system routines
 	SysInit();
 
+#ifndef ENABLE_IMGUI
 	// Show preferences editor
 	if (!PrefsFindBool("nogui"))
 		if (!PrefsEditor())
 			goto quit;
+#endif
 
 #ifndef MEM_BULK
 	// Create areas for Kernel Data

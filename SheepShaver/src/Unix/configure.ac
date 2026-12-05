@@ -45,6 +45,7 @@ AC_ARG_WITH(gtk,            [  --with-gtk              use GTK 2 or 3 for user i
    *)      	 WANT_GTK="no";;
    esac],
   [WANT_GTK="any"])
+AC_ARG_ENABLE(imgui,        [  --enable-imgui          use Dear ImGui preferences editor (requires SDL2 or SDL3) [default=no]], [WANT_IMGUI=$enableval], [WANT_IMGUI=no])
 AC_ARG_WITH(mon,            [  --with-mon              use mon as debugger [default=yes]], [WANT_MON=$withval], [WANT_MON=no])
 AC_ARG_WITH(dgcc,           [  --with-dgcc=COMPILER    use C++ COMPILER to compile synthetic opcodes or 'precompiled'], [DYNGEN_CC=$withval], [DYNGEN_CC=precompiled])
 
@@ -346,8 +347,23 @@ m4_ifndef([PKG_PROG_PKG_CONFIG], [m4_fatal(
 )])
 PKG_PROG_PKG_CONFIG
 
-dnl We use GTK+ if possible.
+dnl We use Dear ImGui (SDL3 or SDL2) or GTK+ if possible.
 UISRCS=../dummy/prefs_editor_dummy.cpp
+if [[ "x$WANT_IMGUI" = "xyes" ]]; then
+  if [[ "x$WANT_SDL_VIDEO" != "xyes" -o \( "$WANT_SDL_VERSION_MAJOR" != "3" -a "$WANT_SDL_VERSION_MAJOR" != "2" \) ]]; then
+    AC_MSG_ERROR([--enable-imgui requires SDL2 or SDL3 video enabled.])
+  fi
+  CXXFLAGS="$CXXFLAGS -std=c++17"
+  WANT_GTK="no"
+  WANT_STANDALONE_GUI="no"
+  AC_DEFINE(ENABLE_IMGUI, 1, [Define if using Dear ImGui preferences editor.])
+  UISRCS="../SDL/prefs_editor_imgui.cpp ../SDL/imgui_prefs_ui.cpp ../third_party/imgui/imgui.cpp ../third_party/imgui/imgui_draw.cpp ../third_party/imgui/imgui_tables.cpp ../third_party/imgui/imgui_widgets.cpp ../third_party/imgui/misc/cpp/imgui_stdlib.cpp"
+  if [[ "$WANT_SDL_VERSION_MAJOR" = "3" ]]; then
+    UISRCS="$UISRCS ../SDL/imgui_backend_sdl3.cpp ../SDL/imgui_file_dialog.cpp ../third_party/imgui/backends/imgui_impl_sdl3.cpp ../third_party/imgui/backends/imgui_impl_sdlrenderer3.cpp"
+  else
+    UISRCS="$UISRCS ../SDL/imgui_backend_sdl2.cpp ../SDL/imgui_file_dialog_sdl2.cpp ../third_party/imgui/backends/imgui_impl_sdl2.cpp ../third_party/imgui/backends/imgui_impl_sdlrenderer2.cpp"
+  fi
+fi
 if [[ "$WANT_GTK" = "GTK3" -o "$WANT_GTK" = "any" ]]; then
   PKG_CHECK_MODULES([GTK3], [gtk+-3.0 >= 3.14.5], [
     WANT_GTK=GTK3
@@ -678,7 +694,9 @@ solaris*)
 dnl Needed for sys/socket.h
   LDFLAGS="$LDFLAGS -lsocket -lnsl"
 dnl Needed for SDL2
-  CXXFLAGS="$CXXFLAGS -std=c++11"
+  if [[ "x$WANT_IMGUI" != "xyes" ]]; then
+    CXXFLAGS="$CXXFLAGS -std=c++11"
+  fi
   ;;
 darwin*)
   ETHERSRC=ether_unix.cpp
@@ -690,7 +708,7 @@ darwin*)
   fi
   if [[ "x$ac_cv_framework_Carbon" = "xyes" ]]; then
     EXTFSSRC=../MacOSX/extfs_macosx.cpp
-    if [[ "x$ac_cv_framework_AppKit" = "xyes" -a "x$WANT_GTK" = "xno" ]]; then
+    if [[ "x$ac_cv_framework_AppKit" = "xyes" -a "x$WANT_GTK" = "xno" -a "x$WANT_IMGUI" = "xno" ]]; then
       PREFSSRC="../MacOSX/prefs_macosx.mm ../MacOSX/Launcher/VMSettingsController.mm ../MacOSX/Launcher/DiskType.m"
       CPPFLAGS="$CPPFLAGS -I../MacOSX/Launcher"
     fi
@@ -1786,6 +1804,7 @@ echo Enable JIT compiler .............. : $WANT_JIT
 echo Enable video on SEGV signals ..... : $WANT_VOSF
 echo ESD sound support ................ : $WANT_ESD
 echo GTK user interface ............... : $WANT_GTK
+echo Dear ImGui user interface ........ : $WANT_IMGUI
 echo mon debugger support ............. : $WANT_MON
 echo Addressing mode .................. : $WANT_ADDRESSING_MODE
 echo Bad memory access recovery type .. : $sigsegv_recovery

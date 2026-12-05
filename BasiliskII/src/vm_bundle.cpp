@@ -26,29 +26,87 @@
 
 #include <sys/stat.h>
 #ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
 #include <direct.h>
 #ifndef PATH_MAX
 #define PATH_MAX _MAX_PATH
 #endif
 typedef struct _stat64 VmStatBuf;
-#define VM_STAT(p, st) _stat64((p), (st))
 #define VM_IS_DIR(m)   (((m) & _S_IFDIR) != 0)
 #define VM_IS_REG(m)   (((m) & _S_IFREG) != 0)
-#define VM_CHDIR       _chdir
 #define VM_PATH_SEP    '\\'
 #define VM_IS_SEP(c)   ((c) == '/' || (c) == '\\')
+
+static std::wstring VmToWide(const char *s)
+{
+	if (!s || !*s) {
+		return std::wstring();
+	}
+	// Prefer UTF-8 (SDL3/Win32 UI dialogs), fall back to CP_ACP (ANSI argv)
+	UINT cp = CP_UTF8;
+	DWORD flags = MB_ERR_INVALID_CHARS;
+	int wlen = MultiByteToWideChar(cp, flags, s, -1, NULL, 0);
+	if (wlen <= 0) {
+		cp = CP_ACP;
+		flags = 0;
+		wlen = MultiByteToWideChar(cp, flags, s, -1, NULL, 0);
+	}
+	if (wlen <= 1) {
+		return std::wstring();
+	}
+	std::wstring out(static_cast<size_t>(wlen - 1), L'\0');
+	MultiByteToWideChar(cp, flags, s, -1, &out[0], wlen);
+	return out;
+}
+
+static std::string VmWideToUtf8(const wchar_t *ws)
+{
+	if (!ws || !*ws) {
+		return std::string();
+	}
+	int len = WideCharToMultiByte(CP_UTF8, 0, ws, -1, NULL, 0, NULL, NULL);
+	if (len <= 1) {
+		return std::string();
+	}
+	std::string out(static_cast<size_t>(len - 1), '\0');
+	WideCharToMultiByte(CP_UTF8, 0, ws, -1, &out[0], len, NULL, NULL);
+	return out;
+}
+
+static int VmStat(const char *p, VmStatBuf *st)
+{
+	std::wstring wp = VmToWide(p);
+	return wp.empty() ? -1 : _wstat64(wp.c_str(), st);
+}
+
+static int VmChdir(const char *p)
+{
+	std::wstring wp = VmToWide(p);
+	return wp.empty() ? -1 : _wchdir(wp.c_str());
+}
 #else
 #include <unistd.h>
 #ifndef PATH_MAX
 #define PATH_MAX 4096
 #endif
 typedef struct stat VmStatBuf;
-#define VM_STAT(p, st) stat((p), (st))
 #define VM_IS_DIR(m)   S_ISDIR(m)
 #define VM_IS_REG(m)   S_ISREG(m)
-#define VM_CHDIR       chdir
 #define VM_PATH_SEP    '/'
 #define VM_IS_SEP(c)   ((c) == '/')
+
+static int VmStat(const char *p, VmStatBuf *st)
+{
+	return stat(p, st);
+}
+
+static int VmChdir(const char *p)
+{
+	return chdir(p);
+}
 #endif
 
 static char AsciiLower(char c)
@@ -123,7 +181,7 @@ bool IsVmBundleDir(const char *path)
 
 	std::string dir = StripTrailingSeparators(path);
 	VmStatBuf st;
-	if (VM_STAT(dir.c_str(), &st) != 0 || !VM_IS_DIR(st.st_mode)) {
+	if (VmStat(dir.c_str(), &st) != 0 || !VM_IS_DIR(st.st_mode)) {
 		return false;
 	}
 
@@ -132,7 +190,7 @@ bool IsVmBundleDir(const char *path)
 	}
 
 	std::string prefs = ResolvePathInBundle(dir, "prefs");
-	return VM_STAT(prefs.c_str(), &st) == 0 && VM_IS_REG(st.st_mode);
+	return VmStat(prefs.c_str(), &st) == 0 && VM_IS_REG(st.st_mode);
 }
 
 std::string ResolvePathInBundle(const std::string &vmdir, const std::string &path)
@@ -152,12 +210,14 @@ std::string CanonicalizeVmDir(const char *path)
 	if (s.empty()) {
 		return std::string();
 	}
-	char resolved[PATH_MAX];
 #ifdef _WIN32
-	if (_fullpath(resolved, s.c_str(), sizeof(resolved))) {
-		return StripTrailingSeparators(resolved);
+	std::wstring ws = VmToWide(s.c_str());
+	wchar_t resolved[PATH_MAX];
+	if (!ws.empty() && _wfullpath(resolved, ws.c_str(), PATH_MAX)) {
+		return StripTrailingSeparators(VmWideToUtf8(resolved).c_str());
 	}
 #else
+	char resolved[PATH_MAX];
 	if (realpath(s.c_str(), resolved)) {
 		return std::string(resolved);
 	}
@@ -172,7 +232,7 @@ const char *EnterVmBundleDir(const char *path)
 	g_active_vmdir = CanonicalizeVmDir(path);
 	const char *vmdir = g_active_vmdir.c_str();
 	std::printf("Using %s as vmdir.\n", vmdir);
-	if (VM_CHDIR(vmdir) != 0) {
+	if (VmChdir(vmdir) != 0) {
 		std::fprintf(stderr, "Failed to chdir to %s.\n", vmdir);
 		std::exit(1);
 	}
