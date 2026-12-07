@@ -687,6 +687,36 @@ void CheckLoad(uint32 type, int16 id, uint16 *p, uint32 size)
 			D(bug(" patch1 applied\n"));
 		}
 
+	} else if (type == FOURCC('C','O','D','E') && id == 1) {
+
+		// Drive Setup 1.0.x: when it saves its preferences ("wGeo" window
+		// positions) and creating the preferences file fails (startup volume
+		// locked, e.g. a CD), it calls CloseResFile() with a refnum register
+		// it never set. If that register happens to be 0, CloseResFile(0)
+		// tries to close all resource files and never returns. Leave the
+		// routine instead, as the other error paths do.
+		static const uint8 dat[] = {
+			0x7a, 0x01,					// moveq	#1,d5		(file was created)
+			0x4a, 0x47,					// tst.w	d7
+			0x66, 0x18,					// bne.s	...
+			0x59, 0x8f,					// subq.l	#4,a7
+			0x2f, 0x3c, 'w', 'G', 'e', 'o',	// move.l	#'wGeo',-(a7)
+			0x3f, 0x3c, 0x00, 0x80,		// move.w	#128,-(a7)
+			0xa8, 0x1f					// _Get1Resource
+		};
+		base = find_rsrc_data((uint8 *)p, size, dat, sizeof(dat));
+		if (base
+			&& p[(base + 0x1e) >> 1] == htons(0x4a05)		// tst.b	d5
+			&& p[(base + 0x20) >> 1] == htons(0x674a)		// beq.s	...
+			&& p[(base + 0x22) >> 1] == htons(0x4a47)		// tst.w	d7
+			&& p[(base + 0x24) >> 1] == htons(0x6646)		// bne.s	CloseResFile(refnum)
+			&& p[(base + 0x66) >> 1] == htons(0x4a47)		// tst.w	d7
+			&& p[(base + 0x68) >> 1] == htons(0x6600))		// bne.w	leave
+		{
+			p[(base + 0x24) >> 1] = htons(0x6640);			// bne.s	tst.w d7 / bne.w leave
+			D(bug("CODE 1 [Drive Setup] patch applied\n"));
+		}
+
 	} else if (type == FOURCC('i','n','f','n') && (id == 129 || id == 200)) {
 		D(bug("infn %d found\n", id));
 		size >>= 1;
