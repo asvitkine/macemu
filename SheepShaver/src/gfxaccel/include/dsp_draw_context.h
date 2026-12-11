@@ -521,28 +521,6 @@ extern void     DSpHandleForegroundFromEmulThread(void);
  */
 extern uint32_t DSpExchangeBgFgPending(void);
 
-/*
- *  Map DSp play state -> Display-Mode-Controller owner value. This helper
- *  is the single point where the DSp-to-controller owner mapping lives;
- *  the SetState handler, the bg/fg hooks, and the multi-engine canary
- *  all call through here.
- *
- *  The public export is uint32_t (not the controller's typed
- *  enum) so this public DSp header stays free of the controller's own
- *  header. The returned value is binary-compatible with the controller
- *  owner enum - consumers that have already pulled in that header can
- *  cast directly, or use the typed inline wrapper
- *  DSpMapStateToDMCOwnerTyped() exported by the private helper header
- *  dsp_engine_internal.h (gfxaccel-tree-internal only).
- *
- *  Valid inputs: kDSpContextState_{Active,Paused,Inactive} from
- *  dsp_engine.h. Any other value returns the controller's Quiescent
- *  sentinel; call sites must reject invalid state values BEFORE calling
- *  this helper (SetState bounds-checks first).
- */
-extern uint32_t DSpMapStateToDMCOwner(uint32_t dsp_state);
-
-
 #ifdef __cplusplus
 }
 #endif

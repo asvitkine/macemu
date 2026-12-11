@@ -37,11 +37,7 @@
 #include "gfx_log.h"
 #include "thunks.h"
 
-#if USE_SDL3
-#include <SDL3/SDL_opengl.h>
-#else
 #include <SDL_opengl.h>
-#endif
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
@@ -297,25 +293,6 @@ int32_t DSpContext_SwapBuffersHandler(uint32_t ctxRef,
 void* DSpGetBackingContents(void* backing)
 {
 	return backing;
-}
-
-/* Host bridge - desktop: track Active fullscreen without iOS idle-timer */
-static bool s_dsp_active_fullscreen = false;
-extern "C" void DSpHostBridge_SetActiveFullscreen(bool active)
-{
-	s_dsp_active_fullscreen = active;
-}
-extern "C" bool DSpHostBridge_GetActiveFullscreen(void)
-{
-	return s_dsp_active_fullscreen;
-}
-extern "C" void DSpHostBridgeInit(void)
-{
-	s_dsp_active_fullscreen = false;
-}
-extern "C" void DSpHostBridgeShutdown(void)
-{
-	s_dsp_active_fullscreen = false;
 }
 
 bool DSpAllocAltBufferBacking(DSpAltBufferRecord *rec,

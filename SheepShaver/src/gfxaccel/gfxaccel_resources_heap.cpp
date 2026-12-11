@@ -55,57 +55,6 @@ extern "C" uint32_t gfxaccel_resources_heap_mm_live_allocation_count(uint32_t he
 static bool s_heap_initialized = false;
 
 // ---------------------------------------------------------------------------
-// PSO cache
-// ---------------------------------------------------------------------------
-
-struct PSOCacheKey {
-	uint64_t shader_pair_hash;
-	uint64_t vertex_descriptor_hash;
-	uint32_t color_format[4];
-
-	bool operator==(const PSOCacheKey &other) const {
-		return shader_pair_hash == other.shader_pair_hash &&
-			   vertex_descriptor_hash == other.vertex_descriptor_hash &&
-			   color_format[0] == other.color_format[0] &&
-			   color_format[1] == other.color_format[1] &&
-			   color_format[2] == other.color_format[2] &&
-			   color_format[3] == other.color_format[3];
-	}
-};
-
-// Ordering for the std::map below: lexicographic over the same fields
-// operator== compares, so equal keys are neither less nor greater.
-struct PSOCacheKeyLess {
-	bool operator()(const PSOCacheKey &a, const PSOCacheKey &b) const {
-		if (a.shader_pair_hash != b.shader_pair_hash)
-			return a.shader_pair_hash < b.shader_pair_hash;
-		if (a.vertex_descriptor_hash != b.vertex_descriptor_hash)
-			return a.vertex_descriptor_hash < b.vertex_descriptor_hash;
-		for (int i = 0; i < 4; ++i) {
-			if (a.color_format[i] != b.color_format[i])
-				return a.color_format[i] < b.color_format[i];
-		}
-		return false;
-	}
-};
-
-// Values are void* (id<MTLRenderPipelineState> as void* -- the .mm side
-// manages the ARC lifetime via CFBridgingRetain/Release).
-static std::map<PSOCacheKey, void*, PSOCacheKeyLess> g_pso_cache;
-
-// ---------------------------------------------------------------------------
-// LRU purgeable list
-// ---------------------------------------------------------------------------
-
-struct PurgeableEntry {
-	uint32_t heap_id;
-	void    *resource;       // id<MTLResource> as void*
-	uint64_t last_use_frame;
-};
-
-static std::deque<PurgeableEntry> g_lru;
-
-// ---------------------------------------------------------------------------
 // DMC on_mode_exit bump-reset subscriber
 // ---------------------------------------------------------------------------
 //
@@ -202,9 +151,6 @@ extern "C" void gfxaccel_resources_heap_shutdown(void)
 	// Clear PSO cache (Tier 2 eviction -- release all cached PSOs).
 	gfxaccel_heap_pso_cache_clear();
 
-	// Drain LRU list.
-	g_lru.clear();
-
 	// Release Metal-side heaps.
 	gfxaccel_resources_heap_mm_shutdown();
 
@@ -273,19 +219,10 @@ extern "C" uint32_t gfxaccel_resources_heap_live_allocation_count(uint32_t heap_
 
 extern "C" void gfxaccel_heap_pso_cache_clear(void)
 {
-	// PSO cache values are void* handles managed by the .mm side via
-	// CFBridgingRetain/Release. PSO entries are not yet inserted
-	// (that happens when engines migrate later). The clear path
-	// delegates release to the .mm side for future entries; for now,
-	// just clearing the map is sufficient.
-	g_pso_cache.clear();
 }
 
 extern "C" void gfxaccel_heap_lru_purge_volatile(void)
 {
-	// Delegate the actual Metal purgeable-state work to the .mm side
-	// which has access to the Metal objects.
 	gfxaccel_resources_heap_mm_lru_purge();
-	g_lru.clear();
 }
 

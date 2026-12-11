@@ -54,7 +54,7 @@ os_log_t dsp_log = OS_LOG_DEFAULT;
 /* Initialize os_log on first use (matches RAVE/GL pattern in rave_dispatch.cpp). */
 static struct DSpLogInit {
 	DSpLogInit() {
-		dsp_log = os_log_create("com.pocketshaver.dsp", "engine");
+		dsp_log = os_log_create("com.sheepshaver.dsp", "engine");
 	}
 } dsp_log_init;
 #endif
@@ -473,33 +473,4 @@ uint32_t DSpGetVersionHandler(uint32_t outVersionAddr)
 		WriteMacInt32(outVersionAddr, kDSpVersion_Current);
 	}
 	return kDSpVersion_Current;
-}
-
-/*
- *  Map DSp play state -> DMC owner.
- *    - Active   -> kDMCOwnerDSp  (DSp owns the display)
- *    - Paused   -> kDMCOwnerQuickDraw (menu bar visible; QuickDraw-like)
- *    - Inactive -> kDMCOwnerQuickDraw (Monitors-ctrl-panel resolution)
- *
- *  Inactive vs Paused differs in blanking-color semantics;
- *  from the DMC's perspective both are non-DSp owners (the PDF pp.29
- *  rationale: Paused restores the menu bar, so it is QuickDraw-equivalent
- *  at the display-ownership level).
- *
- *  Returns uint32_t (not DMCOwner) so the public DSp header
- *  include/dsp_draw_context.h does NOT need to transitively include
- *  display_mode_controller.h. dsp_engine_internal.h provides a typed
- *  inline wrapper DSpMapStateToDMCOwnerTyped() for gfxaccel-internal
- *  consumers (dsp_draw_context.mm SetState; the bg/fg hooks;
- *  multi-engine canaries). The returned value is safe to cast
- *  directly to DMCOwner at call sites that include the DMC header.
- */
-extern "C" uint32_t DSpMapStateToDMCOwner(uint32_t dsp_state)
-{
-	switch (dsp_state) {
-		case kDSpContextState_Active:   return (uint32_t)kDMCOwnerDSp;
-		case kDSpContextState_Paused:   return (uint32_t)kDMCOwnerQuickDraw;
-		case kDSpContextState_Inactive: return (uint32_t)kDMCOwnerQuickDraw;
-		default:                         return (uint32_t)kDMCOwnerQuiescent;
-	}
 }

@@ -443,6 +443,8 @@ uint32_t RaveChainToOriginal(int hook_index, int nargs, uint32_t const *args)
 	return result;
 }
 
+static std::vector<uint32_t> g_rave_mac_addr_free_list;
+
 uint32_t RaveResourceAlloc(RaveResourceType type) {
 	for (int i = 0; i < RAVE_MAX_RESOURCES; i++) {
 		if (rave_resource_table[i].type == kRaveResourceFree) {
@@ -453,8 +455,19 @@ uint32_t RaveResourceAlloc(RaveResourceType type) {
 			rave_resource_table[i].generation = g_rave_resource_next_generation++;
 			if (g_rave_resource_next_generation == 0)
 				g_rave_resource_next_generation = 1;
-			// Allocate a 4-byte Mac-visible address for the PPC side
-			uint32_t mac_addr = SheepMem::Reserve(4);
+			// Reuse a recycled 4-byte SheepMem slot or allocate a new one
+			uint32_t mac_addr = 0;
+			if (!g_rave_mac_addr_free_list.empty()) {
+				mac_addr = g_rave_mac_addr_free_list.back();
+				g_rave_mac_addr_free_list.pop_back();
+			} else {
+				mac_addr = SheepMem::Reserve(4);
+			}
+			if (mac_addr == 0) {
+				rave_resource_table[i].type = kRaveResourceFree;
+				RAVE_LOG("SheepMem exhausted in RaveResourceAlloc");
+				return 0;
+			}
 			rave_resource_table[i].mac_addr = mac_addr;
 			const uint32_t handle = (uint32_t)(i + 1);
 			WriteMacInt32(mac_addr, kRaveResourceToken |
@@ -498,6 +511,12 @@ bool RaveResourceFree(uint32_t handle) {
 	if (entry->clut_data != NULL) {
 		delete[] entry->clut_data;
 		entry->clut_data = NULL;
+	}
+
+	// Recycle the 4-byte SheepMem token slot so texture churn doesn't exhaust SheepMem
+	if (entry->mac_addr != 0) {
+		WriteMacInt32(entry->mac_addr, 0);
+		g_rave_mac_addr_free_list.push_back(entry->mac_addr);
 	}
 
 	// Zero entire entry
@@ -1915,7 +1934,7 @@ int32_t NativeEngineAccessBitmapEnd(uint32_t bitmapAddr, uint32_t dirtyRectAddr)
 
 
 // Engine ASCII name
-static const char kEngineASCIIName[] = "PocketShaver RAVE";
+static const char kEngineASCIIName[] = "SheepShaver RAVE";
 static const uint32 kEngineASCIINameLength = 17;
 
 // Gestalt selector names for logging
@@ -2991,13 +3010,10 @@ void RaveRegisterEngine(void)
 
 	uint32 qa_register = 0;
 	const char *found_rave_lib = NULL;
-	uint32 libraryloadoptions = 1;
-	if (HasNanoKernel2())
-		libraryloadoptions = 2;
 	for (int i = 0; rave_lib_names[i] != NULL; i++) {
 		RAVE_LOG("  trying library '%s' (len %d)",
 			   rave_lib_names[i] + 1, (unsigned char)rave_lib_names[i][0]);
-		qa_register = FindLibSymbol(rave_lib_names[i], "\020QARegisterEngine", libraryloadoptions);
+		qa_register = FindLibSymbol(rave_lib_names[i], "\020QARegisterEngine");
 		QD3D_INIT_LOG("RaveRegisterEngine: QARegisterEngine lookup fragment[%d] '%.*s' -> 0x%08x",
 					  i, (unsigned char)rave_lib_names[i][0], rave_lib_names[i] + 1,
 					  qa_register);
@@ -3381,6 +3397,22 @@ void RaveResetForReboot(void)
 				  rave_registered, rave_hooks_installed);
 	if (rave_hooks_installed)
 		RaveUninstallHooks();
+	for (int i = 0; i < RAVE_MAX_RESOURCES; i++) {
+		RaveResourceEntry *entry = &rave_resource_table[i];
+		if (entry->type == kRaveResourceFree)
+			continue;
+		if (entry->metal_texture != NULL)
+			RaveReleaseTexture(entry->metal_texture);
+		if (entry->original_pixels != NULL)
+			delete[] entry->original_pixels;
+		if (entry->clut_data != NULL)
+			delete[] entry->clut_data;
+		if (entry->mac_addr != 0) {
+			WriteMacInt32(entry->mac_addr, 0);
+			g_rave_mac_addr_free_list.push_back(entry->mac_addr);
+		}
+		memset(entry, 0, sizeof(RaveResourceEntry));
+	}
 	rave_registered      = false;
 	rave_reg_in_progress = false;
 }

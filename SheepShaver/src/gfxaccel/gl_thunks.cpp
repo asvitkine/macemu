@@ -599,29 +599,6 @@ static void InitFuncSignatures()
 	// gluPickMatrix(x, y, delX, delY, viewport) -- 4 doubles + ptr
 	SIG(GL_SUB_GLU_PICKMATRIX, 5, 0x0F);
 
-	// GLUT functions with floats/doubles:
-	// glutWireSphere(radius, slices, stacks) -- radius=double
-	SIG(GL_SUB_GLUT_WIRESPHERE, 3, 0x01);
-	// glutSolidSphere(radius, slices, stacks)
-	SIG(GL_SUB_GLUT_SOLIDSPHERE, 3, 0x01);
-	// glutWireCone(base, height, slices, stacks) -- 2 doubles
-	SIG(GL_SUB_GLUT_WIRECONE, 4, 0x03);
-	// glutSolidCone(base, height, slices, stacks)
-	SIG(GL_SUB_GLUT_SOLIDCONE, 4, 0x03);
-	// glutWireCube(size) -- 1 double
-	SIG(GL_SUB_GLUT_WIRECUBE, 1, 0x01);
-	// glutSolidCube(size)
-	SIG(GL_SUB_GLUT_SOLIDCUBE, 1, 0x01);
-	// glutWireTorus(innerRadius, outerRadius, sides, rings) -- 2 doubles
-	SIG(GL_SUB_GLUT_WIRETORUS, 4, 0x03);
-	// glutSolidTorus
-	SIG(GL_SUB_GLUT_SOLIDTORUS, 4, 0x03);
-	// glutWireTeapot(size) -- 1 double
-	SIG(GL_SUB_GLUT_WIRETEAPOT, 1, 0x01);
-	// glutSolidTeapot
-	SIG(GL_SUB_GLUT_SOLIDTEAPOT, 1, 0x01);
-	// glutSetColor(ndx, r, g, b) -- ndx=int, r/g/b=float
-	SIG(GL_SUB_GLUT_SETCOLOR, 4, 0x0E);
 
 	// Map functions with float/double args:
 	// map1f(target, u1, u2, stride, order, points)
@@ -744,12 +721,6 @@ bool GLThunksInit(void)
 		tvect_count++;
 	}
 
-	// GLUT (800-915): 116 TVECTs
-	for (int i = GL_GLUT_FIRST; i <= GL_GLUT_LAST; i++) {
-		gl_method_tvects[i] = AllocateGLTVECT(i, gl_opcode);
-		tvect_count++;
-	}
-
 	// Initialize function signature table
 	InitFuncSignatures();
 
@@ -759,7 +730,6 @@ bool GLThunksInit(void)
 	GL_LOG("  Extensions: %d (sub %d-%d)", GL_EXT_LAST - GL_EXT_FIRST + 1, GL_EXT_FIRST, GL_EXT_LAST);
 	GL_LOG("  AGL:        %d (sub %d-%d)", GL_AGL_LAST - GL_AGL_FIRST + 1, GL_AGL_FIRST, GL_AGL_LAST);
 	GL_LOG("  GLU:        %d (sub %d-%d)", GL_GLU_LAST - GL_GLU_FIRST + 1, GL_GLU_FIRST, GL_GLU_LAST);
-	GL_LOG("  GLUT:       %d (sub %d-%d)", GL_GLUT_LAST - GL_GLUT_FIRST + 1, GL_GLUT_FIRST, GL_GLUT_LAST);
 	GL_LOG("GLThunksInit: deferred-batching ring at 0x%08x size %d", gl_defer_ring_base, GL_DEFER_RING_SIZE);
 	GL_LOG("GLThunksInit: deferral fallback routine at 0x%08x", gl_defer_common_tail);
 

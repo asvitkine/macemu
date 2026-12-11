@@ -24,7 +24,6 @@
 #include "dsp_guest_address.h"
 #include "metal_compositor.h"      /* compositor palette/gamma API */
 #include "display_mode_controller.h" /* dmc_current_snapshot + dmc_record_*_change + kDMCNoErr */
-#include "dsp_engine_internal.h"   /* DSpMapStateToDMCOwnerTyped (internal-only, NOT in include/) */
 #include "dsp_clut_gamma.h"
 #include "video.h"
 

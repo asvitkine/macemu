@@ -25,11 +25,7 @@
 #include "vbl_source.h"
 #include "metal_device_shared.h"
 
-#if USE_SDL3
-#include <SDL3/SDL_opengl.h>
-#else
 #include <SDL_opengl.h>
-#endif
 #include <cstdio>
 #include <cstring>
 
@@ -41,12 +37,10 @@ struct OverlaySlot {
 static OverlaySlot s_overlays[kGfxEngineCount];
 static GfxAccelLifecycleHookFn s_bg_hook = NULL, s_fg_hook = NULL;
 static void *s_bg_ctx = NULL, *s_fg_ctx = NULL;
-static void *s_fb_host = NULL;
 
 extern "C" void gfxaccel_resources_mm_init_metal_state(void)
 {
 	std::memset(s_overlays, 0, sizeof(s_overlays));
-	s_fb_host = NULL;
 }
 
 extern "C" void gfxaccel_resources_mm_shutdown_metal_state(void)
@@ -66,7 +60,6 @@ extern "C" void gfxaccel_resources_mm_shutdown_metal_state(void)
 
 void *gfxaccel_resources_get_framebuffer_buffer(void *host_base, uint32_t /*length*/)
 {
-	s_fb_host = host_base;
 	return host_base;
 }
 

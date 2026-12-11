@@ -325,9 +325,6 @@ enum {
 void GlideThunksInit(void);
 void GlideInstallHooks(void);
 void GlideResetForReboot(void);
-void GlideForceReinstallHooks(void);
-/* No-op: guest already has the extension (DSp model). */
-bool GlideRegisterCfmLibraries(void);
 
 /* Dispatch: called from sheepshaver_glue NATIVE_GLIDE_DISPATCH.
  * r3-r10 = first 8 integer args; sp = guest r1 for 9th+ stack args.
@@ -348,20 +345,6 @@ bool GlideDispatchTakeFloatResult(float *out);
 
 /* Comprehensive hang dump of Glide host state + last N guest calls. */
 void GlideHangDumpState(void);
-
-/* CFM gate handlers + host-side FindLibSymbol synthetic resolve. */
-uint32_t NativeGlideHookGetSharedLibrary(uint32_t libName, uint32_t arch,
-                                         uint32_t flags, uint32_t connIDPtr,
-                                         uint32_t mainAddrPtr, uint32_t errMsgPtr);
-uint32_t NativeGlideHookFindSymbol(uint32_t conn, uint32_t symName,
-                                   uint32_t symAddrPtr, uint32_t symClassPtr);
-uint32_t NativeGlideHookCloseConnection(uint32_t connIDPtr);
-uint32_t NativeGlideHookCountSymbols(uint32_t conn, uint32_t countPtr);
-uint32_t NativeGlideHookGetIndSymbol(uint32_t conn, uint32_t index,
-                                     uint32_t namePtr, uint32_t addrPtr,
-                                     uint32_t classPtr);
-uint32_t GlideResolveSyntheticSymbol(const char *lib_pascal,
-                                     const char *sym_pascal);
 
 /* Scratch / TVECT table (defined in glide_thunks.cpp). */
 extern uint32_t glide_scratch_addr;

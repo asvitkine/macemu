@@ -39,7 +39,6 @@
 #include "metal_compositor.h"      /* canonical screen query and pacing */
 #include "metal_device_shared.h"   /* SharedMetalCommandQueue (SwapBuffers blit path) */
 #include "display_mode_controller.h" /* dmc_current_snapshot (FrameDescriptor generation); DMCOwner enum + dmc_set_active_owner */
-#include "dsp_engine_internal.h"   /* DSpMapStateToDMCOwnerTyped (internal-only, NOT in include/) */
 #include "vbl_source.h"
 #include "dsp_alt_buffer.h"
 

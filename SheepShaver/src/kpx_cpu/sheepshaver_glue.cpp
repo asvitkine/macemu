@@ -1206,7 +1206,7 @@ void sheepshaver_cpu::execute_native_op(uint32 selector)
 			memcpy(&fbits, &fval, sizeof(uint32));
 			gpr(5) = fbits;
 		}
-		uint32 rave_ret = RaveDispatchARC(gpr(3), gpr(4), gpr(5), gpr(6), gpr(7), gpr(8));
+		uint32 rave_ret = RaveDispatch(gpr(3), gpr(4), gpr(5), gpr(6), gpr(7), gpr(8));
 		gpr(3) = rave_ret;
 		if (pre_subop == 3) {  // kRaveDrawGetFloat
 			float fval;
@@ -1262,7 +1262,7 @@ void sheepshaver_cpu::execute_native_op(uint32 selector)
 			gl_ppc_sp = saved_sp;
 			gl_ppc_stack_arg_offset = dt_flag ? 1 : 0;
 		}
-		gpr(3) = GLDispatchARC(arg_r3, arg_r4, arg_r5, arg_r6,
+		gpr(3) = GLDispatch(arg_r3, arg_r4, arg_r5, arg_r6,
 		                    arg_r7, arg_r8, arg_r9, arg_r10,
 		                    float_bits, fpr_idx);
 		lr() = saved_lr;

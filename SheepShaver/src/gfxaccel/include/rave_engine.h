@@ -361,14 +361,6 @@ extern void RaveThunksInit(void);
 extern uint32_t RaveDispatch(uint32_t r3, uint32_t r4, uint32_t r5,
                              uint32_t r6, uint32_t r7, uint32_t r8);
 
-// @autoreleasepool wrapper around RaveDispatch (defined in
-// gfxaccel_arc_shim.mm).  Called from sheepshaver_glue.cpp:NATIVE_RAVE_DISPATCH
-// in place of direct RaveDispatch so the emul thread drains autoreleased
-// MTL*/NS* temporaries every dispatch call.  Fixes Nanosaur steady-state
-// memory growth.
-extern uint32_t RaveDispatchARC(uint32_t r3, uint32_t r4, uint32_t r5,
-                                uint32_t r6, uint32_t r7, uint32_t r8);
-
 
 // Engine registration entry point
 extern void RaveRegisterEngine(void);

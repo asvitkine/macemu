@@ -455,14 +455,6 @@ extern void NativeGLLoadTransposeMatrixdARB(GLContext *ctx, uint32_t mac_ptr);
 extern void NativeGLLoadTransposeMatrixfARB(GLContext *ctx, uint32_t mac_ptr);
 extern void NativeGLMultTransposeMatrixdARB(GLContext *ctx, uint32_t mac_ptr);
 extern void NativeGLMultTransposeMatrixfARB(GLContext *ctx, uint32_t mac_ptr);
-// ARB_texture_compression
-extern void NativeGLCompressedTexImage3DARB(GLContext *ctx, uint32_t target, int32_t level, uint32_t ifmt, int32_t w, int32_t h, int32_t d, int32_t border, int32_t imageSize, uint32_t data_ptr);
-extern void NativeGLCompressedTexImage2DARB(GLContext *ctx, uint32_t target, int32_t level, uint32_t ifmt, int32_t w, int32_t h, int32_t border, int32_t imageSize, uint32_t data_ptr);
-extern void NativeGLCompressedTexImage1DARB(GLContext *ctx, uint32_t target, int32_t level, uint32_t ifmt, int32_t w, int32_t border, int32_t imageSize, uint32_t data_ptr);
-extern void NativeGLCompressedTexSubImage3DARB(GLContext *ctx, uint32_t target, int32_t level, int32_t xoff, int32_t yoff, int32_t zoff, int32_t w, int32_t h, int32_t d, uint32_t fmt, int32_t imageSize, uint32_t data_ptr);
-extern void NativeGLCompressedTexSubImage2DARB(GLContext *ctx, uint32_t target, int32_t level, int32_t xoff, int32_t yoff, int32_t w, int32_t h, uint32_t fmt, int32_t imageSize, uint32_t data_ptr);
-extern void NativeGLCompressedTexSubImage1DARB(GLContext *ctx, uint32_t target, int32_t level, int32_t xoff, int32_t w, uint32_t fmt, int32_t imageSize, uint32_t data_ptr);
-extern void NativeGLGetCompressedTexImageARB(GLContext *ctx, uint32_t target, int32_t level, uint32_t img_ptr);
 // EXT_secondary_color
 extern void NativeGLSecondaryColor3bEXT(GLContext *ctx, int8_t r, int8_t g, int8_t b);
 extern void NativeGLSecondaryColor3bvEXT(GLContext *ctx, uint32_t mac_ptr);
@@ -491,32 +483,6 @@ extern void NativeGLGetColorTableParameterfv(GLContext *ctx, uint32_t target, ui
 extern void NativeGLGetColorTableParameteriv(GLContext *ctx, uint32_t target, uint32_t pname, uint32_t params);
 extern void NativeGLColorSubTable(GLContext *ctx, uint32_t target, int32_t start, int32_t count, uint32_t fmt, uint32_t type, uint32_t data);
 extern void NativeGLCopyColorSubTable(GLContext *ctx, uint32_t target, int32_t start, int32_t x, int32_t y, int32_t w);
-extern void NativeGLConvolutionFilter1D(GLContext *ctx, uint32_t target, uint32_t ifmt, int32_t w, uint32_t fmt, uint32_t type, uint32_t data);
-extern void NativeGLConvolutionFilter2D(GLContext *ctx, uint32_t target, uint32_t ifmt, int32_t w, int32_t h, uint32_t fmt, uint32_t type, uint32_t data);
-extern void NativeGLConvolutionParameterf(GLContext *ctx, uint32_t target, uint32_t pname, float param);
-extern void NativeGLConvolutionParameterfv(GLContext *ctx, uint32_t target, uint32_t pname, uint32_t params);
-extern void NativeGLConvolutionParameteri(GLContext *ctx, uint32_t target, uint32_t pname, int32_t param);
-extern void NativeGLConvolutionParameteriv(GLContext *ctx, uint32_t target, uint32_t pname, uint32_t params);
-extern void NativeGLCopyConvolutionFilter1D(GLContext *ctx, uint32_t target, uint32_t ifmt, int32_t x, int32_t y, int32_t w);
-extern void NativeGLCopyConvolutionFilter2D(GLContext *ctx, uint32_t target, uint32_t ifmt, int32_t x, int32_t y, int32_t w, int32_t h);
-extern void NativeGLGetConvolutionFilter(GLContext *ctx, uint32_t target, uint32_t fmt, uint32_t type, uint32_t data);
-extern void NativeGLGetConvolutionParameterfv(GLContext *ctx, uint32_t target, uint32_t pname, uint32_t params);
-extern void NativeGLGetConvolutionParameteriv(GLContext *ctx, uint32_t target, uint32_t pname, uint32_t params);
-extern void NativeGLGetSeparableFilter(GLContext *ctx, uint32_t target, uint32_t fmt, uint32_t type, uint32_t row, uint32_t col, uint32_t span);
-extern void NativeGLSeparableFilter2D(GLContext *ctx, uint32_t target, uint32_t ifmt, int32_t w, int32_t h, uint32_t fmt, uint32_t type, uint32_t row, uint32_t col);
-extern void NativeGLGetHistogram(GLContext *ctx, uint32_t target, uint32_t reset, uint32_t fmt, uint32_t type, uint32_t data);
-extern void NativeGLGetHistogramParameterfv(GLContext *ctx, uint32_t target, uint32_t pname, uint32_t params);
-extern void NativeGLGetHistogramParameteriv(GLContext *ctx, uint32_t target, uint32_t pname, uint32_t params);
-extern void NativeGLGetMinmax(GLContext *ctx, uint32_t target, uint32_t reset, uint32_t fmt, uint32_t type, uint32_t data);
-extern void NativeGLGetMinmaxParameterfv(GLContext *ctx, uint32_t target, uint32_t pname, uint32_t params);
-extern void NativeGLGetMinmaxParameteriv(GLContext *ctx, uint32_t target, uint32_t pname, uint32_t params);
-extern void NativeGLHistogram(GLContext *ctx, uint32_t target, int32_t width, uint32_t ifmt, uint32_t sink);
-extern void NativeGLMinmax(GLContext *ctx, uint32_t target, uint32_t ifmt, uint32_t sink);
-extern void NativeGLResetHistogram(GLContext *ctx, uint32_t target);
-extern void NativeGLResetMinmax(GLContext *ctx, uint32_t target);
-extern void NativeGLTexImage3DEXT(GLContext *ctx, uint32_t target, int32_t level, int32_t ifmt, int32_t w, int32_t h, int32_t d, int32_t border, uint32_t fmt, uint32_t type, uint32_t data);
-extern void NativeGLTexSubImage3DEXT(GLContext *ctx, uint32_t target, int32_t level, int32_t xoff, int32_t yoff, int32_t zoff, int32_t w, int32_t h, int32_t d, uint32_t fmt, uint32_t type, uint32_t data);
-extern void NativeGLCopyTexSubImage3DEXT(GLContext *ctx, uint32_t target, int32_t level, int32_t xoff, int32_t yoff, int32_t zoff, int32_t x, int32_t y, int32_t w, int32_t h);
 
 // ---- Metal renderer externs (gl_metal_renderer.mm) ----
 extern void NativeGLFinish(GLContext *ctx);
@@ -626,123 +592,6 @@ extern void NativeGLUPwlCurve(uint32_t nurb, int32_t count, uint32_t data, int32
 extern uint32_t NativeGLUErrorString(uint32_t error);
 extern uint32_t NativeGLUGetString(uint32_t name);
 
-// ---- GLUT handler externs (implemented in gl_engine.cpp) ----
-extern void NativeGLUTInitMac(uint32_t argcp, uint32_t argv);
-extern void NativeGLUTInitDisplayMode(uint32_t mode);
-extern void NativeGLUTInitDisplayString(uint32_t string_ptr);
-extern void NativeGLUTInitWindowPosition(int32_t x, int32_t y);
-extern void NativeGLUTInitWindowSize(int32_t width, int32_t height);
-extern void NativeGLUTMainLoop();
-extern uint32_t NativeGLUTCreateWindow(uint32_t title_ptr);
-extern uint32_t NativeGLUTCreateSubWindow(int32_t win, int32_t x, int32_t y, int32_t width, int32_t height);
-extern void NativeGLUTDestroyWindow(int32_t win);
-extern void NativeGLUTPostRedisplay();
-extern void NativeGLUTPostWindowRedisplay(int32_t win);
-extern void NativeGLUTSwapBuffers();
-extern uint32_t NativeGLUTGetWindow();
-extern void NativeGLUTSetWindow(int32_t win);
-extern void NativeGLUTSetWindowTitle(uint32_t title_ptr);
-extern void NativeGLUTSetIconTitle(uint32_t title_ptr);
-extern void NativeGLUTPositionWindow(int32_t x, int32_t y);
-extern void NativeGLUTReshapeWindow(int32_t width, int32_t height);
-extern void NativeGLUTPopWindow();
-extern void NativeGLUTPushWindow();
-extern void NativeGLUTIconifyWindow();
-extern void NativeGLUTShowWindow();
-extern void NativeGLUTHideWindow();
-extern void NativeGLUTFullScreen();
-extern void NativeGLUTSetCursor(int32_t cursor);
-extern void NativeGLUTWarpPointer(int32_t x, int32_t y);
-extern void NativeGLUTEstablishOverlay();
-extern void NativeGLUTRemoveOverlay();
-extern void NativeGLUTUseLayer(uint32_t layer);
-extern void NativeGLUTPostOverlayRedisplay();
-extern void NativeGLUTPostWindowOverlayRedisplay(int32_t win);
-extern void NativeGLUTShowOverlay();
-extern void NativeGLUTHideOverlay();
-extern uint32_t NativeGLUTCreateMenu(uint32_t callback);
-extern void NativeGLUTDestroyMenu(int32_t menu);
-extern uint32_t NativeGLUTGetMenu();
-extern void NativeGLUTSetMenu(int32_t menu);
-extern void NativeGLUTAddMenuEntry(uint32_t label, int32_t value);
-extern void NativeGLUTAddSubMenu(uint32_t label, int32_t submenu);
-extern void NativeGLUTChangeToMenuEntry(int32_t item, uint32_t label, int32_t value);
-extern void NativeGLUTChangeToSubMenu(int32_t item, uint32_t label, int32_t submenu);
-extern void NativeGLUTRemoveMenuItem(int32_t item);
-extern void NativeGLUTAttachMenu(int32_t button);
-extern void NativeGLUTAttachMenuName(int32_t button, uint32_t name);
-extern void NativeGLUTDetachMenu(int32_t button);
-extern void NativeGLUTDisplayFunc(uint32_t func);
-extern void NativeGLUTReshapeFunc(uint32_t func);
-extern void NativeGLUTKeyboardFunc(uint32_t func);
-extern void NativeGLUTMouseFunc(uint32_t func);
-extern void NativeGLUTMotionFunc(uint32_t func);
-extern void NativeGLUTPassiveMotionFunc(uint32_t func);
-extern void NativeGLUTEntryFunc(uint32_t func);
-extern void NativeGLUTVisibilityFunc(uint32_t func);
-extern void NativeGLUTIdleFunc(uint32_t func);
-extern void NativeGLUTTimerFunc(uint32_t millis, uint32_t func, int32_t value);
-extern void NativeGLUTMenuStateFunc(uint32_t func);
-extern void NativeGLUTSpecialFunc(uint32_t func);
-extern void NativeGLUTSpaceballMotionFunc(uint32_t func);
-extern void NativeGLUTSpaceballRotateFunc(uint32_t func);
-extern void NativeGLUTSpaceballButtonFunc(uint32_t func);
-extern void NativeGLUTButtonBoxFunc(uint32_t func);
-extern void NativeGLUTDialsFunc(uint32_t func);
-extern void NativeGLUTTabletMotionFunc(uint32_t func);
-extern void NativeGLUTTabletButtonFunc(uint32_t func);
-extern void NativeGLUTMenuStatusFunc(uint32_t func);
-extern void NativeGLUTOverlayDisplayFunc(uint32_t func);
-extern void NativeGLUTWindowStatusFunc(uint32_t func);
-extern void NativeGLUTKeyboardUpFunc(uint32_t func);
-extern void NativeGLUTSpecialUpFunc(uint32_t func);
-extern void NativeGLUTJoystickFunc(uint32_t func, int32_t pollInterval);
-extern void NativeGLUTSetColor(int32_t cell, float red, float green, float blue);
-extern float NativeGLUTGetColor(int32_t ndx, int32_t component);
-extern void NativeGLUTCopyColormap(int32_t win);
-extern int32_t NativeGLUTGet(uint32_t type);
-extern int32_t NativeGLUTDeviceGet(uint32_t type);
-extern int32_t NativeGLUTExtensionSupported(uint32_t name_ptr);
-extern int32_t NativeGLUTGetModifiers();
-extern int32_t NativeGLUTLayerGet(uint32_t type);
-extern void NativeGLUTBitmapCharacter(GLContext *ctx, uint32_t font, int32_t character);
-extern int32_t NativeGLUTBitmapWidth(uint32_t font, int32_t character);
-extern void NativeGLUTStrokeCharacter(GLContext *ctx, uint32_t font, int32_t character);
-extern int32_t NativeGLUTStrokeWidth(uint32_t font, int32_t character);
-extern int32_t NativeGLUTBitmapLength(uint32_t font, uint32_t string_ptr);
-extern int32_t NativeGLUTStrokeLength(uint32_t font, uint32_t string_ptr);
-extern void NativeGLUTSolidSphere(GLContext *ctx, double radius, int32_t slices, int32_t stacks);
-extern void NativeGLUTWireSphere(GLContext *ctx, double radius, int32_t slices, int32_t stacks);
-extern void NativeGLUTSolidCone(GLContext *ctx, double base, double height, int32_t slices, int32_t stacks);
-extern void NativeGLUTWireCone(GLContext *ctx, double base, double height, int32_t slices, int32_t stacks);
-extern void NativeGLUTSolidCube(GLContext *ctx, double size);
-extern void NativeGLUTWireCube(GLContext *ctx, double size);
-extern void NativeGLUTSolidTorus(GLContext *ctx, double innerRadius, double outerRadius, int32_t sides, int32_t rings);
-extern void NativeGLUTWireTorus(GLContext *ctx, double innerRadius, double outerRadius, int32_t sides, int32_t rings);
-extern void NativeGLUTSolidDodecahedron(GLContext *ctx);
-extern void NativeGLUTWireDodecahedron(GLContext *ctx);
-extern void NativeGLUTSolidTeapot(GLContext *ctx, double size);
-extern void NativeGLUTWireTeapot(GLContext *ctx, double size);
-extern void NativeGLUTSolidOctahedron(GLContext *ctx);
-extern void NativeGLUTWireOctahedron(GLContext *ctx);
-extern void NativeGLUTSolidTetrahedron(GLContext *ctx);
-extern void NativeGLUTWireTetrahedron(GLContext *ctx);
-extern void NativeGLUTSolidIcosahedron(GLContext *ctx);
-extern void NativeGLUTWireIcosahedron(GLContext *ctx);
-extern int32_t NativeGLUTVideoResizeGet(uint32_t param);
-extern void NativeGLUTSetupVideoResizing();
-extern void NativeGLUTStopVideoResizing();
-extern void NativeGLUTVideoResize(int32_t x, int32_t y, int32_t w, int32_t h);
-extern void NativeGLUTVideoPan(int32_t x, int32_t y, int32_t w, int32_t h);
-extern void NativeGLUTReportErrors();
-extern void NativeGLUTIgnoreKeyRepeat(int32_t ignore);
-extern void NativeGLUTSetKeyRepeat(int32_t repeatMode);
-extern void NativeGLUTForceJoystickFunc();
-extern void NativeGLUTGameModeString(uint32_t string_ptr);
-extern int32_t NativeGLUTEnterGameMode();
-extern void NativeGLUTLeaveGameMode();
-extern int32_t NativeGLUTGameModeGet(uint32_t mode);
-
 #ifdef __APPLE__
 #include <os/log.h>
 os_log_t gl_log = OS_LOG_DEFAULT;
@@ -750,8 +599,8 @@ os_log_t gl_metal_log = OS_LOG_DEFAULT;
 
 static struct GLLogInit {
 	GLLogInit() {
-		gl_log = os_log_create("com.pocketshaver.gl", "engine");
-		gl_metal_log = os_log_create("com.pocketshaver.gl", "metal");
+		gl_log = os_log_create("com.sheepshaver.gl", "engine");
+		gl_metal_log = os_log_create("com.sheepshaver.gl", "metal");
 	}
 } gl_log_init;
 #endif
@@ -2118,28 +1967,6 @@ uint32_t GLDispatch(uint32_t r3, uint32_t r4, uint32_t r5, uint32_t r6,
 			NativeGLMultTransposeMatrixfARB(gl_current_context, r3);
 			return 0;
 
-		// ARB_texture_compression
-		case GL_SUB_COMPRESSED_TEX_IMAGE3D_ARB:
-			NativeGLCompressedTexImage3DARB(gl_current_context, r3, (int32_t)r4, r5, (int32_t)r6, (int32_t)r7, (int32_t)r8, (int32_t)r9, (int32_t)r10, 0 /*stack*/);
-			return 0;
-		case GL_SUB_COMPRESSED_TEX_IMAGE2D_ARB:
-			NativeGLCompressedTexImage2DARB(gl_current_context, r3, (int32_t)r4, r5, (int32_t)r6, (int32_t)r7, (int32_t)r8, (int32_t)r9, r10);
-			return 0;
-		case GL_SUB_COMPRESSED_TEX_IMAGE1D_ARB:
-			NativeGLCompressedTexImage1DARB(gl_current_context, r3, (int32_t)r4, r5, (int32_t)r6, (int32_t)r7, (int32_t)r8, r9);
-			return 0;
-		case GL_SUB_COMPRESSED_TEX_SUB_IMAGE3D_ARB:
-			NativeGLCompressedTexSubImage3DARB(gl_current_context, r3, (int32_t)r4, (int32_t)r5, (int32_t)r6, (int32_t)r7, (int32_t)r8, (int32_t)r9, (int32_t)r10, 0, 0, 0 /*stack args*/);
-			return 0;
-		case GL_SUB_COMPRESSED_TEX_SUB_IMAGE2D_ARB:
-			NativeGLCompressedTexSubImage2DARB(gl_current_context, r3, (int32_t)r4, (int32_t)r5, (int32_t)r6, (int32_t)r7, (int32_t)r8, r9, (int32_t)r10, 0 /*stack*/);
-			return 0;
-		case GL_SUB_COMPRESSED_TEX_SUB_IMAGE1D_ARB:
-			NativeGLCompressedTexSubImage1DARB(gl_current_context, r3, (int32_t)r4, (int32_t)r5, (int32_t)r6, r7, (int32_t)r8, r9);
-			return 0;
-		case GL_SUB_GET_COMPRESSED_TEX_IMAGE_ARB:
-			NativeGLGetCompressedTexImageARB(gl_current_context, r3, (int32_t)r4, r5);
-			return 0;
 
 		// EXT_secondary_color
 		case GL_SUB_SECONDARYCOLOR3B_EXT:
@@ -2199,13 +2026,6 @@ uint32_t GLDispatch(uint32_t r3, uint32_t r4, uint32_t r5, uint32_t r6,
 			return 0;
 
 		// OpenGL 1.2 imaging subset
-		case GL_SUB_BLEND_COLOR_1_2:
-			NativeGLBlendColorEXT(gl_current_context, float_arg(float_bits, 0), float_arg(float_bits, 1), float_arg(float_bits, 2), float_arg(float_bits, 3));
-			return 0;
-		case GL_SUB_BLEND_EQUATION_1_2:
-			NativeGLBlendEquationEXT(gl_current_context, r3);
-			return 0;
-		case GL_SUB_DRAW_RANGE_ELEMENTS: NativeGLDrawRangeElements(gl_current_context, r3, r4, r5, (int32_t)r6, r7, r8); return 0;
 		case GL_SUB_COLOR_TABLE:
 			NativeGLColorTable(gl_current_context, r3, r4, (int32_t)r5, r6, r7, r8);
 			return 0;
@@ -2232,84 +2052,6 @@ uint32_t GLDispatch(uint32_t r3, uint32_t r4, uint32_t r5, uint32_t r6,
 			return 0;
 		case GL_SUB_COPY_COLOR_SUB_TABLE:
 			NativeGLCopyColorSubTable(gl_current_context, r3, (int32_t)r4, (int32_t)r5, (int32_t)r6, (int32_t)r7);
-			return 0;
-		case GL_SUB_CONVOLUTION_FILTER1D:
-			NativeGLConvolutionFilter1D(gl_current_context, r3, r4, (int32_t)r5, r6, r7, r8);
-			return 0;
-		case GL_SUB_CONVOLUTION_FILTER2D:
-			NativeGLConvolutionFilter2D(gl_current_context, r3, r4, (int32_t)r5, (int32_t)r6, r7, r8, r9);
-			return 0;
-		case GL_SUB_CONVOLUTION_PARAMETERF:
-			NativeGLConvolutionParameterf(gl_current_context, r3, r4, float_arg(float_bits, 0));
-			return 0;
-		case GL_SUB_CONVOLUTION_PARAMETERFV:
-			NativeGLConvolutionParameterfv(gl_current_context, r3, r4, r5);
-			return 0;
-		case GL_SUB_CONVOLUTION_PARAMETERI:
-			NativeGLConvolutionParameteri(gl_current_context, r3, r4, (int32_t)r5);
-			return 0;
-		case GL_SUB_CONVOLUTION_PARAMETERIV:
-			NativeGLConvolutionParameteriv(gl_current_context, r3, r4, r5);
-			return 0;
-		case GL_SUB_COPY_CONVOLUTION_FILTER1D:
-			NativeGLCopyConvolutionFilter1D(gl_current_context, r3, r4, (int32_t)r5, (int32_t)r6, (int32_t)r7);
-			return 0;
-		case GL_SUB_COPY_CONVOLUTION_FILTER2D:
-			NativeGLCopyConvolutionFilter2D(gl_current_context, r3, r4, (int32_t)r5, (int32_t)r6, (int32_t)r7, (int32_t)r8);
-			return 0;
-		case GL_SUB_GET_CONVOLUTION_FILTER:
-			NativeGLGetConvolutionFilter(gl_current_context, r3, r4, r5, r6);
-			return 0;
-		case GL_SUB_GET_CONVOLUTION_PARAMETERFV:
-			NativeGLGetConvolutionParameterfv(gl_current_context, r3, r4, r5);
-			return 0;
-		case GL_SUB_GET_CONVOLUTION_PARAMETERIV:
-			NativeGLGetConvolutionParameteriv(gl_current_context, r3, r4, r5);
-			return 0;
-		case GL_SUB_GET_SEPARABLE_FILTER:
-			NativeGLGetSeparableFilter(gl_current_context, r3, r4, r5, r6, r7, r8);
-			return 0;
-		case GL_SUB_SEPARABLE_FILTER2D:
-			NativeGLSeparableFilter2D(gl_current_context, r3, r4, (int32_t)r5, (int32_t)r6, r7, r8, r9, r10);
-			return 0;
-		case GL_SUB_GET_HISTOGRAM:
-			NativeGLGetHistogram(gl_current_context, r3, r4, r5, r6, r7);
-			return 0;
-		case GL_SUB_GET_HISTOGRAM_PARAMETERFV:
-			NativeGLGetHistogramParameterfv(gl_current_context, r3, r4, r5);
-			return 0;
-		case GL_SUB_GET_HISTOGRAM_PARAMETERIV:
-			NativeGLGetHistogramParameteriv(gl_current_context, r3, r4, r5);
-			return 0;
-		case GL_SUB_GET_MINMAX:
-			NativeGLGetMinmax(gl_current_context, r3, r4, r5, r6, r7);
-			return 0;
-		case GL_SUB_GET_MINMAX_PARAMETERFV:
-			NativeGLGetMinmaxParameterfv(gl_current_context, r3, r4, r5);
-			return 0;
-		case GL_SUB_GET_MINMAX_PARAMETERIV:
-			NativeGLGetMinmaxParameteriv(gl_current_context, r3, r4, r5);
-			return 0;
-		case GL_SUB_HISTOGRAM:
-			NativeGLHistogram(gl_current_context, r3, (int32_t)r4, r5, r6);
-			return 0;
-		case GL_SUB_MINMAX:
-			NativeGLMinmax(gl_current_context, r3, r4, r5);
-			return 0;
-		case GL_SUB_RESET_HISTOGRAM:
-			NativeGLResetHistogram(gl_current_context, r3);
-			return 0;
-		case GL_SUB_RESET_MINMAX:
-			NativeGLResetMinmax(gl_current_context, r3);
-			return 0;
-		case GL_SUB_TEX_IMAGE3D_EXT:
-			NativeGLTexImage3DEXT(gl_current_context, r3, (int32_t)r4, (int32_t)r5, (int32_t)r6, (int32_t)r7, (int32_t)r8, (int32_t)r9, r10, 0 /*stack*/, 0 /*stack*/);
-			return 0;
-		case GL_SUB_TEX_SUB_IMAGE3D_EXT:
-			NativeGLTexSubImage3DEXT(gl_current_context, r3, (int32_t)r4, (int32_t)r5, (int32_t)r6, (int32_t)r7, (int32_t)r8, (int32_t)r9, (int32_t)r10, 0, 0, 0 /*stack args*/);
-			return 0;
-		case GL_SUB_COPY_TEX_SUB_IMAGE3D_EXT:
-			NativeGLCopyTexSubImage3DEXT(gl_current_context, r3, (int32_t)r4, (int32_t)r5, (int32_t)r6, (int32_t)r7, (int32_t)r8, (int32_t)r9, (int32_t)r10, 0 /*stack*/);
 			return 0;
 
 		// --- AGL - Apple GL (600-632) --- real handlers in gl_engine.cpp
@@ -2511,169 +2253,6 @@ uint32_t GLDispatch(uint32_t r3, uint32_t r4, uint32_t r5, uint32_t r6,
 									  gl_ppc_stack_arg(1), gl_ppc_stack_arg(2),
 									  gl_ppc_stack_arg(3));
 		}
-
-		// --- GLUT (800-915) --- real handlers in gl_engine.cpp
-		case GL_SUB_GLUT_INITMAC:           NativeGLUTInitMac(r3, r4); return 0;
-		case GL_SUB_GLUT_INITDISPLAYMODE:   NativeGLUTInitDisplayMode(r3); return 0;
-		case GL_SUB_GLUT_INITDISPLAYSTRING: NativeGLUTInitDisplayString(r3); return 0;
-		case GL_SUB_GLUT_INITWINDOWPOSITION: NativeGLUTInitWindowPosition((int32_t)r3, (int32_t)r4); return 0;
-		case GL_SUB_GLUT_INITWINDOWSIZE:    NativeGLUTInitWindowSize((int32_t)r3, (int32_t)r4); return 0;
-		case GL_SUB_GLUT_MAINLOOP:          NativeGLUTMainLoop(); return 0;
-		case GL_SUB_GLUT_CREATEWINDOW:      return NativeGLUTCreateWindow(r3);
-		case GL_SUB_GLUT_CREATEPLAINWINDOW: return NativeGLUTCreateWindow(r3);  // same as CreateWindow
-		case GL_SUB_GLUT_CREATESUBWINDOW:   return NativeGLUTCreateSubWindow((int32_t)r3, (int32_t)r4, (int32_t)r5, (int32_t)r6, (int32_t)r7);
-		case GL_SUB_GLUT_DESTROYWINDOW:     NativeGLUTDestroyWindow((int32_t)r3); return 0;
-		case GL_SUB_GLUT_POSTREDISPLAY:     NativeGLUTPostRedisplay(); return 0;
-		case GL_SUB_GLUT_POSTWINDOWREDISPLAY: NativeGLUTPostWindowRedisplay((int32_t)r3); return 0;
-		case GL_SUB_GLUT_SWAPBUFFERS:       NativeGLUTSwapBuffers(); return 0;
-		case GL_SUB_GLUT_GETWINDOW:         return NativeGLUTGetWindow();
-		case GL_SUB_GLUT_SETWINDOW:         NativeGLUTSetWindow((int32_t)r3); return 0;
-		case GL_SUB_GLUT_SETWINDOWTITLE:    NativeGLUTSetWindowTitle(r3); return 0;
-		case GL_SUB_GLUT_SETICONTITLE:      NativeGLUTSetIconTitle(r3); return 0;
-		case GL_SUB_GLUT_POSITIONWINDOW:    NativeGLUTPositionWindow((int32_t)r3, (int32_t)r4); return 0;
-		case GL_SUB_GLUT_RESHAPEWINDOW:     NativeGLUTReshapeWindow((int32_t)r3, (int32_t)r4); return 0;
-		case GL_SUB_GLUT_POPWINDOW:         NativeGLUTPopWindow(); return 0;
-		case GL_SUB_GLUT_PUSHWINDOW:        NativeGLUTPushWindow(); return 0;
-		case GL_SUB_GLUT_ICONIFYWINDOW:     NativeGLUTIconifyWindow(); return 0;
-		case GL_SUB_GLUT_SHOWWINDOW:        NativeGLUTShowWindow(); return 0;
-		case GL_SUB_GLUT_HIDEWINDOW:        NativeGLUTHideWindow(); return 0;
-		case GL_SUB_GLUT_FULLSCREEN:        NativeGLUTFullScreen(); return 0;
-		case GL_SUB_GLUT_SETCURSOR:         NativeGLUTSetCursor((int32_t)r3); return 0;
-		case GL_SUB_GLUT_WARPPOINTER:       NativeGLUTWarpPointer((int32_t)r3, (int32_t)r4); return 0;
-		case GL_SUB_GLUT_ESTABLISHOVERLAY:  NativeGLUTEstablishOverlay(); return 0;
-		case GL_SUB_GLUT_REMOVEOVERLAY:     NativeGLUTRemoveOverlay(); return 0;
-		case GL_SUB_GLUT_USELAYER:          NativeGLUTUseLayer(r3); return 0;
-		case GL_SUB_GLUT_POSTOVERLAYREDISPLAY: NativeGLUTPostOverlayRedisplay(); return 0;
-		case GL_SUB_GLUT_POSTWINDOWOVERLAYREDISPLAY: NativeGLUTPostWindowOverlayRedisplay((int32_t)r3); return 0;
-		case GL_SUB_GLUT_SHOWOVERLAY:       NativeGLUTShowOverlay(); return 0;
-		case GL_SUB_GLUT_HIDEOVERLAY:       NativeGLUTHideOverlay(); return 0;
-		case GL_SUB_GLUT_CREATEMENU:        return NativeGLUTCreateMenu(r3);
-		case GL_SUB_GLUT_DESTROYMENU:       NativeGLUTDestroyMenu((int32_t)r3); return 0;
-		case GL_SUB_GLUT_GETMENU:           return NativeGLUTGetMenu();
-		case GL_SUB_GLUT_SETMENU:           NativeGLUTSetMenu((int32_t)r3); return 0;
-		case GL_SUB_GLUT_ADDMENUENTRY:      NativeGLUTAddMenuEntry(r3, (int32_t)r4); return 0;
-		case GL_SUB_GLUT_ADDSUBMENU:        NativeGLUTAddSubMenu(r3, (int32_t)r4); return 0;
-		case GL_SUB_GLUT_CHANGETOMENUENTRY: NativeGLUTChangeToMenuEntry((int32_t)r3, r4, (int32_t)r5); return 0;
-		case GL_SUB_GLUT_CHANGETOSUBMENU:   NativeGLUTChangeToSubMenu((int32_t)r3, r4, (int32_t)r5); return 0;
-		case GL_SUB_GLUT_REMOVEMENUITEM:    NativeGLUTRemoveMenuItem((int32_t)r3); return 0;
-		case GL_SUB_GLUT_ATTACHMENU:        NativeGLUTAttachMenu((int32_t)r3); return 0;
-		case GL_SUB_GLUT_ATTACHMENUNAME:    NativeGLUTAttachMenuName((int32_t)r3, r4); return 0;
-		case GL_SUB_GLUT_DETACHMENU:        NativeGLUTDetachMenu((int32_t)r3); return 0;
-		case GL_SUB_GLUT_DISPLAYFUNC:       NativeGLUTDisplayFunc(r3); return 0;
-		case GL_SUB_GLUT_RESHAPEFUNC:       NativeGLUTReshapeFunc(r3); return 0;
-		case GL_SUB_GLUT_KEYBOARDFUNC:      NativeGLUTKeyboardFunc(r3); return 0;
-		case GL_SUB_GLUT_MOUSEFUNC:         NativeGLUTMouseFunc(r3); return 0;
-		case GL_SUB_GLUT_MOTIONFUNC:        NativeGLUTMotionFunc(r3); return 0;
-		case GL_SUB_GLUT_PASSIVEMOTIONFUNC: NativeGLUTPassiveMotionFunc(r3); return 0;
-		case GL_SUB_GLUT_ENTRYFUNC:         NativeGLUTEntryFunc(r3); return 0;
-		case GL_SUB_GLUT_VISIBILITYFUNC:    NativeGLUTVisibilityFunc(r3); return 0;
-		case GL_SUB_GLUT_IDLEFUNC:          NativeGLUTIdleFunc(r3); return 0;
-		case GL_SUB_GLUT_TIMERFUNC:         NativeGLUTTimerFunc(r3, r4, (int32_t)r5); return 0;
-		case GL_SUB_GLUT_MENUSTATEFUNC:     NativeGLUTMenuStateFunc(r3); return 0;
-		case GL_SUB_GLUT_SPECIALFUNC:       NativeGLUTSpecialFunc(r3); return 0;
-		case GL_SUB_GLUT_SPACEBALLMOTIONFUNC: NativeGLUTSpaceballMotionFunc(r3); return 0;
-		case GL_SUB_GLUT_SPACEBALLROTATEFUNC: NativeGLUTSpaceballRotateFunc(r3); return 0;
-		case GL_SUB_GLUT_SPACEBALLBUTTONFUNC: NativeGLUTSpaceballButtonFunc(r3); return 0;
-		case GL_SUB_GLUT_BUTTONBOXFUNC:     NativeGLUTButtonBoxFunc(r3); return 0;
-		case GL_SUB_GLUT_DIALSFUNC:         NativeGLUTDialsFunc(r3); return 0;
-		case GL_SUB_GLUT_TABLETMOTIONFUNC:  NativeGLUTTabletMotionFunc(r3); return 0;
-		case GL_SUB_GLUT_TABLETBUTTONFUNC:  NativeGLUTTabletButtonFunc(r3); return 0;
-		case GL_SUB_GLUT_MENUSTATUSFUNC:    NativeGLUTMenuStatusFunc(r3); return 0;
-		case GL_SUB_GLUT_OVERLAYDISPLAYFUNC: NativeGLUTOverlayDisplayFunc(r3); return 0;
-		case GL_SUB_GLUT_WINDOWSTATUSFUNC:  NativeGLUTWindowStatusFunc(r3); return 0;
-		case GL_SUB_GLUT_KEYBOARDUPFUNC:    NativeGLUTKeyboardUpFunc(r3); return 0;
-		case GL_SUB_GLUT_SPECIALUPFUNC:     NativeGLUTSpecialUpFunc(r3); return 0;
-		case GL_SUB_GLUT_JOYSTICKFUNC:      NativeGLUTJoystickFunc(r3, (int32_t)r4); return 0;
-		case GL_SUB_GLUT_SETCOLOR:
-			NativeGLUTSetColor((int32_t)r3, float_arg(float_bits, 0), float_arg(float_bits, 1), float_arg(float_bits, 2));
-			return 0;
-		case GL_SUB_GLUT_GETCOLOR: {
-			float c = NativeGLUTGetColor((int32_t)r3, (int32_t)r4);
-			uint32_t ret; memcpy(&ret, &c, 4); return ret;
-		}
-		case GL_SUB_GLUT_COPYCOLORMAP:      NativeGLUTCopyColormap((int32_t)r3); return 0;
-		case GL_SUB_GLUT_GET:               return (uint32_t)NativeGLUTGet(r3);
-		case GL_SUB_GLUT_DEVICEGET:         return (uint32_t)NativeGLUTDeviceGet(r3);
-		case GL_SUB_GLUT_EXTENSIONSUPPORTED: return (uint32_t)NativeGLUTExtensionSupported(r3);
-		case GL_SUB_GLUT_GETMODIFIERS:      return (uint32_t)NativeGLUTGetModifiers();
-		case GL_SUB_GLUT_LAYERGET:          return (uint32_t)NativeGLUTLayerGet(r3);
-		case GL_SUB_GLUT_BITMAPCHARACTER:   NativeGLUTBitmapCharacter(gl_current_context, r3, (int32_t)r4); return 0;
-		case GL_SUB_GLUT_BITMAPWIDTH:       return (uint32_t)NativeGLUTBitmapWidth(r3, (int32_t)r4);
-		case GL_SUB_GLUT_STROKECHARACTER:   NativeGLUTStrokeCharacter(gl_current_context, r3, (int32_t)r4); return 0;
-		case GL_SUB_GLUT_STROKEWIDTH:       return (uint32_t)NativeGLUTStrokeWidth(r3, (int32_t)r4);
-		case GL_SUB_GLUT_BITMAPLENGTH:      return (uint32_t)NativeGLUTBitmapLength(r3, r4);
-		case GL_SUB_GLUT_STROKELENGTH:      return (uint32_t)NativeGLUTStrokeLength(r3, r4);
-		case GL_SUB_GLUT_WIRESPHERE: {
-			/* radius w0-1; slices w2=r5, stacks w3=r6 */
-			NativeGLUTWireSphere(gl_current_context, double_arg(float_bits, 0),
-								 (int32_t)r5, (int32_t)r6); return 0;
-		}
-		case GL_SUB_GLUT_SOLIDSPHERE: {
-			/* radius w0-1; slices w2=r5, stacks w3=r6 */
-			NativeGLUTSolidSphere(gl_current_context, double_arg(float_bits, 0),
-								  (int32_t)r5, (int32_t)r6); return 0;
-		}
-		case GL_SUB_GLUT_WIRECONE: {
-			/* base/height w0-3; slices w4=r7, stacks w5=r8 */
-			NativeGLUTWireCone(gl_current_context,
-							   double_arg(float_bits, 0),
-							   double_arg(float_bits, 1),
-							   (int32_t)r7, (int32_t)r8); return 0;
-		}
-		case GL_SUB_GLUT_SOLIDCONE: {
-			/* base/height w0-3; slices w4=r7, stacks w5=r8 */
-			NativeGLUTSolidCone(gl_current_context,
-								double_arg(float_bits, 0),
-								double_arg(float_bits, 1),
-								(int32_t)r7, (int32_t)r8); return 0;
-		}
-		case GL_SUB_GLUT_WIRECUBE: {
-			NativeGLUTWireCube(gl_current_context, double_arg(float_bits, 0)); return 0;
-		}
-		case GL_SUB_GLUT_SOLIDCUBE: {
-			NativeGLUTSolidCube(gl_current_context, double_arg(float_bits, 0)); return 0;
-		}
-		case GL_SUB_GLUT_WIRETORUS: {
-			/* inner/outer w0-3; nsides w4=r7, rings w5=r8 */
-			NativeGLUTWireTorus(gl_current_context,
-								double_arg(float_bits, 0),
-								double_arg(float_bits, 1),
-								(int32_t)r7, (int32_t)r8); return 0;
-		}
-		case GL_SUB_GLUT_SOLIDTORUS: {
-			/* inner/outer w0-3; nsides w4=r7, rings w5=r8 */
-			NativeGLUTSolidTorus(gl_current_context,
-								 double_arg(float_bits, 0),
-								 double_arg(float_bits, 1),
-								 (int32_t)r7, (int32_t)r8); return 0;
-		}
-		case GL_SUB_GLUT_WIREDODECAHEDRON:  NativeGLUTWireDodecahedron(gl_current_context); return 0;
-		case GL_SUB_GLUT_SOLIDDODECAHEDRON: NativeGLUTSolidDodecahedron(gl_current_context); return 0;
-		case GL_SUB_GLUT_WIRETEAPOT: {
-			NativeGLUTWireTeapot(gl_current_context, double_arg(float_bits, 0)); return 0;
-		}
-		case GL_SUB_GLUT_SOLIDTEAPOT: {
-			NativeGLUTSolidTeapot(gl_current_context, double_arg(float_bits, 0)); return 0;
-		}
-		case GL_SUB_GLUT_WIREOCTAHEDRON:    NativeGLUTWireOctahedron(gl_current_context); return 0;
-		case GL_SUB_GLUT_SOLIDOCTAHEDRON:   NativeGLUTSolidOctahedron(gl_current_context); return 0;
-		case GL_SUB_GLUT_WIRETETRAHEDRON:   NativeGLUTWireTetrahedron(gl_current_context); return 0;
-		case GL_SUB_GLUT_SOLIDTETRAHEDRON:  NativeGLUTSolidTetrahedron(gl_current_context); return 0;
-		case GL_SUB_GLUT_WIREICOSAHEDRON:   NativeGLUTWireIcosahedron(gl_current_context); return 0;
-		case GL_SUB_GLUT_SOLIDICOSAHEDRON:  NativeGLUTSolidIcosahedron(gl_current_context); return 0;
-		case GL_SUB_GLUT_VIDEORESIZEGET:    return (uint32_t)NativeGLUTVideoResizeGet(r3);
-		case GL_SUB_GLUT_SETUPVIDEORESIZING: NativeGLUTSetupVideoResizing(); return 0;
-		case GL_SUB_GLUT_STOPVIDEORESIZING: NativeGLUTStopVideoResizing(); return 0;
-		case GL_SUB_GLUT_VIDEORESIZE:       NativeGLUTVideoResize((int32_t)r3, (int32_t)r4, (int32_t)r5, (int32_t)r6); return 0;
-		case GL_SUB_GLUT_VIDEOPAN:          NativeGLUTVideoPan((int32_t)r3, (int32_t)r4, (int32_t)r5, (int32_t)r6); return 0;
-		case GL_SUB_GLUT_REPORTERRORS:      NativeGLUTReportErrors(); return 0;
-		case GL_SUB_GLUT_IGNOREKEYREPEAT:   NativeGLUTIgnoreKeyRepeat((int32_t)r3); return 0;
-		case GL_SUB_GLUT_SETKEYREPEAT:      NativeGLUTSetKeyRepeat((int32_t)r3); return 0;
-		case GL_SUB_GLUT_FORCEJOYSTICKFUNC: NativeGLUTForceJoystickFunc(); return 0;
-		case GL_SUB_GLUT_GAMEMODESTRING:    NativeGLUTGameModeString(r3); return 0;
-		case GL_SUB_GLUT_ENTERGAMEMODE:     return (uint32_t)NativeGLUTEnterGameMode();
-		case GL_SUB_GLUT_LEAVEGAMEMODE:     NativeGLUTLeaveGameMode(); return 0;
-		case GL_SUB_GLUT_GAMEMODEGET:       return (uint32_t)NativeGLUTGameModeGet(r3);
 
 	default:
 		GL_LOG("unknown sub-opcode %d", sub_opcode);

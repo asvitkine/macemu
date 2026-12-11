@@ -39,7 +39,6 @@
 #include "dsp_guest_address.h"
 #include "dsp_pixmap_offsets.h"    /* PixMap field offsets + LMADDR_MAIN_DEVICE / GDEVICE_OFF_PMAP */
 #include "dsp_metal_renderer.h"    /* DSp back-buffer allocation/backing access */
-#include "gfxaccel_threading_policy.h"
 #include "gfxaccel_resources.h"    /* per-buffer owner-tag API */
 #include "gfxaccel_resources_heap.h" /* kHeapEngineDSp + heap_alloc_buffer for AltBuffer backing */
 #include "dsp_alt_buffer.h"        /* AltBuffer subsystem: record table + handlers (extracted) */
@@ -48,7 +47,6 @@
 #include "metal_compositor.h"      /* active screen rebind/query */
 #include "metal_device_shared.h"   /* SharedMetalCommandQueue (SwapBuffers blit path) */
 #include "display_mode_controller.h" /* dmc_current_snapshot (FrameDescriptor generation); DMCOwner enum + dmc_set_active_owner */
-#include "dsp_engine_internal.h"   /* DSpMapStateToDMCOwnerTyped (internal-only, NOT in include/) */
 #include "dsp_back_buffer_range.h"
 #include "vbl_source.h"
 #include "video.h"                 /* canonical screen_base */
@@ -72,15 +70,6 @@ static void DSpReleaseFrontBufferCGrafPtr(DSpContextPrivate *ctx)
 	ctx->front_pixmap_mac_addr = 0;
 	ctx->front_pixmap_handle_mac_addr = 0;
 }
-
-/* DSp <-> iOS host bridge forward decls.
- * Included here as a forward declaration so dsp_draw_context.mm doesn't
- * need to pull in dsp_host_bridge.h (the .mm is a .mm file already, but
- * the forward decl keeps the C-linkage contract explicit at the call
- * site in DSpContext_SetStateHandler). Called on the transition edge
- * where the aggregate "any DSp context Active?" predicate changes. */
-extern "C" void DSpHostBridge_SetActiveFullscreen(bool active);
-extern "C" bool DSpHostBridge_GetActiveFullscreen(void);
 
 /* Resolves the live MainDevice screen PixMap pointer via the sanctioned lowmem
  * walk (defined later in this file). */
@@ -2939,40 +2928,6 @@ extern "C" int32_t DSpContext_SetStateHandler(uint32_t ctxRef, uint32_t state)
 	if (!activating && state != (uint32_t)kDSpContextState_Active)
 		(void)DSpSetContextBackdropWindow(ctx, false);
 
-	/*
-	 *  Recompute the
-	 *  aggregate "any DSp context is Active and fullscreen?" flag. Under
-	 *  iOS UIKit every DSp context is fullscreen (no windowed
-	 *  mode), so the predicate simplifies to "any Active context". When
-	 *  the aggregate changes, call DSpHostBridge_SetActiveFullscreen
-	 *  which writes the C-side flag + posts the
-	 *  "DSpHostBridge.activeFullscreenChanged" notification for
-	 *  DSpIdleTimerService (Swift observer) to toggle
-	 *  UIApplication.shared.isIdleTimerDisabled on the main thread.
-	 *
-	 *  Edge cases handled by walking dsp_context_table:
-	 *    - This ctx going Active -> aggregate becomes true (if not already).
-	 *    - This ctx leaving Active -> aggregate stays true if ANY OTHER
-	 *      context is still Active, otherwise becomes false.
-	 *    - Idempotent self-transition (Active->Active etc.) - unreachable
-	 *      here because the handler early-returns kDSpNoErr at line 1819
-	 *      before reaching this block (prev_state == state short-circuit).
-	 *
-	 *  The call to DSpHostBridge_SetActiveFullscreen is CONDITIONAL on
-	 *  the aggregate changing - otherwise we'd post the notification on
-	 *  every SetState call and spam the observer. Compare against the
-	 *  existing C-side value via DSpHostBridge_GetActiveFullscreen.
-	 */
-	const bool prev_active = DSpHostBridge_GetActiveFullscreen();
-	if (any_active != prev_active) {
-		DSpHostBridge_SetActiveFullscreen(any_active);
-		DSP_LOG("SetState: aggregate Active-fullscreen flag changed %s -> %s "
-				"(ctx=%u; idle-timer bridge fired)",
-				prev_active ? "true" : "false",
-				any_active  ? "true" : "false",
-				ctxRef);
-	}
-
 	/* The Display Manager already made MainDevice describe the canonical
 	 * driver framebuffer on activation. Leaving DSp either hands that device
 	 * directly to another active context or asks Display Manager to restore
@@ -4411,6 +4366,11 @@ struct DSpPixelStagingPoolBlock {
 
 static DSpPixelStagingPoolBlock
 	s_dsp_pixel_staging_pool[kDSpPixelStagingPoolCapacity];
+
+void DSpResetPixelStagingPoolForReboot(void)
+{
+	memset(s_dsp_pixel_staging_pool, 0, sizeof(s_dsp_pixel_staging_pool));
+}
 
 static DSpPixelStagingPoolBlock *DSpFindPixelStagingBlock(uint32_t mac_addr)
 {

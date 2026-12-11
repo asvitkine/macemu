@@ -83,7 +83,7 @@ os_log_t rave_log = OS_LOG_DEFAULT;
 // Initialize os_log on first use
 static struct RaveLogInit {
 	RaveLogInit() {
-		rave_log = os_log_create("com.pocketshaver.rave", "engine");
+		rave_log = os_log_create("com.sheepshaver.rave", "engine");
 	}
 } rave_log_init;
 #endif

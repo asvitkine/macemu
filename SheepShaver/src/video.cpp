@@ -35,18 +35,9 @@
 #include "user_strings.h"
 #include "version.h"
 #include "thunks.h"
-#include "rom_patches.h"
 
-#if defined(__APPLE__)
-#include "TargetConditionals.h"
-#endif
-
-#if TARGET_OS_IPHONE
-#include "MiscellaneousSettingsObjCCppHeader.h"
-#include "gfx_color_policy.h"
-#endif
+#if defined(ENABLE_GFXACCEL) && defined(SHEEPSHAVER)
 #include "dsp_pixmap_offsets.h"
-#if (defined(ENABLE_GFXACCEL) && defined(SHEEPSHAVER)) || TARGET_OS_IPHONE
 #include "display_mode_controller.h"
 #include "dsp_video_status_policy.h"
 #include "metal_compositor.h"
@@ -106,38 +97,6 @@ static int s_screen_publish_cm_depth = 0;
 static bool s_screen_publish_cm_enabled = true;
 #endif
 
-static void video_log_palette_summary(const char *op, uint32 start, uint32 count)
-{
-	static int s_palette_log_count = 0;
-	if (s_palette_log_count >= 32) return;
-	s_palette_log_count++;
-
-	const rgb_color first = mac_pal[0];
-	int non_black = 0;
-	int different_from_first = 0;
-	int non_gray = 0;
-	for (int i = 0; i < 256; i++) {
-		const rgb_color c = mac_pal[i];
-		if (c.red != 0 || c.green != 0 || c.blue != 0)
-			non_black++;
-		if (c.red != first.red || c.green != first.green || c.blue != first.blue)
-			different_from_first++;
-		if (c.red != c.green || c.green != c.blue)
-			non_gray++;
-	}
-
-	const int depth =
-		(cur_mode >= 0 && cur_mode < 64) ? VModes[cur_mode].viAppleMode : -1;
-	fprintf(stderr,
-	        "VIDEO: palette %s start=%u count=%u curMode=%d depth=%d "
-	        "nonBlack=%d diff0=%d nonGray=%d idx0=(%u,%u,%u)\n",
-	        op, start, count, cur_mode, depth, non_black,
-	        different_from_first, non_gray,
-	        first.red, first.green, first.blue);
-	fflush(stderr);
-}
-
-
 // Function pointers of imported functions
 typedef int16 (*iocic_ptr)(void *, int16);
 static uint32 iocic_tvect = 0;
@@ -165,74 +124,6 @@ int16 VSLDoInterruptService(uint32 arg1)
 }
 typedef void (*nqdmisc_ptr)(uint32, void *);
 static uint32 nqdmisc_tvect = 0;
-void VideoInstallDisplay(void)
-{
-	if (!HasNanoKernel2() || ReadMacInt16(ROMBase + 0x310004) < 0x0210)
-		return;
-	if (private_data == NULL || private_data->displayregistered || private_data->displayregistrationactive)
-		return;
-	private_data->displayregistrationactive = true;
-	uint32 bootdevice = ReadMacInt32(LMADDR_MAIN_DEVICE);
-	if (bootdevice != 0) {
-		uint32 bootrecord = ReadMacInt32(bootdevice);
-		uint32 bootpixmaphandle = ReadMacInt32(bootrecord + 0x16);
-		uint32 bootpixmap = ReadMacInt32(bootpixmaphandle);
-		if (ReadMacInt16(bootrecord) == 0 && ReadMacInt16(bootpixmap + 10) == 32 && ReadMacInt16(bootpixmap + 12) == 32) {
-			typedef void (*displayinitproc)(int16, uint32, uint32);
-			typedef void (*displayattributeproc)(uint32, int16, uint8);
-			typedef void (*displayselectproc)(uint32);
-			uint32 initroutine = FindLibSymbol("\014InterfaceLib", "\013InitGDevice");
-			uint32 attributeroutine = FindLibSymbol("\014InterfaceLib", "\022SetDeviceAttribute");
-			uint32 selectroutine = FindLibSymbol("\014InterfaceLib", "\012SetGDevice");
-			if (initroutine && attributeroutine && selectroutine) {
-				CallMacOS3(displayattributeproc, attributeroutine, bootdevice, 14, 0);
-				CallMacOS3(displayattributeproc, attributeroutine, bootdevice, 10, 0);
-				CallMacOS3(displayinitproc, initroutine, private_data->driverreference, video_rel_depth_from_abs(private_data->saveMode), bootdevice);
-				CallMacOS1(displayselectproc, selectroutine, bootdevice);
-			}
-		}
-	}
-	typedef int16 (*displaybeginproc)(uint32 *);
-	typedef int16 (*displaynewproc)(uint32 *, int16, uint32, uint32, uint32, uint32, uint32);
-	typedef int16 (*displaydeviceproc)(uint32, uint32);
-	typedef int16 (*displayendproc)(uint32);
-	uint32 beginroutine = FindLibSymbol("\014InterfaceLib", "\030DMBeginConfigureDisplays");
-	uint32 newroutine = FindLibSymbol("\014InterfaceLib", "\014DMNewDisplay");
-	uint32 enableroutine = FindLibSymbol("\014InterfaceLib", "\017DMEnableDisplay");
-	uint32 mainroutine = FindLibSymbol("\014InterfaceLib", "\020DMSetMainDisplay");
-	uint32 endroutine = FindLibSymbol("\014InterfaceLib", "\026DMEndConfigureDisplays");
-	if (!beginroutine || !newroutine || !enableroutine || !mainroutine || !endroutine) {
-		private_data->displayregistrationactive = false;
-		return;
-	}
-	SheepVar32 displaystate = 0;
-	SheepVar32 displaydevice = 0;
-	int16 error = (int16)CallMacOS1(displaybeginproc, beginroutine, (uint32 *)(uintptr)displaystate.addr());
-	if (error) {
-		private_data->displayregistrationactive = false;
-		return;
-	}
-	if (private_data->displayhandle == 0) {
-		error = (int16)CallMacOS7(displaynewproc, newroutine, (uint32 *)(uintptr)displaydevice.addr(), private_data->driverreference, video_rel_depth_from_abs(private_data->saveMode), 0, 0, 0, displaystate.value());
-		if (!error)
-			private_data->displayhandle = displaydevice.value();
-	}
-	if (!error)
-		error = (int16)CallMacOS2(displaydeviceproc, enableroutine, private_data->displayhandle, displaystate.value());
-	if (!error) {
-		uint32 maindevice = ReadMacInt32(LMADDR_MAIN_DEVICE);
-		if (maindevice != 0 && ReadMacInt16(ReadMacInt32(maindevice)) == (uint16)private_data->driverreference)
-			private_data->displayhandle = maindevice;
-		else
-			error = (int16)CallMacOS2(displaydeviceproc, mainroutine, private_data->displayhandle, displaystate.value());
-	}
-	int16 enderror = (int16)CallMacOS1(displayendproc, endroutine, displaystate.value());
-	if (!error)
-		error = enderror;
-	if (!error)
-		private_data->displayregistered = true;
-	private_data->displayregistrationactive = false;
-}
 
 bool VideoDriverInitialized(void)
 {
@@ -427,20 +318,7 @@ static int16 set_gamma(VidLocals *csSave, uint32 gamma)
 		uint32 p = csSave->gammaTable + gFormulaData;
 
 		for (int i=0; i<256; i++) {
-#if TARGET_OS_IPHONE
-			/* Real video card ROMs install their 'gama' resource ("Mac
-			 * Standard Gamma") as the power-on default; the Display Manager
-			 * trusts that at boot and only pushes the display profile's
-			 * table during a resolution/depth switch. A linear default here
-			 * therefore leaves the screen uncorrected from boot until the
-			 * first mode switch - which never comes when the guest boots at
-			 * the panel-native resolution in full screen. Default to the
-			 * same classic-Mac standard curve the profile table carries so
-			 * boot matches the post-switch presentation. */
-			const uint8 v = GfxColorClassicMacToSRGBByte((uint8)i);
-#else
 			const uint8 v = (uint8)i; // linear ramp (legacy host gamma path)
-#endif
 			WriteMacInt8(p + i, v);
 			mac_gamma[i].red = mac_gamma[i].green = mac_gamma[i].blue = v;
 		}
@@ -619,7 +497,6 @@ static int16 VideoControl(uint32 pb, VidLocals *csSave)
 					s_pal += 8;
 				}
 			}
-			video_log_palette_summary("SetEntries", start, count);
 			video_set_palette();
 			return noErr;
 		}
@@ -670,7 +547,6 @@ static int16 VideoControl(uint32 pb, VidLocals *csSave)
 
 		case cscDirectSetEntries:					// DirectSetEntries
 			D(bug("DirectSetEntries\n"));
-			video_log_palette_summary("DirectSetEntries-unimplemented", 0, 0);
 			return controlErr;
 
 		case cscSetDefaultMode:						// SetDefaultMode
@@ -1286,19 +1162,11 @@ static void get_size_of_resolution(int id, uint32 &x, uint32 &y)
 	x = y = 0;
 }
 
-#if (defined(ENABLE_GFXACCEL) && defined(SHEEPSHAVER)) || TARGET_OS_IPHONE
+#if defined(ENABLE_GFXACCEL) && defined(SHEEPSHAVER)
 static bool get_dsp_video_status_override(uint16 &mode, uint32 &data)
 {
 	const DMCModeSnapshot *snap = dmc_current_snapshot();
 	return DSpVideoStatusForSnapshot(snap, VModes, &mode, &data);
-}
-
-static void log_dsp_video_status_override(const char *selector, uint16 mode, uint32 data)
-{
-	const int depth = (mode >= APPLE_1_BIT && mode <= APPLE_32_BIT) ?
-	    (1 << (mode - APPLE_1_BIT)) : 0;
-	printf("VideoStatus %s: DSp override mode=0x%04x depth=%d id=0x%08x\n",
-	       selector, mode, depth, data);
 }
 #endif
 
@@ -1313,9 +1181,8 @@ static int16 VideoStatus(uint32 pb, VidLocals *csSave)
 			D(bug("GetMode\n"));
 			uint16 mode = csSave->saveMode;
 			uint32 data = csSave->saveData;
-#if (defined(ENABLE_GFXACCEL) && defined(SHEEPSHAVER)) || TARGET_OS_IPHONE
-			if (get_dsp_video_status_override(mode, data))
-				log_dsp_video_status_override("GetMode", mode, data);
+#if defined(ENABLE_GFXACCEL) && defined(SHEEPSHAVER)
+			get_dsp_video_status_override(mode, data);
 #endif
 			WriteMacInt32(param + csBaseAddr, csSave->saveBaseAddr);
 			WriteMacInt16(param + csMode, video_rel_depth_from_abs(mode));
@@ -1400,9 +1267,8 @@ static int16 VideoStatus(uint32 pb, VidLocals *csSave)
 			D(bug("GetCurMode\n"));
 			uint16 mode = csSave->saveMode;
 			uint32 data = csSave->saveData;
-#if (defined(ENABLE_GFXACCEL) && defined(SHEEPSHAVER)) || TARGET_OS_IPHONE
-			if (get_dsp_video_status_override(mode, data))
-				log_dsp_video_status_override("GetCurMode", mode, data);
+#if defined(ENABLE_GFXACCEL) && defined(SHEEPSHAVER)
+			get_dsp_video_status_override(mode, data);
 #endif
 			WriteMacInt16(param + csMode, video_rel_depth_from_abs(mode));
 			WriteMacInt32(param + csData, data);
@@ -1439,12 +1305,11 @@ static int16 VideoStatus(uint32 pb, VidLocals *csSave)
 			unsigned int work_id = ReadMacInt32(param + csPreviousDisplayModeID);
 			switch (work_id) {
 				case kDisplayModeIDCurrent:
-#if (defined(ENABLE_GFXACCEL) && defined(SHEEPSHAVER)) || TARGET_OS_IPHONE
+#if defined(ENABLE_GFXACCEL) && defined(SHEEPSHAVER)
 				{
 					uint16 mode = csSave->saveMode;
 					uint32 data = csSave->saveData;
 					if (get_dsp_video_status_override(mode, data)) {
-						log_dsp_video_status_override("GetNextResolution", mode, data);
 						work_id = data;
 						break;
 					}
@@ -1482,14 +1347,6 @@ static int16 VideoStatus(uint32 pb, VidLocals *csSave)
 			 * apps parse. */
 			WriteMacInt16(param + csResolutionFlags, 0);
 			WriteMacInt32(param + csResolutionFlags + 2, 0);	// csReserved
-#if TARGET_OS_IPHONE
-			uint32 x, y;
-			get_size_of_resolution(work_id, x, y);
-			WriteMacInt32(param + csHorizontalPixels, x);
-			WriteMacInt32(param + csVerticalLines, y);
-			int frameRate = objc_getFrameRateSetting();
-			WriteMacInt32(param + csRefreshRate, frameRate<<16);
-#else
 			switch (work_id) {
 				case APPLE_512x384:
 					WriteMacInt32(param + csHorizontalPixels, 512);
@@ -1550,7 +1407,6 @@ static int16 VideoStatus(uint32 pb, VidLocals *csSave)
 					break;
 				}
 			}
-#endif
 			return noErr;
 		}
 
@@ -1562,12 +1418,11 @@ static int16 VideoStatus(uint32 pb, VidLocals *csSave)
 			uint32 requested_id = ReadMacInt32(param + csDisplayModeID);
 			uint16 requested_mode = ReadMacInt16(param + csDepthMode);
 			bool mode_is_absolute = false;
-#if (defined(ENABLE_GFXACCEL) && defined(SHEEPSHAVER)) || TARGET_OS_IPHONE
+#if defined(ENABLE_GFXACCEL) && defined(SHEEPSHAVER)
 			if (requested_id == kDisplayModeIDCurrent) {
 				uint16 mode = csSave->saveMode;
 				uint32 data = csSave->saveData;
 				if (get_dsp_video_status_override(mode, data)) {
-					log_dsp_video_status_override("GetVideoParameters", mode, data);
 					requested_id = data;
 					requested_mode = mode;
 					mode_is_absolute = true;
@@ -1797,10 +1652,6 @@ int16 VideoDoDriverIO(uint32 spaceID, uint32 commandID, uint32 commandContents, 
 			}
 
 			private_data = new VidLocals;
-			private_data->driverreference = (int16)ReadMacInt16(commandContents);
-			private_data->displayhandle = 0;
-			private_data->displayregistered = false;
-			private_data->displayregistrationactive = false;
 			private_data->gammaTable = 0;
 			private_data->regEntryID = Mac_sysalloc(sizeof(RegEntryID));
 			if (private_data->regEntryID == 0) {

@@ -131,10 +131,6 @@ struct VidLocals{
 	uint8	cursorHotY;
 	uint32	vslServiceID;		// VSL interrupt service ID
 	bool	interruptsEnabled;	// VBL interrupts on/off
-	int16 driverreference;
-	uint32 displayhandle;
-	bool displayregistered;
-	bool displayregistrationactive;
 	uint32	regEntryID;			// Mac address of the service owner
 };
 
@@ -143,9 +139,6 @@ extern VidLocals *private_data;	// Pointer to driver local variables (there is o
 extern bool VideoInit(void);
 extern void VideoExit(void);
 extern void VideoVBL(void);
-#if defined(ENABLE_GFXACCEL)
-extern void VideoFallbackVBL(void);
-#endif
 extern void VideoInstallAccel(void);
 extern bool GfxAccelInstallSweepPending(void);
 // Unwind guest-facing gfxaccel registration on a guest soft reboot so the
@@ -198,8 +191,6 @@ extern uint16 video_rel_depth_from_abs(uint32 abs);
 
 extern int16 VSLDoInterruptService(uint32 arg1);
 extern bool VideoDriverInitialized(void);
-extern void VideoInstallDisplay(void);
-extern void VideoPumpEvents(void);
 extern void NQDMisc(uint32 arg1, uintptr arg2);
 
 // Native QuickDraw acceleration callbacks

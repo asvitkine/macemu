@@ -33,27 +33,12 @@
 #include "gfx_frame_pacing_policy.h"
 #include "gfx_log.h"
 
-#if USE_SDL3
-#include <SDL3/SDL_opengl.h>
-#else
 #include <SDL_opengl.h>
-#endif
 #include "gl_ext.h"
 
 #include <cstring>
 #include <vector>
 #include <cmath>
-
-/* Classic GrVertex layout (Glide 2 / common packed layout). Glide 3 may
- * override field offsets via grVertexLayout; we still accept the classic
- * structure when layout offsets match. */
-struct GrVertexClassic {
-	float x, y, z;           /* 0 */
-	float r, g, b;           /* 12 */
-	float ooz;               /* 24 */
-	float a;                 /* 28 */
-	float s, t, w;           /* 32 - simplified */
-};
 
 /* Double-buffered overlay. Glide draws directly into glide_color_tex
  * (glide_overlay_pair[0]); the compositor samples the SEPARATE front texture
@@ -68,7 +53,6 @@ static GLuint glide_front_tex = 0;   /* compositor-sampled front (pair[1]) */
 static GLuint glide_fbo = 0;
 static GLuint glide_depth_rb = 0;
 static uint32_t glide_width = 0, glide_height = 0;
-static uint32_t glide_write = 0;
 static bool glide_is_ready = false;
 static bool glide_is_in_frame = false;
 static bool glide_has_context = false;
@@ -233,7 +217,6 @@ static void GlideReleaseOverlay(void)
 		glide_depth_rb = 0;
 		glide_front_valid = false;
 		glide_width = glide_height = 0;
-		glide_write = 0;
 		glide_is_in_frame = false;
 		glide_has_context = false;
 		return;
@@ -259,7 +242,6 @@ static void GlideReleaseOverlay(void)
 	glide_front_tex = 0;
 	glide_front_valid = false;
 	glide_width = glide_height = 0;
-	glide_write = 0;
 	glide_is_in_frame = false;
 	glide_has_context = false;
 	MetalCompositorSubmitFrame_ClearCachedOverlay();
@@ -310,7 +292,6 @@ static bool GlideEnsureOverlay(uint32_t w, uint32_t h)
 	}
 	glide_overlay_pair[0] = (GLuint)(uintptr_t)a;
 	glide_overlay_pair[1] = (GLuint)(uintptr_t)b;
-	glide_write = 0;
 	glide_color_tex = glide_overlay_pair[0];   /* draw target */
 	glide_front_tex = glide_overlay_pair[1];   /* compositor-sampled front */
 	glide_front_valid = false;
@@ -778,8 +759,11 @@ void GlideMetalShutdown(void)
 {
 	if (SharedMetalDevice())
 		GlideReleaseTextureCache();
-	else
+	else {
 		glide_texture_cache.clear();
+		glide_gl_texture = 0;
+		glide_is_texture_enabled = false;
+	}
 	/* Always discard the cached FBO/renderbuffer names.  The host context can
 	 * be destroyed before the guest closes its Glide window. */
 	GlideReleaseOverlay();
@@ -818,6 +802,13 @@ int GlideMetalWinOpen(int width, int height, int origin_upper_left)
 
 void GlideMetalWinClose(void)
 {
+	if (SharedMetalDevice())
+		GlideReleaseTextureCache();
+	else {
+		glide_texture_cache.clear();
+		glide_gl_texture = 0;
+		glide_is_texture_enabled = false;
+	}
 	GlideReleaseOverlay();
 	glide_is_in_frame = false;
 	glide_has_context = false;

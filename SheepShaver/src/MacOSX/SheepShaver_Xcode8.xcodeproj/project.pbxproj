@@ -130,14 +130,12 @@
 		B256D350FB79594CB426676A /* gfxaccel_resources_heap.cpp in Sources */ = {isa = PBXBuildFile; fileRef = B424AF3CEC1C557DBBDA1B23 /* gfxaccel_resources_heap.cpp */; };
 		3A249305B914520D823683EA /* gfxaccelhost.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 9D0B9E9B72755EDD848E5CB6 /* gfxaccelhost.cpp */; };
 		E80C76AE8B3D5789B46170A5 /* dsp_gl_renderer.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 818009953D2F50ABB7A644C0 /* dsp_gl_renderer.cpp */; };
-		E70E08550B805F0ABA67F67F /* gfxaccel_arc_shim.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 1B999F538B725780B27E6FF6 /* gfxaccel_arc_shim.cpp */; };
 		86F1CCDA0CE7588A9FCE617C /* gfxaccel_resources_gl.cpp in Sources */ = {isa = PBXBuildFile; fileRef = DE652D364AA555F690C3D523 /* gfxaccel_resources_gl.cpp */; };
 		965CDD4BB4145C02BF1D8C43 /* gfxaccel_resources_heap_gl.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 01728EB019095D88926E2B17 /* gfxaccel_resources_heap_gl.cpp */; };
 		DE6A2A8C036353829BD9A811 /* gl_compositor.cpp in Sources */ = {isa = PBXBuildFile; fileRef = E9B32C3BB09950F1A4E659F3 /* gl_compositor.cpp */; };
 		7A81B06BB8B95012A930D01A /* gl_ffp_renderer.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 95E79239B596584E9563CB4A /* gl_ffp_renderer.cpp */; };
 		5D12E504C4045950A0EE6EC6 /* glide_gl_renderer.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 94B1E8334C485DDAA5B44881 /* glide_gl_renderer.cpp */; };
 		9497FFC5A4D351C0AC7AA14B /* nqd_gl_renderer.cpp in Sources */ = {isa = PBXBuildFile; fileRef = EAEBB0556FC25238BC6BB4F6 /* nqd_gl_renderer.cpp */; };
-		27E7B0B01F765D0EB2386914 /* pso_archive_gl.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 935E318E668954DF874CD7EC /* pso_archive_gl.cpp */; };
 		08DE3240C32A5EDD998D333E /* rave_gl_renderer.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 4EBBBE8F142F58DC96E7F0B6 /* rave_gl_renderer.cpp */; };
 		4D3EA516C80E5B5B88E3EE8C /* vbl_source_sdl.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 2C25A6A3964B5EA88E2D378C /* vbl_source_sdl.cpp */; };
 		8814B9026CF45C93AAF98180 /* gl_defer.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 2DDA9C7A4AC05AC998434EAD /* gl_defer.cpp */; };
@@ -147,7 +145,6 @@
 		4F30490B5A2F5FD7B522294E /* gl_thunks.cpp in Sources */ = {isa = PBXBuildFile; fileRef = C9669E2BC99D5F69AB8CC071 /* gl_thunks.cpp */; };
 		A49A5AE8D60C5655BB43FCC7 /* glide_dispatch.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 35748614407257798CEB387D /* glide_dispatch.cpp */; };
 		00F518FAF2A750D4A642FAC7 /* glide_engine.cpp in Sources */ = {isa = PBXBuildFile; fileRef = FB297D98FD8957F198E88D54 /* glide_engine.cpp */; };
-		1E3A4F38988F5B09A27B49F7 /* glide_pef_register.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7608F062F9E45AC6B0870AD1 /* glide_pef_register.cpp */; };
 		931DA75339AA59D8851B27F7 /* glide_state.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 0D06A932604054EE94A6FD1F /* glide_state.cpp */; };
 		92D4D1D530975E23B689764A /* rave_dispatch.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 1FA4560515095B85BE12DF56 /* rave_dispatch.cpp */; };
 		4C6A451F523D5736872A83E7 /* rave_draw_context.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 55542607290D58BDB31A4C94 /* rave_draw_context.cpp */; };
@@ -450,14 +447,12 @@
 		B424AF3CEC1C557DBBDA1B23 /* gfxaccel_resources_heap.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = gfxaccel_resources_heap.cpp; path = ../gfxaccel/gfxaccel_resources_heap.cpp; sourceTree = "<group>"; };
 		9D0B9E9B72755EDD848E5CB6 /* gfxaccelhost.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = gfxaccelhost.cpp; path = ../gfxaccel/gfxaccelhost.cpp; sourceTree = "<group>"; };
 		818009953D2F50ABB7A644C0 /* dsp_gl_renderer.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = dsp_gl_renderer.cpp; path = ../gfxaccel/gl/dsp_gl_renderer.cpp; sourceTree = "<group>"; };
-		1B999F538B725780B27E6FF6 /* gfxaccel_arc_shim.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = gfxaccel_arc_shim.cpp; path = ../gfxaccel/gl/gfxaccel_arc_shim.cpp; sourceTree = "<group>"; };
 		DE652D364AA555F690C3D523 /* gfxaccel_resources_gl.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = gfxaccel_resources_gl.cpp; path = ../gfxaccel/gl/gfxaccel_resources_gl.cpp; sourceTree = "<group>"; };
 		01728EB019095D88926E2B17 /* gfxaccel_resources_heap_gl.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = gfxaccel_resources_heap_gl.cpp; path = ../gfxaccel/gl/gfxaccel_resources_heap_gl.cpp; sourceTree = "<group>"; };
 		E9B32C3BB09950F1A4E659F3 /* gl_compositor.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = gl_compositor.cpp; path = ../gfxaccel/gl/gl_compositor.cpp; sourceTree = "<group>"; };
 		95E79239B596584E9563CB4A /* gl_ffp_renderer.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = gl_ffp_renderer.cpp; path = ../gfxaccel/gl/gl_ffp_renderer.cpp; sourceTree = "<group>"; };
 		94B1E8334C485DDAA5B44881 /* glide_gl_renderer.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = glide_gl_renderer.cpp; path = ../gfxaccel/gl/glide_gl_renderer.cpp; sourceTree = "<group>"; };
 		EAEBB0556FC25238BC6BB4F6 /* nqd_gl_renderer.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = nqd_gl_renderer.cpp; path = ../gfxaccel/gl/nqd_gl_renderer.cpp; sourceTree = "<group>"; };
-		935E318E668954DF874CD7EC /* pso_archive_gl.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = pso_archive_gl.cpp; path = ../gfxaccel/gl/pso_archive_gl.cpp; sourceTree = "<group>"; };
 		4EBBBE8F142F58DC96E7F0B6 /* rave_gl_renderer.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = rave_gl_renderer.cpp; path = ../gfxaccel/gl/rave_gl_renderer.cpp; sourceTree = "<group>"; };
 		2C25A6A3964B5EA88E2D378C /* vbl_source_sdl.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = vbl_source_sdl.cpp; path = ../gfxaccel/gl/vbl_source_sdl.cpp; sourceTree = "<group>"; };
 		2DDA9C7A4AC05AC998434EAD /* gl_defer.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = gl_defer.cpp; path = ../gfxaccel/gl_defer.cpp; sourceTree = "<group>"; };
@@ -467,7 +462,6 @@
 		C9669E2BC99D5F69AB8CC071 /* gl_thunks.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = gl_thunks.cpp; path = ../gfxaccel/gl_thunks.cpp; sourceTree = "<group>"; };
 		35748614407257798CEB387D /* glide_dispatch.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = glide_dispatch.cpp; path = ../gfxaccel/glide_dispatch.cpp; sourceTree = "<group>"; };
 		FB297D98FD8957F198E88D54 /* glide_engine.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = glide_engine.cpp; path = ../gfxaccel/glide_engine.cpp; sourceTree = "<group>"; };
-		7608F062F9E45AC6B0870AD1 /* glide_pef_register.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = glide_pef_register.cpp; path = ../gfxaccel/glide_pef_register.cpp; sourceTree = "<group>"; };
 		0D06A932604054EE94A6FD1F /* glide_state.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = glide_state.cpp; path = ../gfxaccel/glide_state.cpp; sourceTree = "<group>"; };
 		1FA4560515095B85BE12DF56 /* rave_dispatch.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = rave_dispatch.cpp; path = ../gfxaccel/rave_dispatch.cpp; sourceTree = "<group>"; };
 		55542607290D58BDB31A4C94 /* rave_draw_context.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = rave_draw_context.cpp; path = ../gfxaccel/rave_draw_context.cpp; sourceTree = "<group>"; };
@@ -1184,14 +1178,12 @@
 				B256D350FB79594CB426676A /* gfxaccel_resources_heap.cpp in Sources */,
 				3A249305B914520D823683EA /* gfxaccelhost.cpp in Sources */,
 				E80C76AE8B3D5789B46170A5 /* dsp_gl_renderer.cpp in Sources */,
-				E70E08550B805F0ABA67F67F /* gfxaccel_arc_shim.cpp in Sources */,
 				86F1CCDA0CE7588A9FCE617C /* gfxaccel_resources_gl.cpp in Sources */,
 				965CDD4BB4145C02BF1D8C43 /* gfxaccel_resources_heap_gl.cpp in Sources */,
 				DE6A2A8C036353829BD9A811 /* gl_compositor.cpp in Sources */,
 				7A81B06BB8B95012A930D01A /* gl_ffp_renderer.cpp in Sources */,
 				5D12E504C4045950A0EE6EC6 /* glide_gl_renderer.cpp in Sources */,
 				9497FFC5A4D351C0AC7AA14B /* nqd_gl_renderer.cpp in Sources */,
-				27E7B0B01F765D0EB2386914 /* pso_archive_gl.cpp in Sources */,
 				08DE3240C32A5EDD998D333E /* rave_gl_renderer.cpp in Sources */,
 				4D3EA516C80E5B5B88E3EE8C /* vbl_source_sdl.cpp in Sources */,
 				8814B9026CF45C93AAF98180 /* gl_defer.cpp in Sources */,
@@ -1201,7 +1193,6 @@
 				4F30490B5A2F5FD7B522294E /* gl_thunks.cpp in Sources */,
 				A49A5AE8D60C5655BB43FCC7 /* glide_dispatch.cpp in Sources */,
 				00F518FAF2A750D4A642FAC7 /* glide_engine.cpp in Sources */,
-				1E3A4F38988F5B09A27B49F7 /* glide_pef_register.cpp in Sources */,
 				931DA75339AA59D8851B27F7 /* glide_state.cpp in Sources */,
 				92D4D1D530975E23B689764A /* rave_dispatch.cpp in Sources */,
 				4C6A451F523D5736872A83E7 /* rave_draw_context.cpp in Sources */,

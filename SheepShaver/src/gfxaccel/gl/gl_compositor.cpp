@@ -38,11 +38,7 @@
 /* Windows GL 1.1 has no GLSL compile entry points; present path uses FFP. */
 
 #include "my_sdl.h"
-#if USE_SDL3
-#include <SDL3/SDL_opengl.h>
-#else
 #include <SDL_opengl.h>
-#endif
 #include "gl_ext.h" /* GL_RGBA8 / GL_BGRA / FBO enums for Windows GL 1.1 */
 
 #include "atomic.h"
@@ -55,32 +51,14 @@
 #define COMPOSITOR_LOG(...) GFX_DEBUG_EMIT("[compositor] ", __VA_ARGS__)
 #define COMPOSITOR_ERR(...) GFX_DEBUG_EMIT("[compositor ERROR] ", __VA_ARGS__)
 
-#if defined(USE_SDL1)
-#include "glcontext.h"
-extern void *video_get_native_window(void);
-extern void video_get_host_window_size(int *width, int *height);
-#define GL_HOST_WINDOW video_get_native_window()
-static GLCONTEXT s_gl_ctx;
-static bool s_gl_ctx_created = false;
-#else
-#if SDL_MAJOR_VERSION >= 3
-	#undef SDL_GL_DeleteContext
-	#undef SDL_GL_GetDrawableSize
-	#define SDL_GL_DeleteContext SDL_GL_DestroyContext
-	#define SDL_GL_GetDrawableSize SDL_GetWindowSizeInPixels
-	#define SDL_GL_MakeCurrentFAILURE false
-#else
-	#define SDL_GL_MakeCurrentFAILURE -1
-#endif
+#define SDL_GL_MakeCurrentFAILURE -1
 extern SDL_Window *sdl_window;
 #define GL_HOST_WINDOW ((void *)sdl_window)
 static SDL_GLContext s_gl_ctx = NULL;
-#endif
 static void *s_gl_device_window = NULL;
 static bool s_ready = false;
-/* Opaque sentinels so code that null-checks SharedMetalDevice() still works. */
+/* Opaque sentinel so code that null-checks SharedMetalDevice() still works. */
 static char s_device_sentinel = 1;
-static char s_queue_sentinel = 1;
 /* Set when Present is skipped because a guest 3D pass (or nested Present)
  * owns the shared GL context. Cleared when a Present completes or is
  * cancelled. */
@@ -107,98 +85,14 @@ static int s_palette_5bit_lut_bpp = 0;
  * returning to the QuickDraw desktop when a game exits) preserves it instead
  * of wiping the desktop to a grayscale ramp - the "black and white on exit". */
 static bool s_palette_is_placeholder = true;
-static uint8_t s_gamma_lut[768];
-#if !defined(GFXACCEL_USE_SDLGPU)
 static GLuint s_gamma_texture = 0;
 static GLuint s_gamma_program = 0;
-#endif
-static uint32_t s_last_gamma_gen = UINT32_MAX;
-static bool s_palette_dirty = true;
 static atomic_uint64 s_present_origin = 0;
 static atomic_uint64 s_present_size = 0;
 #if QD3D_GRAPHICS_LOGGING_ENABLED
 static uint64_t s_screen_submit_count = 0;
-static uint64_t s_present_count = 0;
 #endif
 
-#if defined(USE_SDL1)
-static bool HostGLHasContext(void)
-{
-	return s_gl_ctx_created;
-}
-
-static bool HostGLCreateContext(void *window)
-{
-	GLPIXELATTRIBUTES pixelattributes;
-	GLCONTEXTATTRIBUTES contextattributes;
-	GLPixelAttributes_Create(&pixelattributes);
-	GLPixelAttributes_PlatformDefaults(&pixelattributes);
-	GLPixelAttributes_RGBA(&pixelattributes);
-	GLPixelAttributes_DoubleBuffer(&pixelattributes);
-	GLPixelAttributes_Depth(&pixelattributes, 24);
-	GLPixelAttributes_Stencil(&pixelattributes, 8);
-	GLPixelAttributes_EndList(&pixelattributes);
-	GLContextAttributes_Create(&contextattributes);
-	GLContextAttributes_PlatformDefaults(&contextattributes);
-	GLContextAttributes_MajorVersion(&contextattributes, 2);
-	GLContextAttributes_MinorVersion(&contextattributes, 1);
-	GLContextAttributes_CompatibilityProfile(&contextattributes);
-	GLContextAttributes_EndList(&contextattributes);
-	memset(&s_gl_ctx, 0, sizeof(s_gl_ctx));
-	s_gl_ctx_created = GLContext_CreateWithWindow(&s_gl_ctx,
-		(GLWINDOWHANDLE)window, &contextattributes, &pixelattributes) != 0;
-	return s_gl_ctx_created;
-}
-
-static bool HostGLMakeCurrent(void)
-{
-	return GLContext_SetCurrent(&s_gl_ctx) != 0;
-}
-
-static bool HostGLIsCurrent(void)
-{
-	return GLContext_GetCurrent(&s_gl_ctx) == s_gl_ctx.mhContext;
-}
-
-static void HostGLDestroyContext(void)
-{
-	GLContext_SetCurrentHandle(&s_gl_ctx, NULL);
-	GLContext_Destroy(&s_gl_ctx);
-	s_gl_ctx_created = false;
-}
-
-static void HostGLSetSwapInterval(int interval)
-{
-	GLContext_SetSwapInterval(&s_gl_ctx, interval);
-}
-
-static void HostGLSwap(void)
-{
-	GLContext_SwapBuffers(&s_gl_ctx);
-}
-
-static void HostGLDrawableSize(int *width, int *height)
-{
-	video_get_host_window_size(width, height);
-}
-
-static void HostGLWindowSize(int *width, int *height)
-{
-	video_get_host_window_size(width, height);
-}
-
-static const char *HostGLError(void)
-{
-	return "glcontext";
-}
-
-void *GfxGLGetProcAddress(const char *name)
-{
-	if (!s_gl_ctx_created)
-		return NULL;
-	return (void *)GLContext_GetProc(&s_gl_ctx, name);
-}
-#else
 static bool HostGLHasContext(void)
 {
 	return s_gl_ctx != NULL;
@@ -273,7 +167,6 @@ void *GfxGLGetProcAddress(const char *name)
 {
 	return (void *)SDL_GL_GetProcAddress(name);
 }
-#endif
 
 #if !defined(GFXACCEL_USE_SDLGPU)
 void GfxGLExtLoad(GfxGLExt &e)
@@ -348,12 +241,15 @@ void GfxGLExtLoad(GfxGLExt &e)
 	        e.GenRenderbuffers && e.BindRenderbuffer && e.RenderbufferStorage &&
 	        e.FramebufferRenderbuffer && e.CheckFramebufferStatus && e.DeleteFramebuffers;
 	e.GenPrograms = (GFXPFNGLGENPROGRAMSPROC)GfxGLGetProcAddress("glGenProgramsARB");
+	e.DeletePrograms = (GFXPFNGLDELETEPROGRAMSPROC)GfxGLGetProcAddress("glDeleteProgramsARB");
 	e.BindProgram = (GFXPFNGLBINDPROGRAMPROC)GfxGLGetProcAddress("glBindProgramARB");
 	e.ProgramString = (GFXPFNGLPROGRAMSTRINGPROC)GfxGLGetProcAddress("glProgramStringARB");
 	e.multitex = e.ActiveTexture != NULL &&
 	             (e.MultiTexCoord2f != NULL || e.MultiTexCoord4f != NULL);
 }
 #endif
+
+static void MetalCompositorDestroyTextures(void);
 
 bool GLCompositorDeviceInit(void)
 { /* Should ONLY be called by MetalCompositorInit or otherwise
@@ -369,8 +265,11 @@ bool GLCompositorDeviceInit(void)
 		return false;
 	}
 
-	if (HostGLHasContext())
+	if (HostGLHasContext()) {
+		if (s_gl_device_window && HostGLMakeCurrent())
+			MetalCompositorDestroyTextures();
 		HostGLDestroyContext();
+	}
 
 	s_gl_device_window = window;
 	if (!HostGLCreateContext(window)) {
@@ -390,6 +289,7 @@ bool GLCompositorDeviceInit(void)
 		return false;
 	}
 
+	gfx_gl_ext_reset();
 	HostGLSetSwapInterval(0);
 
 	const char *vendor = (const char *)glGetString(GL_VENDOR);
@@ -437,19 +337,6 @@ void GLCompositorDeviceGetDrawableSize(int *out_w, int *out_h)
 	assert(out_h != NULL);
 	HostGLDrawableSize(out_w, out_h);
 }
-#if defined(__APPLE__)
-#include <TargetConditionals.h>
-#endif
-#if defined(__APPLE__) && TARGET_OS_IPHONE
-extern bool objc_getIsLinearGammaEnabled(void);
-static inline bool GLCompositorIsLinearGamma(void) {
-	return objc_getIsLinearGammaEnabled();
-}
-#else
-static inline bool GLCompositorIsLinearGamma(void)
-{ return false; }
-#endif
-
 
 void MetalValidation_InstallErrorHandler(void * /*cmdBufPtr*/)
 {
@@ -514,6 +401,13 @@ public:
 			glGetIntegerv(GL_ACTIVE_TEXTURE, &saved_active_texture);
 
 		glPushAttrib(GL_ALL_ATTRIB_BITS);
+		glPushClientAttrib(GL_CLIENT_PIXEL_STORE_BIT);
+		glPixelStorei(GL_PACK_ROW_LENGTH, 0);
+		glPixelStorei(GL_PACK_SKIP_ROWS, 0);
+		glPixelStorei(GL_PACK_SKIP_PIXELS, 0);
+		glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+		glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
+		glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
 		if (has_multitexture)
 			ext.ActiveTexture(GL_TEXTURE0);
 		glDisable(GL_TEXTURE_GEN_S);
@@ -539,6 +433,7 @@ public:
 		glPopMatrix();
 		glMatrixMode(GL_TEXTURE);
 		glPopMatrix();
+		glPopClientAttrib();
 		glPopAttrib();
 
 		GfxGLExt &ext = gfx_gl_ext();
@@ -588,20 +483,6 @@ static int MetalCompositorDepthToBPPBits(int depth_mode)
 	}
 }
 
-static void MetalCompositorEnsureIdentityGamma(void)
-{
-	for (int i = 0; i < 256; i++) {
-		s_gamma_lut[i] = (uint8_t)i;
-		s_gamma_lut[256 + i] = (uint8_t)i;
-		s_gamma_lut[512 + i] = (uint8_t)i;
-	}
-	/* Init recreates presentation resources but DMC deliberately carries the
-	 * guest gamma generation across mode switches. Force the next VBL latch
-	 * to rebuild this freshly-reset working LUT even when the generation
-	 * number itself did not change. */
-	s_last_gamma_gen = UINT32_MAX;
-}
-
 static void MetalCompositorDestroyTextures(void)
 {
 	GfxGLExt &ext = gfx_gl_ext();
@@ -610,6 +491,11 @@ static void MetalCompositorDestroyTextures(void)
 		s_screen_write_fbo = 0;
 	}
 	if (s_fb_tex) { glDeleteTextures(1, &s_fb_tex); s_fb_tex = 0; }
+	if (s_gamma_texture) { glDeleteTextures(1, &s_gamma_texture); s_gamma_texture = 0; }
+	if (s_gamma_program && ext.DeletePrograms) {
+		ext.DeletePrograms(1, &s_gamma_program);
+		s_gamma_program = 0;
+	}
 	s_fb_tex_width = 0;
 	s_fb_tex_height = 0;
 }
@@ -1241,7 +1127,6 @@ int MetalCompositorInit(int width, int height, int depth, int row_bytes,
 	compositor_bits_per_pixel = MetalCompositorDepthToBPPBits(depth);
 	s_palette_5bit_lut_dirty = true;
 
-	MetalCompositorEnsureIdentityGamma();
 	/* Seed a grayscale placeholder CLUT ONLY before any real palette has been
 	 * delivered. Init runs on every full (re)init, including the window
 	 * recreate that returns to the QuickDraw desktop when a game exits; wiping
@@ -1263,19 +1148,20 @@ int MetalCompositorInit(int width, int height, int depth, int row_bytes,
 		}
 	}
 
-	MetalCompositorDestroyTextures();
 	MetalCompositorEnsureFrameBufferTexture();
 
-	/* Subscribe to DMC first (compositor is presentation layer). */
-	struct DMCSubscriber sub = {};
-	sub.name = "compositor";
-	sub.on_mode_exit = MetalCompositor_OnModeExit;
-	sub.on_mode_enter = MetalCompositor_OnModeEnter;
-	sub.ctx = NULL;
-	dmc_subscribe(&sub);
+	if (!s_init) {
+		/* Subscribe to DMC first (compositor is presentation layer). */
+		struct DMCSubscriber sub = {};
+		sub.name = "compositor";
+		sub.on_mode_exit = MetalCompositor_OnModeExit;
+		sub.on_mode_enter = MetalCompositor_OnModeEnter;
+		sub.ctx = NULL;
+		dmc_subscribe(&sub);
 
-	/* VBL source - SDL-driven from Present. */
-	vbl_source_init(NULL, NULL, NULL);
+		/* VBL source - SDL-driven from Present. */
+		vbl_source_init(NULL, NULL, NULL);
+	}
 
 	s_init = true;
 	COMPOSITOR_LOG("Init tick=%u %dx%d depth=%d rb=%d pitch=%d bpp=%d",
@@ -1311,7 +1197,6 @@ void MetalCompositorUpdatePalette(const uint8_t *pal, int num_colors)
 		s_palette[i * 4 + 2] = pal[i * 3 + 2];
 		s_palette[i * 4 + 3] = 255;
 	}
-	s_palette_dirty = true;
 	s_palette_5bit_lut_dirty = true;
 	/* A substantial CLUT (a real indexed-mode palette, not the 2-colour B/W
 	 * startup seed video_sdl2 pushes on every mode init) means the guest has
@@ -1595,8 +1480,10 @@ void MetalCompositorPresentAdopted(void)
 
 int MetalCompositorAdoptFrame(unsigned int readframebuffer, int width, int height)
 {
+	if (!s_init || !SharedMetalDevice())
+		return 0;
 	GfxGLExt &ext = gfx_gl_ext();
-	if (!s_init || !ext.BlitFramebuffer || width != compositor_pixel_width || height != compositor_pixel_height)
+	if (!ext.BlitFramebuffer || width != compositor_pixel_width || height != compositor_pixel_height)
 		return 0;
 	ScopedGLScreenTransfer screen_transfer;
 	MetalCompositorEnsureFrameBufferTexture();
@@ -1631,14 +1518,16 @@ int MetalCompositorSetGamma(const uint8_t *table)
 	GLint errorposition;
 	int index;
 	if (!table) {
-		if (s_gamma_texture) {
+		if (s_gamma_texture && SharedMetalDevice()) {
 			glDeleteTextures(1, &s_gamma_texture);
 			s_gamma_texture = 0;
 		}
 		return 1;
 	}
+	if (!s_init || !SharedMetalDevice())
+		return 0;
 	GfxGLExt &ext = gfx_gl_ext();
-	if (!s_init || !ext.GenPrograms || !ext.BindProgram || !ext.ProgramString || !ext.ActiveTexture)
+	if (!ext.GenPrograms || !ext.BindProgram || !ext.ProgramString || !ext.ActiveTexture)
 		return 0;
 	ScopedGLScreenTransfer screen_transfer;
 	if (!s_gamma_program) {
@@ -1648,6 +1537,8 @@ int MetalCompositorSetGamma(const uint8_t *table)
 		glGetIntegerv(GL_PROGRAM_ERROR_POSITION_ARB, &errorposition);
 		ext.BindProgram(GL_FRAGMENT_PROGRAM_ARB, 0);
 		if (errorposition != -1) {
+			if (ext.DeletePrograms)
+				ext.DeletePrograms(1, &s_gamma_program);
 			s_gamma_program = 0;
 			return 0;
 		}
@@ -1672,7 +1563,7 @@ int MetalCompositorSetGamma(const uint8_t *table)
 
 int MetalCompositorReadFrame(uint8_t *pixels, int rowbytes)
 {
-	if (!s_init || !s_fb_tex || !pixels)
+	if (!s_init || !s_fb_tex || !pixels || !SharedMetalDevice())
 		return 0;
 	ScopedGLScreenTransfer screen_transfer;
 	glBindTexture(GL_TEXTURE_2D, s_fb_tex);
@@ -1767,30 +1658,13 @@ int MetalCompositorGetScreenSurface(GfxAccelScreenSurface *out_surface)
 
 void MetalCompositorPaletteLatch(void)
 {
-	/* Palette storage is immediate on desktop. Gamma follows Metal's VBL
-	 * snapshot latch so a fade's LUT and fade_active flag become visible as
-	 * one display-policy update without modifying canonical screen bytes. */
-	s_palette_dirty = false;
-	const DMCModeSnapshot *snap = dmc_current_snapshot();
-	if (snap != NULL && snap->gamma_gen != s_last_gamma_gen) {
-		GfxColorBuildDisplayGammaLUT(
-			snap->gamma_lut,
-			snap->fade_active != 0,
-			!GLCompositorIsLinearGamma(),
-			s_gamma_lut);
-		s_last_gamma_gen = snap->gamma_gen;
-	}
+	/* Palette storage is immediate on desktop; gamma is applied via MetalCompositorSetGamma. */
 }
 
-void MetalCompositorUpdateGammaLUT(const uint8_t *lut)
+void MetalCompositorUpdateGammaLUT(const uint8_t * /*lut*/)
 {
-	if (!lut) return;
-	GfxColorBuildDisplayGammaLUT(lut, false,
-								 !GLCompositorIsLinearGamma(),
-								 s_gamma_lut);
 }
 
-#if !(defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE)
 void MetalCompositorRefreshPresentRect(void)
 {
 	int window_w = 0, window_h = 0;
@@ -1825,7 +1699,6 @@ void MetalCompositorGetPresentRect(int *out_x, int *out_y, int *out_w, int *out_
 	if (out_w) *out_w = (int)(uint32_t)(s >> 32);
 	if (out_h) *out_h = (int)(uint32_t)(s & 0xffffffffu);
 }
-#endif
 
 /* Internal helpers used by Metal submitframe module - provide stubs. */
 extern "C" int MetalCompositorSubmitFrame_BindPresentationContext(

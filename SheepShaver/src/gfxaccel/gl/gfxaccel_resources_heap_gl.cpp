@@ -31,8 +31,6 @@ struct Alloc { void *ptr; uint32_t len; };
 static std::vector<Alloc> s_allocs[kHeapCount];
 static uint32_t s_live[kHeapCount] = {};
 static uint64_t s_off[kHeapCount] = {};
-static std::vector<uint8_t> s_rave_ring;
-static bool s_ring = false;
 
 extern "C" void gfxaccel_resources_heap_mm_init(void)
 {
@@ -50,8 +48,6 @@ extern "C" void gfxaccel_resources_heap_mm_shutdown(void)
 		s_live[i] = 0;
 		s_off[i] = 0;
 	}
-	s_rave_ring.clear();
-	s_ring = false;
 }
 extern "C" void *gfxaccel_resources_heap_mm_get(uint32_t heap_id)
 {
@@ -103,23 +99,7 @@ extern "C" uint32_t gfxaccel_resources_heap_mm_live_allocation_count(uint32_t he
 	return heap_id < kHeapCount ? s_live[heap_id] : 0;
 }
 
-void gfxaccel_resources_heap_note_gpu_commit(uint32_t, void *) {}
 uint64_t gfxaccel_resources_heap_reset_gpu_idle(uint32_t heap_id)
 {
 	return gfxaccel_resources_heap_reset(heap_id);
 }
-void gfxaccel_handle_memory_warning(void) {}
-int32_t gfxaccel_heap_wait_for_eviction(uint64_t) { return kGfxAccelResNoErr; }
-
-int32_t gfxaccel_rave_ring_init(void) { s_ring = true; return 0; }
-void gfxaccel_rave_ring_shutdown(void) { s_rave_ring.clear(); s_ring = false; }
-void *gfxaccel_rave_ring_stage(const void *data, uint32_t size, uint32_t *out_offset)
-{
-	if (!s_ring) gfxaccel_rave_ring_init();
-	if (out_offset) *out_offset = 0;
-	s_rave_ring.resize(size);
-	if (data && size) std::memcpy(vec_data(s_rave_ring), data, size);
-	return vec_data(s_rave_ring);
-}
-void gfxaccel_rave_ring_frame_end(void *) {}
-int32_t gfxaccel_rave_ring_submission_near_exhaustion(void) { return 0; }

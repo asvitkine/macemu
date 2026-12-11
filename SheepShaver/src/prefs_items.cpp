@@ -67,7 +67,7 @@ prefs_desc common_prefs_items[] = {
 	{"dayofs", TYPE_INT32, 0,			"day offset"},
 	{"mag_rate", TYPE_STRING, 0,			"rate of magnification"},
 	{"gammaramp", TYPE_STRING, false,	"gamma ramp (on, off or fullscreen)"},
-	{"nqdaccel", TYPE_BOOLEAN, false,	"enable NQD Metal compute acceleration"},
+	{"nqdaccel", TYPE_BOOLEAN, false,	"enable NQD acceleration"},
 	{"raveaccel", TYPE_BOOLEAN, false,	"enable RAVE 3D acceleration"},
 	{"glaccel", TYPE_BOOLEAN, false,	"enable OpenGL acceleration"},
 	{"dspaccel", TYPE_BOOLEAN, false,	"enable DrawSprocket (DSp) acceleration"},

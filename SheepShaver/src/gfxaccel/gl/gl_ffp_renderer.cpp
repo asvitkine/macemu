@@ -27,12 +27,7 @@
 #include "display_mode_controller.h"
 #include "gl_ext.h"
 #include "gfxaccel_backend.h"
-#include "gl_metal_draw_state.h"
-#if USE_SDL3
-#include <SDL3/SDL_opengl.h>
-#else
 #include <SDL_opengl.h>
-#endif
 #include <vector>
 #include <cstring>
 #include <cstdio>
@@ -1549,43 +1544,6 @@ void GLMetalUploadSubTexture(GLContext*ctx,GLTextureObject*texObj,int level,int 
 	glTexSubImage2D(GL_TEXTURE_2D,level,xoff,yoff,width,height,GL_BGRA,GL_UNSIGNED_BYTE,pixels);
 	GLMetalInvalidateTextureBindings(ctx);
 }
-void GLMetalUpload3DTexture(GLContext*ctx,GLTextureObject*texObj,int level,int width,int height,int depth,const uint8_t*pixels,int data_len){
-	(void)data_len;
-	if(!ctx||!texObj||!SharedMetalDevice())return;
-	GLMetalSelectStateOwner(ctx);
-	GLMetalSelectTextureUnitZero();
-	GLuint id=(GLuint)(uintptr_t)texObj->metal_texture;
-	if(!id){
-		glGenTextures(1,&id); texObj->metal_texture=(void*)(uintptr_t)id;
-	}
-	glBindTexture(GL_TEXTURE_3D,id);
-	glTexParameteri(GL_TEXTURE_3D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
-	glTexParameteri(GL_TEXTURE_3D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
-	typedef void (APIENTRY *PFNGLTEXIMAGE3DPROC)(GLenum,GLint,GLint,GLsizei,GLsizei,GLsizei,GLint,GLenum,GLenum,const void*);
-	static PFNGLTEXIMAGE3DPROC pTexImage3D=NULL; static bool tried=false;
-	if(!tried){
-		tried=true; pTexImage3D=(PFNGLTEXIMAGE3DPROC)GfxGLGetProcAddress("glTexImage3D");
-		if(!pTexImage3D) pTexImage3D=(PFNGLTEXIMAGE3DPROC)GfxGLGetProcAddress("glTexImage3DEXT");
-	}
-	if(pTexImage3D && pixels)
-		pTexImage3D(GL_TEXTURE_3D,level,GL_RGBA8,width,height,depth,0,GL_BGRA,GL_UNSIGNED_BYTE,pixels);
-	texObj->width=width; texObj->height=height;
-}
-void GLMetalUploadSubTexture3D(GLContext*ctx,GLTextureObject*texObj,int level,int xoff,int yoff,int zoff,int width,int height,int depth,const uint8_t*pixels,int data_len,int){
-	(void)data_len;
-	if(!ctx||!texObj||!texObj->metal_texture||!pixels||!SharedMetalDevice())return;
-	GLMetalSelectStateOwner(ctx);
-	GLMetalSelectTextureUnitZero();
-	typedef void (APIENTRY *PFNGLTEXSUBIMAGE3DPROC)(GLenum,GLint,GLint,GLint,GLint,GLsizei,GLsizei,GLsizei,GLenum,GLenum,const void*);
-	static PFNGLTEXSUBIMAGE3DPROC pSub=NULL; static bool tried=false;
-	if(!tried){
-		tried=true; pSub=(PFNGLTEXSUBIMAGE3DPROC)GfxGLGetProcAddress("glTexSubImage3D");
-		if(!pSub) pSub=(PFNGLTEXSUBIMAGE3DPROC)GfxGLGetProcAddress("glTexSubImage3DEXT");
-	}
-	if(!pSub)return;
-	glBindTexture(GL_TEXTURE_3D,(GLuint)(uintptr_t)texObj->metal_texture);
-	pSub(GL_TEXTURE_3D,level,xoff,yoff,zoff,width,height,depth,GL_BGRA,GL_UNSIGNED_BYTE,pixels);
-}
 void GLMetalDestroyTexture(GLTextureObject*texObj){
 	if(!texObj||!texObj->metal_texture||!SharedMetalDevice())return;
 	GLuint id=(GLuint)(uintptr_t)texObj->metal_texture;
@@ -1596,21 +1554,21 @@ void GLMetalDestroyTexture(GLTextureObject*texObj){
 	GLMetalInvalidateTextureBindings(s_state_owner);
 }
 void GLMetalDrawPixels(GLContext*ctx,int width,int height,const uint8_t*pixels,int data_len){
-	(void)data_len; if(!ctx||!pixels||!SharedMetalDevice())return;
+	(void)data_len; if(!ctx||!pixels||width<=0||height<=0||!SharedMetalDevice())return;
 	GLMetalBeginFrame(ctx);
 	if(!s_frame_active)return;
 	GLMetalApplyState(ctx);
-	glRasterPos2i(0,0);
+	glRasterPos3f(ctx->raster_pos[0],ctx->raster_pos[1],ctx->raster_pos[2]);
 	glPixelZoom(ctx->pixel_zoom_x,ctx->pixel_zoom_y);
 	glDrawPixels(width,height,GL_BGRA,GL_UNSIGNED_BYTE,pixels);
 }
 void GLMetalBitmap(GLContext*ctx,int width,int height,const uint8_t*bits,int data_len){
-	(void)data_len; if(!ctx||!bits||!SharedMetalDevice())return;
+	(void)data_len; if(!ctx||!bits||width<=0||height<=0||!SharedMetalDevice())return;
 	GLMetalBeginFrame(ctx);
 	if(!s_frame_active)return;
 	GLMetalApplyState(ctx);
-	glRasterPos2i(0,0);
-	glBitmap(width,height,0,0,0,0,bits);
+	glRasterPos3f(ctx->raster_pos[0],ctx->raster_pos[1],ctx->raster_pos[2]);
+	glDrawPixels(width,height,GL_BGRA,GL_UNSIGNED_BYTE,bits);
 }
 uint8_t* GLMetalReadFramebufferRect(GLContext*ctx,int x,int y,int w,int h,int*out_len){
 	if(out_len)*out_len=0;
@@ -2092,9 +2050,6 @@ void NativeGLDrawElements(GLContext *ctx,uint32_t mode,int32_t count,uint32_t ty
 	}
 	gl_draw_vertex_list(ctx,mode,verts);
 }
-void NativeGLDrawRangeElements(GLContext *ctx,uint32_t mode,uint32_t /*start*/,uint32_t /*end*/,int32_t count,uint32_t type,uint32_t indices_ptr) {
-	NativeGLDrawElements(ctx,mode,count,type,indices_ptr);
-}
 void NativeGLInterleavedArrays(GLContext *ctx,uint32_t format,int32_t stride,uint32_t pointer) {
 	if(!ctx||!pointer)return;
 	/* Common formats: GL_V3F=0x2A21, GL_C4F_N3F_V3F=0x2A2C, GL_T2F_V3F=0x2A27, GL_T2F_C4F_N3F_V3F=0x2A2C-ish */
@@ -2159,18 +2114,23 @@ void NativeGLInterleavedArrays(GLContext *ctx,uint32_t format,int32_t stride,uin
 	}
 }
 void NativeGLReadPixels(GLContext*ctx,int32_t x,int32_t y,int32_t w,int32_t h,uint32_t format,uint32_t type,uint32_t pixels){
-	if(!ctx||!pixels||w<=0||h<=0||!SharedMetalDevice())return;
+	(void)type;
+	if(!ctx||!pixels||w<=0||h<=0||w>16384||h>16384||!SharedMetalDevice())return;
 	int bpp=4;
-	if(format==0x1907 /*RGB*/) bpp=3;
-	else if(format==0x1909 /*LUMINANCE*/) bpp=1;
-	std::vector<uint8_t> host((size_t)w*h*bpp);
 	GLenum glfmt=GL_BGRA,gltype=GL_UNSIGNED_BYTE;
-	if(format==0x80E1||format==0x8000) glfmt=GL_BGRA;
-	else if(format==0x1908) glfmt=GL_RGBA;
-	else if(format==0x1907) glfmt=GL_RGB;
+	if(format==0x80E1||format==0x8000) { glfmt=GL_BGRA; bpp=4; }
+	else if(format==0x1908) { glfmt=GL_RGBA; bpp=4; }
+	else if(format==0x1907) { glfmt=GL_RGB; bpp=3; }
+	else if(format==0x1909) { glfmt=GL_LUMINANCE; bpp=1; }
+	const size_t total_bytes = (size_t)w * (size_t)h * (size_t)bpp;
+	std::vector<uint8_t> host(total_bytes);
+	GLint prev_align = 4;
+	glGetIntegerv(GL_PACK_ALIGNMENT, &prev_align);
+	glPixelStorei(GL_PACK_ALIGNMENT, 1);
 	glReadPixels(x,y,w,h,glfmt,gltype,vec_data(host));
+	glPixelStorei(GL_PACK_ALIGNMENT, prev_align);
 	/* Pack into guest memory big-endian friendly byte stream */
-	for(int i=0;i<(int)host.size();i++) WriteMacInt8(pixels+(uint32_t)i,host[(size_t)i]);
+	for(size_t i=0;i<host.size();i++) WriteMacInt8(pixels+(uint32_t)i,host[i]);
 }
 void NativeGLTexCoord1d(GLContext *ctx,double s) {
 	NativeGLTexCoord1f(ctx,(float)s);

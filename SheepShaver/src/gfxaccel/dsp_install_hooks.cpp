@@ -279,10 +279,13 @@ void DSpInstallHooks(void)
 		        num_dsp_symbols - patched_count);
 }
 
+extern void DSpResetPixelStagingPoolForReboot(void);
+
 void DSpResetForReboot(void)
 { 
 	DSP_LOG("DSpResetForReboot: hooksInstalled=%d", dsp_hooks_installed);
 	dsp_hooks_installed   = false;
 	dsp_hooks_in_progress = false;
+	DSpResetPixelStagingPoolForReboot();
 }
 

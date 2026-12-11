@@ -583,131 +583,10 @@ enum {
     GL_SUB_GLU_COUNT                                = 54,
 
     // =========================================================================
-    // GLUT sub-opcodes (800-915) -- glut.h declaration order
-    // =========================================================================
-    GL_SUB_GLUT_INITMAC                             = 800,
-    GL_SUB_GLUT_INITDISPLAYMODE                     = 801,
-    GL_SUB_GLUT_INITDISPLAYSTRING                   = 802,
-    GL_SUB_GLUT_INITWINDOWPOSITION                  = 803,
-    GL_SUB_GLUT_INITWINDOWSIZE                      = 804,
-    GL_SUB_GLUT_MAINLOOP                            = 805,
-    GL_SUB_GLUT_CREATEWINDOW                        = 806,
-    GL_SUB_GLUT_CREATEPLAINWINDOW                   = 807,
-    GL_SUB_GLUT_CREATESUBWINDOW                     = 808,
-    GL_SUB_GLUT_DESTROYWINDOW                       = 809,
-    GL_SUB_GLUT_POSTREDISPLAY                       = 810,
-    GL_SUB_GLUT_POSTWINDOWREDISPLAY                 = 811,
-    GL_SUB_GLUT_SWAPBUFFERS                         = 812,
-    GL_SUB_GLUT_GETWINDOW                           = 813,
-    GL_SUB_GLUT_SETWINDOW                           = 814,
-    GL_SUB_GLUT_SETWINDOWTITLE                      = 815,
-    GL_SUB_GLUT_SETICONTITLE                        = 816,
-    GL_SUB_GLUT_POSITIONWINDOW                      = 817,
-    GL_SUB_GLUT_RESHAPEWINDOW                       = 818,
-    GL_SUB_GLUT_POPWINDOW                           = 819,
-    GL_SUB_GLUT_PUSHWINDOW                          = 820,
-    GL_SUB_GLUT_ICONIFYWINDOW                       = 821,
-    GL_SUB_GLUT_SHOWWINDOW                          = 822,
-    GL_SUB_GLUT_HIDEWINDOW                          = 823,
-    GL_SUB_GLUT_FULLSCREEN                          = 824,
-    GL_SUB_GLUT_SETCURSOR                           = 825,
-    GL_SUB_GLUT_WARPPOINTER                         = 826,
-    GL_SUB_GLUT_ESTABLISHOVERLAY                    = 827,
-    GL_SUB_GLUT_REMOVEOVERLAY                       = 828,
-    GL_SUB_GLUT_USELAYER                            = 829,
-    GL_SUB_GLUT_POSTOVERLAYREDISPLAY                = 830,
-    GL_SUB_GLUT_POSTWINDOWOVERLAYREDISPLAY          = 831,
-    GL_SUB_GLUT_SHOWOVERLAY                         = 832,
-    GL_SUB_GLUT_HIDEOVERLAY                         = 833,
-    GL_SUB_GLUT_CREATEMENU                          = 834,
-    GL_SUB_GLUT_DESTROYMENU                         = 835,
-    GL_SUB_GLUT_GETMENU                             = 836,
-    GL_SUB_GLUT_SETMENU                             = 837,
-    GL_SUB_GLUT_ADDMENUENTRY                        = 838,
-    GL_SUB_GLUT_ADDSUBMENU                          = 839,
-    GL_SUB_GLUT_CHANGETOMENUENTRY                   = 840,
-    GL_SUB_GLUT_CHANGETOSUBMENU                     = 841,
-    GL_SUB_GLUT_REMOVEMENUITEM                      = 842,
-    GL_SUB_GLUT_ATTACHMENU                          = 843,
-    GL_SUB_GLUT_ATTACHMENUNAME                      = 844,
-    GL_SUB_GLUT_DETACHMENU                          = 845,
-    GL_SUB_GLUT_DISPLAYFUNC                         = 846,
-    GL_SUB_GLUT_RESHAPEFUNC                         = 847,
-    GL_SUB_GLUT_KEYBOARDFUNC                        = 848,
-    GL_SUB_GLUT_MOUSEFUNC                           = 849,
-    GL_SUB_GLUT_MOTIONFUNC                          = 850,
-    GL_SUB_GLUT_PASSIVEMOTIONFUNC                   = 851,
-    GL_SUB_GLUT_ENTRYFUNC                           = 852,
-    GL_SUB_GLUT_VISIBILITYFUNC                      = 853,
-    GL_SUB_GLUT_IDLEFUNC                            = 854,
-    GL_SUB_GLUT_TIMERFUNC                           = 855,
-    GL_SUB_GLUT_MENUSTATEFUNC                       = 856,
-    GL_SUB_GLUT_SPECIALFUNC                         = 857,
-    GL_SUB_GLUT_SPACEBALLMOTIONFUNC                 = 858,
-    GL_SUB_GLUT_SPACEBALLROTATEFUNC                 = 859,
-    GL_SUB_GLUT_SPACEBALLBUTTONFUNC                 = 860,
-    GL_SUB_GLUT_BUTTONBOXFUNC                       = 861,
-    GL_SUB_GLUT_DIALSFUNC                           = 862,
-    GL_SUB_GLUT_TABLETMOTIONFUNC                    = 863,
-    GL_SUB_GLUT_TABLETBUTTONFUNC                    = 864,
-    GL_SUB_GLUT_MENUSTATUSFUNC                      = 865,
-    GL_SUB_GLUT_OVERLAYDISPLAYFUNC                  = 866,
-    GL_SUB_GLUT_WINDOWSTATUSFUNC                    = 867,
-    GL_SUB_GLUT_KEYBOARDUPFUNC                      = 868,
-    GL_SUB_GLUT_SPECIALUPFUNC                       = 869,
-    GL_SUB_GLUT_JOYSTICKFUNC                        = 870,
-    GL_SUB_GLUT_SETCOLOR                            = 871,
-    GL_SUB_GLUT_GETCOLOR                            = 872,
-    GL_SUB_GLUT_COPYCOLORMAP                        = 873,
-    GL_SUB_GLUT_GET                                 = 874,
-    GL_SUB_GLUT_DEVICEGET                           = 875,
-    GL_SUB_GLUT_EXTENSIONSUPPORTED                  = 876,
-    GL_SUB_GLUT_GETMODIFIERS                        = 877,
-    GL_SUB_GLUT_LAYERGET                            = 878,
-    GL_SUB_GLUT_BITMAPCHARACTER                     = 879,
-    GL_SUB_GLUT_BITMAPWIDTH                         = 880,
-    GL_SUB_GLUT_STROKECHARACTER                     = 881,
-    GL_SUB_GLUT_STROKEWIDTH                         = 882,
-    GL_SUB_GLUT_BITMAPLENGTH                        = 883,
-    GL_SUB_GLUT_STROKELENGTH                        = 884,
-    GL_SUB_GLUT_WIRESPHERE                          = 885,
-    GL_SUB_GLUT_SOLIDSPHERE                         = 886,
-    GL_SUB_GLUT_WIRECONE                            = 887,
-    GL_SUB_GLUT_SOLIDCONE                           = 888,
-    GL_SUB_GLUT_WIRECUBE                            = 889,
-    GL_SUB_GLUT_SOLIDCUBE                           = 890,
-    GL_SUB_GLUT_WIRETORUS                           = 891,
-    GL_SUB_GLUT_SOLIDTORUS                          = 892,
-    GL_SUB_GLUT_WIREDODECAHEDRON                    = 893,
-    GL_SUB_GLUT_SOLIDDODECAHEDRON                   = 894,
-    GL_SUB_GLUT_WIRETEAPOT                          = 895,
-    GL_SUB_GLUT_SOLIDTEAPOT                         = 896,
-    GL_SUB_GLUT_WIREOCTAHEDRON                      = 897,
-    GL_SUB_GLUT_SOLIDOCTAHEDRON                     = 898,
-    GL_SUB_GLUT_WIRETETRAHEDRON                     = 899,
-    GL_SUB_GLUT_SOLIDTETRAHEDRON                    = 900,
-    GL_SUB_GLUT_WIREICOSAHEDRON                     = 901,
-    GL_SUB_GLUT_SOLIDICOSAHEDRON                    = 902,
-    GL_SUB_GLUT_VIDEORESIZEGET                      = 903,
-    GL_SUB_GLUT_SETUPVIDEORESIZING                  = 904,
-    GL_SUB_GLUT_STOPVIDEORESIZING                   = 905,
-    GL_SUB_GLUT_VIDEORESIZE                         = 906,
-    GL_SUB_GLUT_VIDEOPAN                            = 907,
-    GL_SUB_GLUT_REPORTERRORS                        = 908,
-    GL_SUB_GLUT_IGNOREKEYREPEAT                     = 909,
-    GL_SUB_GLUT_SETKEYREPEAT                        = 910,
-    GL_SUB_GLUT_FORCEJOYSTICKFUNC                   = 911,
-    GL_SUB_GLUT_GAMEMODESTRING                      = 912,
-    GL_SUB_GLUT_ENTERGAMEMODE                       = 913,
-    GL_SUB_GLUT_LEAVEGAMEMODE                       = 914,
-    GL_SUB_GLUT_GAMEMODEGET                         = 915,
-
-    // =========================================================================
     // Reserved sub-opcodes (916-919) -- internal host use only
     // =========================================================================
     GL_SUB_DRAIN                                    = 916,   // reserved: native deferred-ring drain trigger (Track A)
 
-    GL_SUB_GLUT_COUNT                               = 116,
 };
 
 // Maximum sub-opcode value (for array sizing)
@@ -736,8 +615,6 @@ enum {
 #define GL_AGL_LAST      632
 #define GL_GLU_FIRST     700
 #define GL_GLU_LAST      753
-#define GL_GLUT_FIRST    800
-#define GL_GLUT_LAST     915
 
 
 /*
@@ -1434,7 +1311,6 @@ struct GLContext {
 extern GLContext *gl_current_context;
 
 // Initialize GL context to default state
-extern void GLContextInit(GLContext *ctx);
 
 // Initialize all GL TVECTs in SheepMem (called during ThunksInit)
 extern bool GLThunksInit();
@@ -1445,16 +1321,7 @@ extern uint32_t GLDispatch(uint32_t r3, uint32_t r4, uint32_t r5, uint32_t r6,
                            uint32_t r7, uint32_t r8, uint32_t r9, uint32_t r10,
                            const uint32_t *float_bits, int num_float_args);
 
-// @autoreleasepool wrapper around GLDispatch (defined in gfxaccel_arc_shim.mm).
-// See the RaveDispatchARC comment for the rationale.  Called from
-// sheepshaver_glue.cpp:NATIVE_GL_DISPATCH in
-// place of direct GLDispatch so the emul thread drains autoreleased MTL*/NS*
-// temporaries every dispatch call.
-extern uint32_t GLDispatchARC(uint32_t r3, uint32_t r4, uint32_t r5, uint32_t r6,
-                              uint32_t r7, uint32_t r8, uint32_t r9, uint32_t r10,
-                              const uint32_t *float_bits, int num_float_args);
-
-// Install library hooks to intercept GL/AGL/GLU/GLUT function lookups
+// Install library hooks to intercept GL/AGL/GLU function lookups
 extern void GLInstallHooks();
 
 // Clear the GL install latches for a guest soft reboot so GLInstallHooks

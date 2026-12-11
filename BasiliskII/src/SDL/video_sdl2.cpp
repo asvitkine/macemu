@@ -740,10 +740,8 @@ static void shutdown_sdl_video()
 {
 	delete_sdl_video_surfaces();
 #if defined(ENABLE_GFXACCEL) && defined(SHEEPSHAVER)
-	if (nqd_metal_available) {
-		gfxaccel_resources_shutdown();
-		MetalCompositorShutdown();
-	}
+	gfxaccel_resources_shutdown();
+	MetalCompositorShutdown();
 #endif
 	delete_sdl_video_window();
 }
@@ -1231,12 +1229,13 @@ void driver_base::init()
 				    metal_rc, fb_width, fb_height, VIDEO_MODE_DEPTH,
 				    VIDEO_MODE_ROW_BYTES, pitch);
 				MetalCompositorShutdown();
-			}
-			int32_t gfxres_err = gfxaccel_resources_init();
-			if (gfxres_err != 0) {
-				bug("[gfxaccel_resources] init FAILED (err=%d) - "
-				    "proceeding with compositor-only framebuffer "
-				    "(fallback)\n", (int)gfxres_err);
+			} else {
+				int32_t gfxres_err = gfxaccel_resources_init();
+				if (gfxres_err != 0) {
+					bug("[gfxaccel_resources] init FAILED (err=%d) - "
+					    "proceeding with compositor-only framebuffer "
+					    "(fallback)\n", (int)gfxres_err);
+				}
 			}
 		}
 		if (!MetalCompositorIsInitialized()) {
@@ -1975,7 +1974,7 @@ void VideoVBL(void)
 		NQDMetalFlush();
 	if (MetalCompositorIsInitialized())
 		MetalCompositorPresent();
-	else
+	else if (sdl_renderer && sdl_texture)
 		present_sdl_video();
 #else
 	present_sdl_video();
@@ -2637,7 +2636,6 @@ static void VideoWindowToGuest(float *x, float *y)
 {
 	int left, top, width, height;
 	const VIDEO_MODE &mode = drv->mode;
-	MetalCompositorRefreshPresentRect();
 	MetalCompositorGetPresentRect(&left, &top, &width, &height);
 	if (width <= 0 || height <= 0)
 		return;
@@ -3230,7 +3228,7 @@ void video_set_dirty_area(int x, int y, int w, int h)
 	// XXX handle dirty bounding boxes for non-VOSF modes
 }
 
-#if defined(ENABLE_GFXACCEL)
+#if defined(ENABLE_GFXACCEL) && defined(SHEEPSHAVER)
 bool video_get_framebuffer_drawable_rect(int *out_x, int *out_y,
 										 int *out_w, int *out_h)
 {

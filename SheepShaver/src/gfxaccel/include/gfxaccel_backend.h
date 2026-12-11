@@ -27,11 +27,7 @@
 #endif
 
 #if !defined(GFXACCEL_USE_METAL) && !defined(GFXACCEL_USE_OPENGL)
-#  if defined(__APPLE__)
-#    define GFXACCEL_USE_METAL 1
-#  else
-#    define GFXACCEL_USE_OPENGL 1
-#  endif
+#  define GFXACCEL_USE_OPENGL 1
 #endif
 
 #if defined(GFXACCEL_USE_METAL)

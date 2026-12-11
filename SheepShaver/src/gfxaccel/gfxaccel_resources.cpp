@@ -28,7 +28,6 @@
 
 #include "gfxaccel_resources.h"
 #include "gfxaccel_resources_heap.h"
-#include "pso_archive.h"
 #include "display_mode_controller.h"
 
 #include <cstdio>
@@ -159,20 +158,6 @@ extern "C" int32_t gfxaccel_resources_init(void)
 	// lazy; this just sets up bookkeeping + eviction semaphore.
 	gfxaccel_resources_heap_init();
 
-	// Initialize the PSO binary archive. Loads the
-	// shipped MTLBinaryArchive from the app bundle so PSO cache misses
-	// check the archive before falling back to runtime compile. Non-fatal:
-	// if the archive is missing or iOS < 14, runtime compile is the only
-	// path. Return code is logged but does not fail the parent init.
-	{
-		int32_t pso_err = pso_archive_init();
-		if (pso_err != 0 && pso_err != kGfxAccelErrPSOArchiveNotAvailable) {
-			fprintf(stderr,
-					"[gfxaccel_resources] pso_archive_init() returned %d "
-					"(non-fatal; runtime compile fallback)\n", (int)pso_err);
-		}
-	}
-
 	s_initialized = true;
 	return kGfxAccelResNoErr;
 }
@@ -182,12 +167,6 @@ extern "C" void gfxaccel_resources_shutdown(void)
 	if (!s_initialized) {
 		return;
 	}
-
-	// Shut down the PSO binary archive BEFORE draining the fan-out
-	// registry and heap sub-allocator. The archive is read-only and
-	// has no dependency on heaps, but shutting it down first ensures
-	// clean ordering.
-	pso_archive_shutdown();
 
 	// Drain the fan-out registry. Any engine that forgot to unregister
 	// is silently dropped - this is a defensive final tear-down path;

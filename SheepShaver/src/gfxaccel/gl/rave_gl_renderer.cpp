@@ -27,7 +27,6 @@
 #include "video.h"
 #include "rave_engine.h"
 #include "rave_metal_renderer.h"
-#include "rave_blend_policy.h"
 #include "rave_depth_policy.h"
 #include "rave_ati_tag_policy.h"
 #include "rave_mipmap_bias_policy.h"
@@ -385,8 +384,7 @@ void RaveInitMetalResources(RaveDrawPrivate *priv)
 		return;
 	}
 	if (priv->metal) {
-		delete priv->metal;
-		priv->metal = NULL;
+		RaveReleaseMetalResources(priv);
 	}
 	RaveMetalState *ms = new RaveMetalState();
 	priv->metal = ms;
@@ -413,10 +411,15 @@ void RaveReleaseMetalResources(RaveDrawPrivate *priv)
 			if (ms->fbo) ext.DeleteFramebuffers(1, &ms->fbo);
 			if (ms->depth_rb) ext.DeleteRenderbuffers(1, &ms->depth_rb);
 		}
-		delete ms;
-	} else {
-		delete priv->metal;
 	}
+	if (RAMBaseHost) {
+		if (ms->draw_cpu_mac) Mac_sysfree(ms->draw_cpu_mac);
+		if (ms->z_cpu_mac) Mac_sysfree(ms->z_cpu_mac);
+		if (ms->ati_back_buffer_mac) Mac_sysfree(ms->ati_back_buffer_mac);
+		if (ms->notice_device_mac) Mac_sysfree(ms->notice_device_mac);
+		if (ms->notice_dirty_rect_mac) Mac_sysfree(ms->notice_dirty_rect_mac);
+	}
+	delete ms;
 	priv->metal = NULL;
 }
 
@@ -560,8 +563,11 @@ static bool ensure_draw_buffer_cpu(RaveMetalState *ms, uint32_t pixel_type)
 		 * faults (vm_write_memory_4). Reallocate when the demand outgrows the
 		 * allocated capacity. (Parity with Metal's EnsureDrawBufferCPU, which
 		 * reallocs when drawBufferCPUSize changes.) */
-		if (ms->draw_cpu_mac)
+		if (ms->draw_cpu_mac) {
 			Mac_sysfree(ms->draw_cpu_mac);
+			ms->draw_cpu_mac = 0;
+			ms->draw_cpu_cap = 0;
+		}
 		const uint64_t capacity64 = (uint64_t)ms->w * ms->h * 4u;
 		if (capacity64 > UINT32_MAX) return false;
 		const uint32_t mac = Mac_sysalloc((uint32_t)capacity64);
@@ -1490,6 +1496,11 @@ static uint32_t s_draw_batch_texture = 0;
 static void flush_draw_batch(void)
 {
 	if (s_draw_batch.empty()) return;
+	if (!SharedMetalDevice()) {
+		s_draw_batch.clear();
+		s_draw_batch_owner = NULL;
+		return;
+	}
 	glBegin(GL_TRIANGLES);
 	for (size_t bi = 0; bi < s_draw_batch.size(); bi++)
 		emit_v(s_draw_batch[bi], s_draw_batch_textured,
@@ -2008,6 +2019,12 @@ int32_t NativeATIGetDrawBuffer(uint32_t drawContextAddr, uint32_t deviceStructAd
 		return kQAError;
 	const uint32_t backSize = (uint32_t)backSize64;
 	if (ms->ati_back_buffer_mac == 0 || ms->ati_back_buffer_size != backSize) {
+		if (ms->ati_back_buffer_mac != 0) {
+			Mac_sysfree(ms->ati_back_buffer_mac);
+			ms->ati_back_buffer_mac = 0;
+			ms->ati_back_buffer_host = NULL;
+			ms->ati_back_buffer_size = 0;
+		}
 		uint32_t macAddr = Mac_sysalloc(backSize);
 		if (macAddr == 0) return kQAError;
 		ms->ati_back_buffer_mac = macAddr;
@@ -2083,6 +2100,7 @@ int32_t NativeATIGetDrawBuffer(uint32_t drawContextAddr, uint32_t deviceStructAd
 				}
 				ms->cpu_composite_copied_gen = ms->frame_generation;
 			}
+			ext.BindFramebuffer(GL_FRAMEBUFFER, 0);
 		}
 	}
 
@@ -2718,6 +2736,11 @@ int32_t NativeAccessZBuffer(uint32_t drawContextAddr, uint32_t bufferStructAddr)
 	uint32_t rowBytes = w * 4;
 	uint32_t bufSize = rowBytes * h;
 	if (!ms->z_cpu_mac || ms->z_cpu_size != bufSize) {
+		if (ms->z_cpu_mac) {
+			Mac_sysfree(ms->z_cpu_mac);
+			ms->z_cpu_mac = 0;
+			ms->z_cpu_size = 0;
+		}
 		uint32 mac = Mac_sysalloc(bufSize);
 		if (!mac) return kQAError;
 		ms->z_cpu_mac = mac;
@@ -2803,6 +2826,7 @@ int32_t NativeClearDrawBuffer(uint32_t drawContextAddr, uint32_t rectAddr, uint3
 	RaveDrawPrivate *priv = GetContextFromDrawAddr(drawContextAddr);
 	if (!priv || !priv->metal || !priv->metal->pass_active) return kQANoErr;
 	if (!SharedMetalDevice()) return 1;
+	flush_draw_batch();
 	invalidate_draw_state(priv->metal);
 	float cr = priv->state[2].f, cg = priv->state[3].f,
 		  cb = priv->state[4].f, ca = 1.f;
@@ -2855,6 +2879,7 @@ int32_t NativeClearZBuffer(uint32_t drawContextAddr, uint32_t rectAddr,
 	RaveDrawPrivate *priv = GetContextFromDrawAddr(drawContextAddr);
 	if (!priv || !priv->metal || !priv->metal->pass_active) return kQANoErr;
 	if (!SharedMetalDevice()) return 1;
+	flush_draw_batch();
 	invalidate_draw_state(priv->metal);
 	if (!RaveContextUsesMetalDepthAttachment(priv->flags) ||
 		!RaveEffectiveDepthWriteEnabled(
@@ -3033,9 +3058,13 @@ void RaveRefreshTextureFromPixmap(RaveResourceEntry *entry)
 			RaveUploadGeneratedMips(entry->metal_texture, vec_data(expanded), w, h,
 									entry->mip_levels);
 		if (!entry->pixels_copied) {
-			if (entry->cpu_pixel_data && entry->cpu_pixel_mac_addr)
-				Host2Mac_memcpy(entry->cpu_pixel_mac_addr, Mac2HostAddr(pixmap),
-								entry->cpu_pixel_data_size);
+			if (entry->cpu_pixel_data && entry->cpu_pixel_mac_addr &&
+				pixmap != entry->cpu_pixel_mac_addr) {
+				uint8 *src_host = Mac2HostAddr(pixmap);
+				if (src_host)
+					Host2Mac_memcpy(entry->cpu_pixel_mac_addr, src_host,
+									entry->cpu_pixel_data_size);
+			}
 			entry->pixels_copied = true;
 		}
 		QD3D_RESOURCE_LOG("TextureRefresh entry=0x%08x native=%p source=0x%08x size=%ux%u mips=%u pixelType=%u nonzero=%u rgb=%u alpha=%u",

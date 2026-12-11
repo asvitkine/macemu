@@ -26,7 +26,6 @@
 #include "gl_engine.h"
 #include "gfxaccelhost.h"
 #include "gl_agl_renderer_policy.h"
-#include "rave_metal_renderer.h"
 #include "metal_compositor.h"
 #include "gfxaccel_resources.h"
 #include "display_mode_controller.h"
@@ -233,7 +232,6 @@ struct AGLContextState {
 	bool     agl_owner_before_drawable_valid;
 };
 static AGLContextState agl_ctx_state[GL_MAX_CONTEXTS];
-
 // Static renderer info handle (allocated once via Mac_sysalloc)
 static uint32_t renderer_info_handle = 0;
 
@@ -242,8 +240,6 @@ static uint32_t agl_error_strings[18] = {0};
 
 // Static device handle for DevicesOfPixelFormat
 static uint32_t agl_device_handle = 0;
-
-#define GL_MAX_CONTEXTS 4
 
 static GLContext *gl_contexts[GL_MAX_CONTEXTS] = { NULL };
 GLContext *gl_current_context = NULL;
@@ -1663,6 +1659,16 @@ uint32_t NativeAGLCopyContext(uint32_t src, uint32_t dst, uint32_t mask)
 	}
 	if (mask & GL_TEXTURE_BIT) {
 		memcpy(d->tex_units, s->tex_units, sizeof(s->tex_units));
+		for (int u = 0; u < 4; u++) {
+			uint32_t name = d->tex_units[u].bound_texture_2d;
+			if (name != 0) {
+				GLTextureObjectMap::iterator it = d->texture_objects.find(name);
+				d->tex_units[u].bound_object_2d =
+					(it != d->texture_objects.end()) ? &it->second : NULL;
+			} else {
+				d->tex_units[u].bound_object_2d = NULL;
+			}
+		}
 		d->active_texture = s->active_texture;
 		d->client_active_texture = s->client_active_texture;
 	}
@@ -2433,7 +2439,6 @@ void GLInstallHooks()
 	// "GLUTLibrary"   = 11 chars -> \013
 	static const char *gl_lib   = "\015OpenGLLibrary";
 	static const char *glu_lib  = "\015OpenGLUtility";
-	static const char *glut_lib = "\013GLUTLibrary";
 
 	// We need to map each GL function name to its sub-opcode and find its TVECT.
 	// Rather than listing all 643 functions, we use the dispatch table structure:
@@ -2970,11 +2975,8 @@ void GLInstallHooks()
 		{ "\014gluUnProject", GL_SUB_GLU_UNPROJECT, "gluUnProject" },
 	};
 	const int num_glu = sizeof(glu_symbols) / sizeof(glu_symbols[0]);
-	uint32 libraryloadoptions = 1;
-	if (HasNanoKernel2())
-		libraryloadoptions = 2;
-	bool glpresent = FindLibSymbol(gl_lib, "\013glGetString", libraryloadoptions) != 0;
-	bool glupresent = FindLibSymbol(glu_lib, "\016gluPerspective", libraryloadoptions) != 0;
+	bool glpresent = FindLibSymbol(gl_lib, "\013glGetString") != 0;
+	bool glupresent = FindLibSymbol(glu_lib, "\016gluPerspective") != 0;
 
 	// ---- Cache AGL TVECTs ----
 	struct CachedTVECT {
@@ -2989,7 +2991,7 @@ void GLInstallHooks()
 
 	// Search AGL functions in OpenGLLibrary
 	for (int i = 0; !gl_hooks_installed && glpresent && i < num_agl; i++) {
-		uint32_t tvect = FindLibSymbol(gl_lib, agl_symbols[i].pascal_sym, libraryloadoptions);
+		uint32_t tvect = FindLibSymbol(gl_lib, agl_symbols[i].pascal_sym);
 		if (tvect != 0) {
 			cached_tvects.push_back({ tvect, agl_symbols[i].sub_opcode, agl_symbols[i].name });
 			found_count++;
@@ -3004,7 +3006,7 @@ void GLInstallHooks()
 	// Search core GL functions in OpenGLLibrary
 	int gl_found = 0, gl_notfound = 0;
 	for (int i = 0; !gl_hooks_installed && glpresent && i < num_gl; i++) {
-		uint32_t tvect = FindLibSymbol(gl_lib, gl_symbols[i].pascal_sym, libraryloadoptions);
+		uint32_t tvect = FindLibSymbol(gl_lib, gl_symbols[i].pascal_sym);
 		if (tvect != 0) {
 			cached_tvects.push_back({ tvect, gl_symbols[i].sub_opcode, gl_symbols[i].name });
 			gl_found++;
@@ -3018,7 +3020,7 @@ void GLInstallHooks()
 	// dispatch table.
 	int gl_extra_found = 0, gl_extra_notfound = 0;
 	for (int i = 0; !gl_hooks_installed && glpresent && i < num_gl_extra; i++) {
-		uint32_t tvect = FindLibSymbol(gl_lib, gl_extra_symbols[i].pascal_sym, libraryloadoptions);
+		uint32_t tvect = FindLibSymbol(gl_lib, gl_extra_symbols[i].pascal_sym);
 		if (tvect != 0) {
 			cached_tvects.push_back({ tvect, gl_extra_symbols[i].sub_opcode, gl_extra_symbols[i].name });
 			gl_extra_found++;
@@ -3040,9 +3042,9 @@ void GLInstallHooks()
 	for (int i = 0; !glu_hooks_installed && (glupresent || glpresent) && i < num_glu; i++) {
 		uint32_t tvect = 0;
 		if (glupresent)
-			tvect = FindLibSymbol(glu_lib, glu_symbols[i].pascal_sym, libraryloadoptions);
+			tvect = FindLibSymbol(glu_lib, glu_symbols[i].pascal_sym);
 		if (tvect == 0 && glpresent)
-			tvect = FindLibSymbol(gl_lib, glu_symbols[i].pascal_sym, libraryloadoptions);
+			tvect = FindLibSymbol(gl_lib, glu_symbols[i].pascal_sym);
 		if (tvect != 0) {
 			cached_tvects.push_back({ tvect, glu_symbols[i].sub_opcode, glu_symbols[i].name });
 			glu_found++;
@@ -3148,6 +3150,8 @@ void GLInstallHooks()
  *  exports. (GLInstallHooks does not save original bytes, so there is nothing
  *  to restore in place; the fresh library is unpatched by definition.)
  */
+static void GLUResetForReboot(void);
+
 void GLResetForReboot(void)
 {
 	GL_LOG("GLResetForReboot: hooksInstalled=%d gluInstalled=%d",
@@ -3155,6 +3159,21 @@ void GLResetForReboot(void)
 	gl_hooks_installed   = false;
 	glu_hooks_installed  = false;
 	gl_hooks_in_progress = false;
+	gl_current_context   = NULL;
+	for (int i = 0; i < GL_MAX_CONTEXTS; ++i) {
+		if (gl_contexts[i] != NULL) {
+			GfxAccelHostRelease(gl_contexts[i]);
+			delete gl_contexts[i];
+			gl_contexts[i] = NULL;
+		}
+		gl_context_mac_handles[i] = 0;
+		memset(&agl_ctx_state[i], 0, sizeof(agl_ctx_state[i]));
+	}
+	memset(gl_pixel_formats, 0, sizeof(gl_pixel_formats));
+	renderer_info_handle = 0;
+	memset(agl_error_strings, 0, sizeof(agl_error_strings));
+	agl_device_handle = 0;
+	GLUResetForReboot();
 }
 
 
@@ -3352,6 +3371,16 @@ static uint32_t glu_nurbs_mac_handles[GLU_MAX_NURBS] = { 0 };
 // ---- Mac-side GLU strings (lazy allocated) ----
 static uint32_t glu_version_string_mac = 0;
 static uint32_t glu_extensions_string_mac = 0;
+
+static void GLUResetForReboot(void)
+{
+	for (int i = 0; i < GLU_MAX_NURBS; ++i) {
+		glu_nurbs[i] = GLUNurbsState();
+		glu_nurbs_mac_handles[i] = 0;
+	}
+	glu_version_string_mac = 0;
+	glu_extensions_string_mac = 0;
+}
 
 // ---- Helpers ----
 static inline float ReadMacFloat_GLU(uint32_t addr)
@@ -3701,124 +3730,10 @@ uint32_t NativeGLUUnProject(GLContext *ctx,
  *  All integer args come from GPR registers.
  */
 
-// Forward declaration for GL texture upload (implemented below).
-extern void NativeGLTexImage2D_Direct(GLContext *ctx, uint32_t target, int32_t level,
-									   int32_t internalFormat, int32_t width, int32_t height,
-									   int32_t border, uint32_t format, uint32_t type,
-									   const uint8_t *pixels, int32_t pixel_data_size);
-
-// Forward declare the real Metal uploader (implemented in gl_metal_renderer.mm).
-// gl_engine.h carries a stale 8-arg prototype for this symbol; the actual definition
-// (gl_metal_renderer.mm:2136) and the gl_state.cpp:431 forward decl use this 7-arg shape
-// (data + dataLen). Declare the correct overload locally so NativeGLTexImage2D_Direct
-// binds to it - mirror gl_state.cpp:430-432.
-extern void GLMetalUploadTexture(GLContext *ctx, GLTextureObject *texObj, int level,
-								  int width, int height, const uint8_t *data, int dataLen);
 extern uint8_t *GLConvertMacPixelsToBGRA8(GLContext *ctx, uint32_t mac_pixels,
 										  int width, int height,
 										  uint32_t format, uint32_t type,
 										  int *outLen);
-
-// Host-pixel -> Metal texture uploader for the mipmap path.
-//
-// This is the definition of the previously-only-declared NativeGLTexImage2D_Direct.
-// It mirrors NativeGLTexImage2D (gl_state.cpp:2515) - find the bound texture object,
-// convert source pixels to BGRA8, and hand them to the level-aware GLMetalUploadTexture
-// (gl_metal_renderer.mm:2136) - but takes a HOST pointer (the box-filtered pyramid level
-// buffers produced by NativeGLUBuild2DMipmaps) rather than a Mac address. It deliberately
-// supports only the 5 UNSIGNED_BYTE formats the box filter emits
-// (GL_RGBA / GL_RGB / GL_LUMINANCE / GL_LUMINANCE_ALPHA / GL_ALPHA); this is NOT a general
-// glTexImage2D path rework.
-//
-// Prior to this fix, both call sites in NativeGLUBuild2DMipmaps routed through a no-op
-// fallback that logged and discarded every computed level, so gluBuild2DMipmaps /
-// gluBuild1DMipmaps returned GL_NO_ERROR while uploading nothing - silent wrong output
-// (untextured). Reproduced by GLP0RemediationTests.testMipmaps_uploadComputedLevels.
-void NativeGLTexImage2D_Direct(GLContext *ctx, uint32_t target, int32_t level,
-								int32_t internalFormat, int32_t width, int32_t height,
-								int32_t border, uint32_t format, uint32_t type,
-								const uint8_t *pixels, int32_t pixel_data_size)
-{
-	(void)internalFormat; (void)border; (void)type; (void)pixel_data_size;
-
-	// Input validation (ASVS V5 - mirror gl_engine.cpp NativeGLUBuild2DMipmaps guards).
-	if (!ctx || pixels == 0 || width <= 0 || height <= 0) return;
-
-	// Find the currently bound texture object (mirror NativeGLTexImage2D, gl_state.cpp:2528).
-	uint32_t texName = 0;
-	if (target == GL_TEXTURE_2D)
-		texName = ctx->tex_units[ctx->active_texture].bound_texture_2d;
-	else if (target == GL_TEXTURE_1D)
-		texName = ctx->tex_units[ctx->active_texture].bound_texture_1d;
-
-	if (texName == 0) return;
-
-	GLTextureObjectMap::iterator it = ctx->texture_objects.find(texName);
-	if (it == ctx->texture_objects.end()) return;
-
-	GLTextureObject &tex = it->second;
-
-	// Critical ordering (RESEARCH Pattern 1, gl_metal_renderer.mm:2217): mark the texture
-	// as mipmapped BEFORE the level-0 upload so the base Metal texture is born mipmapped:YES
-	// and levels 0..N land in one complete chain.
-	tex.has_mipmaps = true;
-	if (level == 0) {
-		tex.width = width;
-		tex.height = height;
-	}
-
-	// Convert the host source pixels to a BGRA8 host buffer. Mirror the 5 UNSIGNED_BYTE
-	// cases of ConvertPixelsToBGRA8 (gl_state.cpp:2419) reading pixels[i] directly.
-	int srcBpp;
-	switch (format) {
-		case GL_RGBA:            srcBpp = 4; break;
-		case GL_RGB:             srcBpp = 3; break;
-		case GL_LUMINANCE_ALPHA: srcBpp = 2; break;
-		case GL_LUMINANCE:
-		case GL_ALPHA:           srcBpp = 1; break;
-		default:                 srcBpp = 4; break; // assume RGBA (box filter only emits the 5 above)
-	}
-
-	int dstBytes = width * height * 4;
-	uint8_t *bgra = (uint8_t *)malloc(dstBytes);
-	if (!bgra) return;
-
-	for (int i = 0; i < width * height; i++) {
-		const uint8_t *src = pixels + (size_t)i * srcBpp;
-		uint8_t *out = bgra + (size_t)i * 4;
-		switch (format) {
-			case GL_RGBA: { // R G B A -> Metal BGRA: B G R A
-				out[0] = src[2]; out[1] = src[1]; out[2] = src[0]; out[3] = src[3];
-				break;
-			}
-			case GL_RGB: { // R G B -> BGRA, alpha 0xFF
-				out[0] = src[2]; out[1] = src[1]; out[2] = src[0]; out[3] = 0xFF;
-				break;
-			}
-			case GL_LUMINANCE: {
-				uint8_t l = src[0];
-				out[0] = l; out[1] = l; out[2] = l; out[3] = 0xFF;
-				break;
-			}
-			case GL_LUMINANCE_ALPHA: {
-				uint8_t l = src[0];
-				out[0] = l; out[1] = l; out[2] = l; out[3] = src[1];
-				break;
-			}
-			case GL_ALPHA: {
-				out[0] = 0; out[1] = 0; out[2] = 0; out[3] = src[0];
-				break;
-			}
-			default: { // RGBA fallback
-				out[0] = src[2]; out[1] = src[1]; out[2] = src[0]; out[3] = src[3];
-				break;
-			}
-		}
-	}
-
-	GfxAccelHostUploadTexture(ctx, &tex, level, width, height, bgra, dstBytes);
-	free(bgra);
-}
 
 uint32_t NativeGLUBuild2DMipmaps(GLContext *ctx,
 								  uint32_t target, int32_t internalFormat,
@@ -5103,6 +5018,11 @@ void NativeGLUNurbsSurface(uint32_t nurb, int32_t sKnots, uint32_t sKnotsPtr,
 		   nurb, sKnots, tKnots, sStride, tStride, sOrder, tOrder, type);
 	GLUNurbsState *ns = GLUNurbsFromHandle(nurb);
 	if (!ns || !ns->in_surface) return;
+	if (sKnots <= 0 || tKnots <= 0 || sKnots > 4096 || tKnots > 4096 ||
+	    sOrder <= 0 || tOrder <= 0 || sKnots <= sOrder || tKnots <= tOrder) {
+		FireNurbsError(ns, 100251 /* GLU_NURBS_ERROR1 */);
+		return;
+	}
 
 	// Read knot vectors from PPC memory
 	ns->s_knots.resize(sKnots);
@@ -5355,6 +5275,10 @@ void NativeGLUNurbsCurve(uint32_t nurb, int32_t knotCount, uint32_t knots,
 		   nurb, knotCount, stride, order, type);
 	GLUNurbsState *ns = GLUNurbsFromHandle(nurb);
 	if (!ns || !ns->in_curve) return;
+	if (knotCount <= 0 || knotCount > 4096 || order <= 0 || knotCount <= order) {
+		FireNurbsError(ns, 100251 /* GLU_NURBS_ERROR1 */);
+		return;
+	}
 
 	// Read knot vector
 	ns->curve_knots.resize(knotCount);
@@ -5531,1246 +5455,3 @@ uint32_t NativeGLUGetString(uint32_t name)
 	return 0;
 }
 
-
-// ===========================================================================
-//  GLUT Windowing Stubs and Shape Primitives
-// ===========================================================================
-
-// GLUT display mode flags
-#define GLUT_RGBA_           0
-#define GLUT_DOUBLE_         2
-#define GLUT_DEPTH_          16
-
-// ---- GLUT State ----
-static bool glut_initialized = false;
-static uint32_t glut_display_mode = 0;
-static int glut_init_width = 300;
-static int glut_init_height = 300;
-static int glut_init_x = 0;
-static int glut_init_y = 0;
-static int glut_current_window = 0;
-static bool glut_main_loop_active = false;
-static bool glut_needs_redisplay = false;
-
-// Callback storage (Mac function addresses)
-static uint32_t glut_display_func = 0;
-static uint32_t glut_idle_func = 0;
-static uint32_t glut_reshape_func = 0;
-static uint32_t glut_keyboard_func = 0;
-static uint32_t glut_mouse_func = 0;
-static uint32_t glut_motion_func = 0;
-static uint32_t glut_passive_motion_func = 0;
-static uint32_t glut_special_func = 0;
-static uint32_t glut_entry_func = 0;
-static uint32_t glut_visibility_func = 0;
-static uint32_t glut_menu_state_func = 0;
-static uint32_t glut_menu_status_func = 0;
-static uint32_t glut_overlay_display_func = 0;
-static uint32_t glut_window_status_func = 0;
-static uint32_t glut_keyboard_up_func = 0;
-static uint32_t glut_special_up_func = 0;
-static uint32_t glut_joystick_func = 0;
-
-// Timer callback list (simple, max 16 pending timers)
-#define GLUT_MAX_TIMERS 16
-struct GLUTTimer {
-	bool active;
-	uint32_t millis;
-	uint32_t func;    // Mac callback address
-	int32_t value;
-};
-static GLUTTimer glut_timers[GLUT_MAX_TIMERS];
-
-// Elapsed time tracking
-static uint32_t glut_start_ticks = 0;
-
-
-/*
- *  NativeGLUTInitMac(r3=argcp, r4=argv)
- */
-void NativeGLUTInitMac(uint32_t argcp, uint32_t argv)
-{
-	GL_LOG("glutInit: argcp=0x%08x argv=0x%08x", argcp, argv);
-	glut_initialized = true;
-	glut_display_mode = GLUT_RGBA_ | GLUT_DOUBLE_;
-	glut_init_width = 300;
-	glut_init_height = 300;
-	glut_init_x = 0;
-	glut_init_y = 0;
-	glut_current_window = 0;
-	glut_main_loop_active = false;
-	glut_start_ticks = 0;  // Will be set on first glutGet(GLUT_ELAPSED_TIME)
-	memset(glut_timers, 0, sizeof(glut_timers));
-}
-
-void NativeGLUTInitDisplayMode(uint32_t mode)
-{
-	GL_LOG("glutInitDisplayMode: mode=0x%x", mode);
-	glut_display_mode = mode;
-}
-
-void NativeGLUTInitDisplayString(uint32_t string_ptr)
-{
-	GL_LOG("glutInitDisplayString: string=0x%08x (known limitation)", string_ptr);
-}
-
-void NativeGLUTInitWindowPosition(int32_t x, int32_t y)
-{
-	GL_LOG("glutInitWindowPosition: %d,%d", x, y);
-	glut_init_x = x;
-	glut_init_y = y;
-}
-
-void NativeGLUTInitWindowSize(int32_t width, int32_t height)
-{
-	GL_LOG("glutInitWindowSize: %dx%d", width, height);
-	glut_init_width = width;
-	glut_init_height = height;
-}
-
-
-// GLUT windowing stubs return GL_INVALID_OPERATION.
-// GLUT windowing is not supported inside the emulator - these functions
-// fail loudly so apps fall back to non-GLUT code paths.
-
-uint32_t NativeGLUTCreateWindow(uint32_t title_ptr)
-{
-	GL_LOG("glutCreateWindow: GL_INVALID_OPERATION (GLUT windowing not supported in emulator)");
-	// GLUT windowing stubs return error
-	if (gl_current_context) gl_current_context->last_error = GL_INVALID_OPERATION;
-	(void)title_ptr;
-	return 0;
-}
-
-uint32_t NativeGLUTCreateSubWindow(int32_t win, int32_t x, int32_t y, int32_t width, int32_t height)
-{
-	GL_LOG("glutCreateSubWindow: GL_INVALID_OPERATION (GLUT windowing not supported in emulator)");
-	if (gl_current_context) gl_current_context->last_error = GL_INVALID_OPERATION;
-	(void)win; (void)x; (void)y; (void)width; (void)height;
-	return 0;
-}
-
-void NativeGLUTDestroyWindow(int32_t win)
-{
-	GL_LOG("glutDestroyWindow: GL_INVALID_OPERATION (GLUT windowing not supported in emulator)");
-	if (gl_current_context) gl_current_context->last_error = GL_INVALID_OPERATION;
-	(void)win;
-}
-
-uint32_t NativeGLUTGetWindow()
-{
-	return glut_current_window;
-}
-
-void NativeGLUTSetWindow(int32_t win)
-{
-	GL_LOG("glutSetWindow: GL_INVALID_OPERATION (GLUT windowing not supported in emulator)");
-	if (gl_current_context) gl_current_context->last_error = GL_INVALID_OPERATION;
-	(void)win;
-}
-
-void NativeGLUTSetWindowTitle(uint32_t title_ptr)
-{
-	GL_LOG("glutSetWindowTitle: GL_INVALID_OPERATION (GLUT windowing not supported in emulator)");
-	if (gl_current_context) gl_current_context->last_error = GL_INVALID_OPERATION;
-	(void)title_ptr;
-}
-
-void NativeGLUTSetIconTitle(uint32_t title_ptr)
-{
-	GL_LOG("glutSetIconTitle: GL_INVALID_OPERATION (GLUT windowing not supported in emulator)");
-	if (gl_current_context) gl_current_context->last_error = GL_INVALID_OPERATION;
-	(void)title_ptr;
-}
-
-void NativeGLUTPositionWindow(int32_t x, int32_t y)
-{
-	GL_LOG("glutPositionWindow: GL_INVALID_OPERATION (GLUT windowing not supported in emulator)");
-	if (gl_current_context) gl_current_context->last_error = GL_INVALID_OPERATION;
-	(void)x; (void)y;
-}
-
-void NativeGLUTReshapeWindow(int32_t width, int32_t height)
-{
-	GL_LOG("glutReshapeWindow: GL_INVALID_OPERATION (GLUT windowing not supported in emulator)");
-	if (gl_current_context) gl_current_context->last_error = GL_INVALID_OPERATION;
-	(void)width; (void)height;
-}
-
-void NativeGLUTPopWindow()
-{
-	GL_LOG("glutPopWindow: GL_INVALID_OPERATION (GLUT windowing not supported in emulator)");
-	if (gl_current_context) gl_current_context->last_error = GL_INVALID_OPERATION;
-}
-
-void NativeGLUTPushWindow()
-{
-	GL_LOG("glutPushWindow: GL_INVALID_OPERATION (GLUT windowing not supported in emulator)");
-	if (gl_current_context) gl_current_context->last_error = GL_INVALID_OPERATION;
-}
-
-void NativeGLUTIconifyWindow()
-{
-	GL_LOG("glutIconifyWindow: GL_INVALID_OPERATION (GLUT windowing not supported in emulator)");
-	if (gl_current_context) gl_current_context->last_error = GL_INVALID_OPERATION;
-}
-
-void NativeGLUTShowWindow()
-{
-	GL_LOG("glutShowWindow: GL_INVALID_OPERATION (GLUT windowing not supported in emulator)");
-	if (gl_current_context) gl_current_context->last_error = GL_INVALID_OPERATION;
-}
-
-void NativeGLUTHideWindow()
-{
-	GL_LOG("glutHideWindow: GL_INVALID_OPERATION (GLUT windowing not supported in emulator)");
-	if (gl_current_context) gl_current_context->last_error = GL_INVALID_OPERATION;
-}
-
-void NativeGLUTFullScreen()
-{
-	GL_LOG("glutFullScreen: GL_INVALID_OPERATION (GLUT windowing not supported in emulator)");
-	if (gl_current_context) gl_current_context->last_error = GL_INVALID_OPERATION;
-}
-void NativeGLUTSetCursor(int32_t cursor) { GL_LOG("glutSetCursor: %d (known limitation)", cursor); (void)cursor; }
-void NativeGLUTWarpPointer(int32_t x, int32_t y) { GL_LOG("glutWarpPointer: %d,%d (known limitation)", x, y); (void)x; (void)y; }
-
-
-/*
- *  NativeGLUTMainLoop()
- *
- *  The GLUT event/timer/mainloop program model is de-advertised (DELIBERATE).
- *  glutMainLoop MUST NOT BLOCK - it is non-blocking and the GLUT program model
- *  is UNSUPPORTED: registered window callbacks (display / reshape / keyboard /
- *  mouse / motion / timer ...) are stored but NOT serviced - they never fire.
- *  This is the HONEST behavior (no silent success): control returns to the
- *  emulator's PPC event loop, and a conformant GLUT app that expects its
- *  callbacks to be driven by glutMainLoop will observe they are not, rather
- *  than silently mis-running on a stored-never-fired callback. Canary apps
- *  (The Sims, Nanosaur, Bugdom) drive their event loop and 3D through AGL
- *  directly, never the GLUT program model.
- */
-void NativeGLUTMainLoop()
-{
-	GL_LOG("glutMainLoop: entering (non-blocking) - GLUT program model unsupported/de-advertised: callbacks/timers are NOT serviced; control returns to the emulator");
-	glut_main_loop_active = true;
-	// Return control to emulator -- the PPC event loop continues normally.
-	// The stored GLUT callbacks/timers are NOT fired (program model de-advertised).
-}
-
-void NativeGLUTPostRedisplay()
-{
-	glut_needs_redisplay = true;
-}
-
-void NativeGLUTPostWindowRedisplay(int32_t win)
-{
-	GL_LOG("glutPostWindowRedisplay: win=%d", win);
-	glut_needs_redisplay = true;
-}
-
-void NativeGLUTSwapBuffers()
-{
-	GL_LOG("glutSwapBuffers");
-	// Delegate to aglSwapBuffers on current context
-	if (gl_current_context_idx >= 0 && gl_context_mac_handles[gl_current_context_idx]) {
-		NativeAGLSwapBuffers(gl_context_mac_handles[gl_current_context_idx]);
-	}
-}
-
-
-// ---- Callback registration ----
-// The GLUT window-callback registrars (glutDisplayFunc, glutReshapeFunc,
-// glutKeyboardFunc, glutMouseFunc, glutMotionFunc, ..., sub-ops 846-870) store
-// the guest callback address HONESTLY but the callback is NEVER fired - the
-// GLUT event/timer/mainloop program model is de-advertised (glutMainLoop is
-// non-blocking and does not service callbacks). The stores claim NOTHING
-// beyond "the address was recorded"; they do NOT imply the callback will be
-// driven. A conformant GLUT app that depends on these callbacks firing
-// observes they do not, rather than silently mis-running. Canary apps use AGL
-// directly, not the GLUT program model.
-void NativeGLUTDisplayFunc(uint32_t func) { GL_LOG("glutDisplayFunc: 0x%08x - stored, NOT serviced (GLUT program model de-advertised)", func); glut_display_func = func; }
-void NativeGLUTReshapeFunc(uint32_t func) { GL_LOG("glutReshapeFunc: 0x%08x", func); glut_reshape_func = func; }
-void NativeGLUTKeyboardFunc(uint32_t func) { GL_LOG("glutKeyboardFunc: 0x%08x", func); glut_keyboard_func = func; }
-void NativeGLUTMouseFunc(uint32_t func) { GL_LOG("glutMouseFunc: 0x%08x", func); glut_mouse_func = func; }
-void NativeGLUTMotionFunc(uint32_t func) { GL_LOG("glutMotionFunc: 0x%08x", func); glut_motion_func = func; }
-void NativeGLUTPassiveMotionFunc(uint32_t func) { GL_LOG("glutPassiveMotionFunc: 0x%08x", func); glut_passive_motion_func = func; }
-void NativeGLUTEntryFunc(uint32_t func) { GL_LOG("glutEntryFunc: 0x%08x", func); glut_entry_func = func; }
-void NativeGLUTVisibilityFunc(uint32_t func) { GL_LOG("glutVisibilityFunc: 0x%08x", func); glut_visibility_func = func; }
-void NativeGLUTIdleFunc(uint32_t func) { GL_LOG("glutIdleFunc: 0x%08x", func); glut_idle_func = func; }
-void NativeGLUTMenuStateFunc(uint32_t func) { GL_LOG("glutMenuStateFunc: 0x%08x", func); glut_menu_state_func = func; }
-void NativeGLUTSpecialFunc(uint32_t func) { GL_LOG("glutSpecialFunc: 0x%08x", func); glut_special_func = func; }
-void NativeGLUTMenuStatusFunc(uint32_t func) { GL_LOG("glutMenuStatusFunc: 0x%08x", func); glut_menu_status_func = func; }
-void NativeGLUTOverlayDisplayFunc(uint32_t func) { GL_LOG("glutOverlayDisplayFunc: 0x%08x", func); glut_overlay_display_func = func; }
-void NativeGLUTWindowStatusFunc(uint32_t func) { GL_LOG("glutWindowStatusFunc: 0x%08x", func); glut_window_status_func = func; }
-void NativeGLUTKeyboardUpFunc(uint32_t func) { GL_LOG("glutKeyboardUpFunc: 0x%08x", func); glut_keyboard_up_func = func; }
-void NativeGLUTSpecialUpFunc(uint32_t func) { GL_LOG("glutSpecialUpFunc: 0x%08x", func); glut_special_up_func = func; }
-void NativeGLUTJoystickFunc(uint32_t func, int32_t pollInterval) { GL_LOG("glutJoystickFunc: 0x%08x interval=%d", func, pollInterval); glut_joystick_func = func; (void)pollInterval; }
-
-// glutTimerFunc stores the timer record honestly but the timer is NEVER
-// serviced - the GLUT program model (glutMainLoop) is de-advertised, so the
-// registered callback does not fire. The record is kept for API completeness
-// (so glutGet/round-trips are consistent), NOT because the timer will ever
-// elapse. This is the same honest de-advertisement as the window-callback
-// registrars below (stored-never-fired).
-void NativeGLUTTimerFunc(uint32_t millis, uint32_t func, int32_t value)
-{
-	GL_LOG("glutTimerFunc: ms=%d func=0x%08x value=%d - stored but NOT serviced (GLUT program model de-advertised)", millis, func, value);
-	for (int i = 0; i < GLUT_MAX_TIMERS; i++) {
-		if (!glut_timers[i].active) {
-			glut_timers[i].active = true;
-			glut_timers[i].millis = millis;
-			glut_timers[i].func = func;
-			glut_timers[i].value = value;
-			return;
-		}
-	}
-	GL_LOG("glutTimerFunc: no free timer slots");
-}
-
-// Spaceball/tablet/button box known limitations (no-op on iOS)
-void NativeGLUTSpaceballMotionFunc(uint32_t func) { GL_LOG("glutSpaceballMotionFunc: known limitation"); (void)func; }
-void NativeGLUTSpaceballRotateFunc(uint32_t func) { GL_LOG("glutSpaceballRotateFunc: known limitation"); (void)func; }
-void NativeGLUTSpaceballButtonFunc(uint32_t func) { GL_LOG("glutSpaceballButtonFunc: known limitation"); (void)func; }
-void NativeGLUTButtonBoxFunc(uint32_t func) { GL_LOG("glutButtonBoxFunc: known limitation"); (void)func; }
-void NativeGLUTDialsFunc(uint32_t func) { GL_LOG("glutDialsFunc: known limitation"); (void)func; }
-void NativeGLUTTabletMotionFunc(uint32_t func) { GL_LOG("glutTabletMotionFunc: known limitation"); (void)func; }
-void NativeGLUTTabletButtonFunc(uint32_t func) { GL_LOG("glutTabletButtonFunc: known limitation"); (void)func; }
-
-
-// ---- Overlay stubs - GL_INVALID_OPERATION ----
-void NativeGLUTEstablishOverlay()
-{
-	GL_LOG("glutEstablishOverlay: GL_INVALID_OPERATION (GLUT windowing not supported in emulator)");
-	if (gl_current_context) gl_current_context->last_error = GL_INVALID_OPERATION;
-}
-
-void NativeGLUTRemoveOverlay()
-{
-	GL_LOG("glutRemoveOverlay: GL_INVALID_OPERATION (GLUT windowing not supported in emulator)");
-	if (gl_current_context) gl_current_context->last_error = GL_INVALID_OPERATION;
-}
-
-void NativeGLUTUseLayer(uint32_t layer)
-{
-	GL_LOG("glutUseLayer: GL_INVALID_OPERATION (GLUT windowing not supported in emulator)");
-	if (gl_current_context) gl_current_context->last_error = GL_INVALID_OPERATION;
-	(void)layer;
-}
-
-void NativeGLUTPostOverlayRedisplay()
-{
-	GL_LOG("glutPostOverlayRedisplay: GL_INVALID_OPERATION (GLUT windowing not supported in emulator)");
-	if (gl_current_context) gl_current_context->last_error = GL_INVALID_OPERATION;
-}
-
-void NativeGLUTPostWindowOverlayRedisplay(int32_t win)
-{
-	GL_LOG("glutPostWindowOverlayRedisplay: GL_INVALID_OPERATION (GLUT windowing not supported in emulator)");
-	if (gl_current_context) gl_current_context->last_error = GL_INVALID_OPERATION;
-	(void)win;
-}
-
-void NativeGLUTShowOverlay()
-{
-	GL_LOG("glutShowOverlay: GL_INVALID_OPERATION (GLUT windowing not supported in emulator)");
-	if (gl_current_context) gl_current_context->last_error = GL_INVALID_OPERATION;
-}
-
-void NativeGLUTHideOverlay()
-{
-	GL_LOG("glutHideOverlay: GL_INVALID_OPERATION (GLUT windowing not supported in emulator)");
-	if (gl_current_context) gl_current_context->last_error = GL_INVALID_OPERATION;
-}
-
-
-// ---- Menu known limitations ----
-uint32_t NativeGLUTCreateMenu(uint32_t callback) { GL_LOG("glutCreateMenu: callback=0x%08x (known limitation)", callback); (void)callback; return 1; }
-void NativeGLUTDestroyMenu(int32_t menu) { GL_LOG("glutDestroyMenu: %d (known limitation)", menu); (void)menu; }
-uint32_t NativeGLUTGetMenu() { return 0; }
-void NativeGLUTSetMenu(int32_t menu) { GL_LOG("glutSetMenu: %d (known limitation)", menu); (void)menu; }
-void NativeGLUTAddMenuEntry(uint32_t label, int32_t value) { GL_LOG("glutAddMenuEntry: known limitation"); (void)label; (void)value; }
-void NativeGLUTAddSubMenu(uint32_t label, int32_t submenu) { GL_LOG("glutAddSubMenu: known limitation"); (void)label; (void)submenu; }
-void NativeGLUTChangeToMenuEntry(int32_t item, uint32_t label, int32_t value) { GL_LOG("glutChangeToMenuEntry: known limitation"); (void)item; (void)label; (void)value; }
-void NativeGLUTChangeToSubMenu(int32_t item, uint32_t label, int32_t submenu) { GL_LOG("glutChangeToSubMenu: known limitation"); (void)item; (void)label; (void)submenu; }
-void NativeGLUTRemoveMenuItem(int32_t item) { GL_LOG("glutRemoveMenuItem: known limitation"); (void)item; }
-void NativeGLUTAttachMenu(int32_t button) { GL_LOG("glutAttachMenu: %d (known limitation)", button); (void)button; }
-void NativeGLUTAttachMenuName(int32_t button, uint32_t name) { GL_LOG("glutAttachMenuName: known limitation"); (void)button; (void)name; }
-void NativeGLUTDetachMenu(int32_t button) { GL_LOG("glutDetachMenu: %d (known limitation)", button); (void)button; }
-
-
-// ---- Color index known limitations ----
-void NativeGLUTSetColor(int32_t cell, float red, float green, float blue) { GL_LOG("glutSetColor: %d (known limitation, RGBA mode)", cell); (void)cell; (void)red; (void)green; (void)blue; }
-float NativeGLUTGetColor(int32_t ndx, int32_t component) { GL_LOG("glutGetColor: known limitation"); (void)ndx; (void)component; return 0.0f; }
-void NativeGLUTCopyColormap(int32_t win) { GL_LOG("glutCopyColormap: known limitation"); (void)win; }
-
-
-/*
- *  NativeGLUTGet(type) - Return GLUT state values
- */
-int32_t NativeGLUTGet(uint32_t type)
-{
-	switch (type) {
-		case 100: return glut_init_x;        // GLUT_WINDOW_X
-		case 101: return glut_init_y;        // GLUT_WINDOW_Y
-		case 102: return glut_init_width;    // GLUT_WINDOW_WIDTH
-		case 103: return glut_init_height;   // GLUT_WINDOW_HEIGHT
-		case 104: return 32;                 // GLUT_WINDOW_BUFFER_SIZE
-		case 105: return 8;                  // GLUT_WINDOW_STENCIL_SIZE
-		case 106: return 24;                 // GLUT_WINDOW_DEPTH_SIZE
-		case 107: return 8;                  // GLUT_WINDOW_RED_SIZE
-		case 108: return 8;                  // GLUT_WINDOW_GREEN_SIZE
-		case 109: return 8;                  // GLUT_WINDOW_BLUE_SIZE
-		case 110: return 8;                  // GLUT_WINDOW_ALPHA_SIZE
-		case 115: return 1;                  // GLUT_WINDOW_DOUBLEBUFFER
-		case 116: return 1;                  // GLUT_WINDOW_RGBA
-		case 117: return 0;                  // GLUT_WINDOW_PARENT
-		case 118: return 0;                  // GLUT_WINDOW_NUM_CHILDREN
-		case 200: return 640;                // GLUT_SCREEN_WIDTH
-		case 201: return 480;                // GLUT_SCREEN_HEIGHT
-		case 400: return 1;                  // GLUT_DISPLAY_MODE_POSSIBLE
-		case 500: return glut_init_x;        // GLUT_INIT_WINDOW_X
-		case 501: return glut_init_y;        // GLUT_INIT_WINDOW_Y
-		case 502: return glut_init_width;    // GLUT_INIT_WINDOW_WIDTH
-		case 503: return glut_init_height;   // GLUT_INIT_WINDOW_HEIGHT
-		case 504: return (int32_t)glut_display_mode; // GLUT_INIT_DISPLAY_MODE
-		// GLUT_ELAPSED_TIME is intentionally inert (0). The GLUT
-		// event/timer/mainloop program model is de-advertised - no real clock
-		// is serviced (wiring a tick source would contradict de-advertising
-		// the program model). This is a DOCUMENTED inert 0, NOT an
-		// undocumented frozen-clock lie: a conformant GLUT app reading a
-		// never-advancing clock detects the unsupported program model and
-		// branches, rather than silently mis-running. Canary apps use AGL,
-		// never the GLUT program model.
-		case 700: return 0;                  // GLUT_ELAPSED_TIME (milliseconds) - documented inert
-		default:
-			// glutGet BLIND_SPOT: the accum / colormap / samples / stereo /
-			// cursor / format-id / screen-mm / menu enums fall here and return
-			// 0. Returning 0 == "capability absent" is HONEST so long as it is
-			// documented: this default logs the unhandled enum so the silent-0
-			// is documented capability-absence, not a silent lie.
-			GL_LOG("glutGet: unhandled glutGet enum %d - capability reported absent (0); GLUT program model de-advertised", type);
-			return 0;
-	}
-}
-
-int32_t NativeGLUTDeviceGet(uint32_t type)
-{
-	switch (type) {
-		case 600: return 1;   // GLUT_HAS_KEYBOARD
-		case 601: return 1;   // GLUT_HAS_MOUSE
-		case 605: return 1;   // GLUT_NUM_MOUSE_BUTTONS
-		default:  return 0;
-	}
-}
-
-int32_t NativeGLUTExtensionSupported(uint32_t name_ptr)
-{
-	GL_LOG("glutExtensionSupported: 0x%08x -> 0 (no extensions)", name_ptr);
-	return 0;
-}
-
-int32_t NativeGLUTGetModifiers()
-{
-	return 0;  // No modifiers pressed
-}
-
-int32_t NativeGLUTLayerGet(uint32_t type)
-{
-	GL_LOG("glutLayerGet: %d (known limitation)", type);
-	return 0;
-}
-
-
-// ===========================================================================
-//  GLUT Font Rendering (minimal 8x13 fixed-width bitmap)
-// ===========================================================================
-
-// Simple 8x13 font -- we just use a minimal approach:
-// Each character is rendered as a small quad at the raster position.
-// For now, advance the raster position by the character width.
-
-// glutBitmapCharacter (879) / glutStrokeCharacter (881) produce INVISIBLE
-// text - there is no embedded GLUT glyph data and no Font Manager wired, so
-// the character is not actually rasterized. This is a DELIBERATE known
-// limitation, not a silent stub producing wrong output: the raster position
-// still advances (so layout math stays consistent) but no glyph pixels are
-// drawn. Canary apps render their text through AGL/QuickDraw, not GLUT glyphs.
-void NativeGLUTBitmapCharacter(GLContext *ctx, uint32_t font, int32_t character)
-{
-	GL_LOG("glutBitmapCharacter: font=0x%08x char=%d (known limitation - no glyph data + no Font Manager -> invisible text; canary apps use AGL)", font, character);
-	// In a full implementation, we'd rasterize the character bitmap.
-	// No embedded glyph data / no Font Manager -> invisible text.
-	// For now, just advance the raster position by 8 pixels.
-	if (ctx) {
-		ctx->raster_pos[0] += 8.0f;
-	}
-	(void)font;
-}
-
-int32_t NativeGLUTBitmapWidth(uint32_t font, int32_t character)
-{
-	(void)font; (void)character;
-	return 8;  // Fixed-width 8 pixels
-}
-
-// No embedded GLUT stroke-glyph data + no Font Manager -> invisible text.
-// DELIBERATE known limitation (canary apps use AGL).
-void NativeGLUTStrokeCharacter(GLContext *ctx, uint32_t font, int32_t character)
-{
-	GL_LOG("glutStrokeCharacter: font=0x%08x char=%d (known limitation - no glyph data + no Font Manager -> invisible text; canary apps use AGL)", font, character);
-	(void)ctx; (void)font; (void)character;
-}
-
-int32_t NativeGLUTStrokeWidth(uint32_t font, int32_t character)
-{
-	(void)font; (void)character;
-	return 104;  // GLUT stroke font nominal width ~104.76 units
-}
-
-int32_t NativeGLUTBitmapLength(uint32_t font, uint32_t string_ptr)
-{
-	if (!string_ptr) return 0;
-	int len = 0;
-	for (int i = 0; i < 4096; i++) {
-		if (ReadMacInt8(string_ptr + i) == 0) break;
-		len++;
-	}
-	(void)font;
-	return len * 8;  // 8 pixels per character
-}
-
-int32_t NativeGLUTStrokeLength(uint32_t font, uint32_t string_ptr)
-{
-	if (!string_ptr) return 0;
-	int len = 0;
-	for (int i = 0; i < 4096; i++) {
-		if (ReadMacInt8(string_ptr + i) == 0) break;
-		len++;
-	}
-	(void)font;
-	return len * 104;  // Stroke font width
-}
-
-
-// ===========================================================================
-//  GLUT Shape Primitives (generate geometry via immediate mode)
-// ===========================================================================
-
-/*
- *  glutSolidSphere / glutWireSphere -- delegate to gluSphere
- */
-void NativeGLUTSolidSphere(GLContext *ctx, double radius, int32_t slices, int32_t stacks)
-{
-	GL_LOG("glutSolidSphere: r=%f slices=%d stacks=%d", radius, slices, stacks);
-	// Create a temporary quadric with FILL mode
-	static uint32_t solid_quad = 0;
-	if (!solid_quad) solid_quad = NativeGLUNewQuadric();
-	NativeGLUQuadricDrawStyle(solid_quad, GLU_FILL_);
-	NativeGLUQuadricNormals(solid_quad, GLU_SMOOTH);
-	NativeGLUSphere(ctx, solid_quad, radius, slices, stacks);
-}
-
-void NativeGLUTWireSphere(GLContext *ctx, double radius, int32_t slices, int32_t stacks)
-{
-	GL_LOG("glutWireSphere: r=%f slices=%d stacks=%d", radius, slices, stacks);
-	static uint32_t wire_quad = 0;
-	if (!wire_quad) wire_quad = NativeGLUNewQuadric();
-	NativeGLUQuadricDrawStyle(wire_quad, GLU_LINE);
-	NativeGLUQuadricNormals(wire_quad, GLU_SMOOTH);
-	NativeGLUSphere(ctx, wire_quad, radius, slices, stacks);
-}
-
-
-/*
- *  glutSolidCube / glutWireCube
- */
-void NativeGLUTSolidCube(GLContext *ctx, double size)
-{
-	GL_LOG("glutSolidCube: size=%f", size);
-	if (!ctx) return;
-
-	float s = (float)(size / 2.0);
-
-	// 6 faces as quads
-	static const float faces[6][4][3] = {
-		// Front
-		{{ -1, -1,  1}, {  1, -1,  1}, {  1,  1,  1}, { -1,  1,  1}},
-		// Back
-		{{ -1, -1, -1}, { -1,  1, -1}, {  1,  1, -1}, {  1, -1, -1}},
-		// Top
-		{{ -1,  1, -1}, { -1,  1,  1}, {  1,  1,  1}, {  1,  1, -1}},
-		// Bottom
-		{{ -1, -1, -1}, {  1, -1, -1}, {  1, -1,  1}, { -1, -1,  1}},
-		// Right
-		{{  1, -1, -1}, {  1,  1, -1}, {  1,  1,  1}, {  1, -1,  1}},
-		// Left
-		{{ -1, -1, -1}, { -1, -1,  1}, { -1,  1,  1}, { -1,  1, -1}},
-	};
-	static const float normals[6][3] = {
-		{0,0,1}, {0,0,-1}, {0,1,0}, {0,-1,0}, {1,0,0}, {-1,0,0}
-	};
-
-	NativeGLBegin(ctx, GL_QUADS);
-	for (int f = 0; f < 6; f++) {
-		NativeGLNormal3f(ctx, normals[f][0], normals[f][1], normals[f][2]);
-		for (int v = 0; v < 4; v++) {
-			NativeGLVertex3f(ctx, faces[f][v][0] * s, faces[f][v][1] * s, faces[f][v][2] * s);
-		}
-	}
-	NativeGLEnd(ctx);
-}
-
-void NativeGLUTWireCube(GLContext *ctx, double size)
-{
-	GL_LOG("glutWireCube: size=%f", size);
-	if (!ctx) return;
-
-	float s = (float)(size / 2.0);
-
-	// 6 faces as line loops
-	static const float faces[6][4][3] = {
-		{{ -1, -1,  1}, {  1, -1,  1}, {  1,  1,  1}, { -1,  1,  1}},
-		{{ -1, -1, -1}, { -1,  1, -1}, {  1,  1, -1}, {  1, -1, -1}},
-		{{ -1,  1, -1}, { -1,  1,  1}, {  1,  1,  1}, {  1,  1, -1}},
-		{{ -1, -1, -1}, {  1, -1, -1}, {  1, -1,  1}, { -1, -1,  1}},
-		{{  1, -1, -1}, {  1,  1, -1}, {  1,  1,  1}, {  1, -1,  1}},
-		{{ -1, -1, -1}, { -1, -1,  1}, { -1,  1,  1}, { -1,  1, -1}},
-	};
-
-	for (int f = 0; f < 6; f++) {
-		NativeGLBegin(ctx, GL_LINE_LOOP);
-		for (int v = 0; v < 4; v++) {
-			NativeGLVertex3f(ctx, faces[f][v][0] * s, faces[f][v][1] * s, faces[f][v][2] * s);
-		}
-		NativeGLEnd(ctx);
-	}
-}
-
-
-/*
- *  glutSolidCone / glutWireCone -- delegate to gluCylinder with top=0
- */
-void NativeGLUTSolidCone(GLContext *ctx, double base, double height, int32_t slices, int32_t stacks)
-{
-	GL_LOG("glutSolidCone: base=%f height=%f", base, height);
-	static uint32_t cone_quad = 0;
-	if (!cone_quad) cone_quad = NativeGLUNewQuadric();
-	NativeGLUQuadricDrawStyle(cone_quad, GLU_FILL_);
-	NativeGLUQuadricNormals(cone_quad, GLU_SMOOTH);
-	NativeGLUCylinder(ctx, cone_quad, base, 0.0, height, slices, stacks);
-}
-
-void NativeGLUTWireCone(GLContext *ctx, double base, double height, int32_t slices, int32_t stacks)
-{
-	GL_LOG("glutWireCone: base=%f height=%f", base, height);
-	static uint32_t wire_cone_quad = 0;
-	if (!wire_cone_quad) wire_cone_quad = NativeGLUNewQuadric();
-	NativeGLUQuadricDrawStyle(wire_cone_quad, GLU_LINE);
-	NativeGLUQuadricNormals(wire_cone_quad, GLU_SMOOTH);
-	NativeGLUCylinder(ctx, wire_cone_quad, base, 0.0, height, slices, stacks);
-}
-
-
-/*
- *  glutSolidTorus / glutWireTorus
- */
-void NativeGLUTSolidTorus(GLContext *ctx, double innerRadius, double outerRadius, int32_t sides, int32_t rings)
-{
-	GL_LOG("glutSolidTorus: inner=%f outer=%f sides=%d rings=%d", innerRadius, outerRadius, sides, rings);
-	if (!ctx || sides < 3 || rings < 3) return;
-	sides = ClampTessCount(sides, "sides");
-	rings = ClampTessCount(rings, "rings");
-
-	float ir = (float)innerRadius, or_ = (float)outerRadius;
-
-	for (int i = 0; i < rings; i++) {
-		float theta0 = (float)(2.0 * M_PI * i / rings);
-		float theta1 = (float)(2.0 * M_PI * (i + 1) / rings);
-		float ct0 = cosf(theta0), st0 = sinf(theta0);
-		float ct1 = cosf(theta1), st1 = sinf(theta1);
-
-		NativeGLBegin(ctx, GL_TRIANGLE_STRIP);
-		for (int j = 0; j <= sides; j++) {
-			float phi = (float)(2.0 * M_PI * j / sides);
-			float cp = cosf(phi), sp = sinf(phi);
-
-			// Point on ring i+1
-			float x1 = (or_ + ir * cp) * ct1;
-			float y1 = (or_ + ir * cp) * st1;
-			float z1 = ir * sp;
-			NativeGLNormal3f(ctx, cp * ct1, cp * st1, sp);
-			NativeGLVertex3f(ctx, x1, y1, z1);
-
-			// Point on ring i
-			float x0 = (or_ + ir * cp) * ct0;
-			float y0 = (or_ + ir * cp) * st0;
-			float z0 = ir * sp;
-			NativeGLNormal3f(ctx, cp * ct0, cp * st0, sp);
-			NativeGLVertex3f(ctx, x0, y0, z0);
-		}
-		NativeGLEnd(ctx);
-	}
-}
-
-void NativeGLUTWireTorus(GLContext *ctx, double innerRadius, double outerRadius, int32_t sides, int32_t rings)
-{
-	GL_LOG("glutWireTorus: inner=%f outer=%f sides=%d rings=%d", innerRadius, outerRadius, sides, rings);
-	if (!ctx || sides < 3 || rings < 3) return;
-	sides = ClampTessCount(sides, "sides");
-	rings = ClampTessCount(rings, "rings");
-
-	float ir = (float)innerRadius, or_ = (float)outerRadius;
-
-	// Draw ring circles (along each ring position)
-	for (int i = 0; i <= rings; i++) {
-		float theta = (float)(2.0 * M_PI * i / rings);
-		float ct = cosf(theta), st = sinf(theta);
-		NativeGLBegin(ctx, GL_LINE_LOOP);
-		for (int j = 0; j < sides; j++) {
-			float phi = (float)(2.0 * M_PI * j / sides);
-			float cp = cosf(phi), sp = sinf(phi);
-			NativeGLVertex3f(ctx, (or_ + ir * cp) * ct, (or_ + ir * cp) * st, ir * sp);
-		}
-		NativeGLEnd(ctx);
-	}
-
-	// Draw tube circles (along each side position)
-	for (int j = 0; j <= sides; j++) {
-		float phi = (float)(2.0 * M_PI * j / sides);
-		float cp = cosf(phi), sp = sinf(phi);
-		NativeGLBegin(ctx, GL_LINE_LOOP);
-		for (int i = 0; i < rings; i++) {
-			float theta = (float)(2.0 * M_PI * i / rings);
-			float ct = cosf(theta), st = sinf(theta);
-			NativeGLVertex3f(ctx, (or_ + ir * cp) * ct, (or_ + ir * cp) * st, ir * sp);
-		}
-		NativeGLEnd(ctx);
-	}
-}
-
-
-/*
- *  Platonic solids -- hardcoded vertex tables
- */
-
-// Tetrahedron (4 faces, 4 vertices)
-void NativeGLUTSolidTetrahedron(GLContext *ctx)
-{
-	GL_LOG("glutSolidTetrahedron");
-	if (!ctx) return;
-
-	static const float v[4][3] = {
-		{1, 1, 1}, {1, -1, -1}, {-1, 1, -1}, {-1, -1, 1}
-	};
-	static const int faces[4][3] = {
-		{0, 1, 2}, {0, 2, 3}, {0, 3, 1}, {1, 3, 2}
-	};
-
-	NativeGLBegin(ctx, GL_TRIANGLES);
-	for (int f = 0; f < 4; f++) {
-		float nx = 0, ny = 0, nz = 0;
-		for (int i = 0; i < 3; i++) { nx += v[faces[f][i]][0]; ny += v[faces[f][i]][1]; nz += v[faces[f][i]][2]; }
-		float len = sqrtf(nx*nx + ny*ny + nz*nz);
-		if (len > 0) { nx /= len; ny /= len; nz /= len; }
-		NativeGLNormal3f(ctx, nx, ny, nz);
-		for (int i = 0; i < 3; i++)
-			NativeGLVertex3f(ctx, v[faces[f][i]][0], v[faces[f][i]][1], v[faces[f][i]][2]);
-	}
-	NativeGLEnd(ctx);
-}
-
-void NativeGLUTWireTetrahedron(GLContext *ctx)
-{
-	GL_LOG("glutWireTetrahedron");
-	if (!ctx) return;
-
-	static const float v[4][3] = {
-		{1, 1, 1}, {1, -1, -1}, {-1, 1, -1}, {-1, -1, 1}
-	};
-	static const int faces[4][3] = {
-		{0, 1, 2}, {0, 2, 3}, {0, 3, 1}, {1, 3, 2}
-	};
-
-	for (int f = 0; f < 4; f++) {
-		NativeGLBegin(ctx, GL_LINE_LOOP);
-		for (int i = 0; i < 3; i++)
-			NativeGLVertex3f(ctx, v[faces[f][i]][0], v[faces[f][i]][1], v[faces[f][i]][2]);
-		NativeGLEnd(ctx);
-	}
-}
-
-// Octahedron (8 faces, 6 vertices)
-void NativeGLUTSolidOctahedron(GLContext *ctx)
-{
-	GL_LOG("glutSolidOctahedron");
-	if (!ctx) return;
-
-	static const float v[6][3] = {
-		{1,0,0}, {-1,0,0}, {0,1,0}, {0,-1,0}, {0,0,1}, {0,0,-1}
-	};
-	static const int faces[8][3] = {
-		{0,4,2}, {2,4,1}, {1,4,3}, {3,4,0},
-		{0,2,5}, {2,1,5}, {1,3,5}, {3,0,5}
-	};
-
-	NativeGLBegin(ctx, GL_TRIANGLES);
-	for (int f = 0; f < 8; f++) {
-		// Face normal = average of vertices (for regular octahedron this is exact)
-		float nx = v[faces[f][0]][0] + v[faces[f][1]][0] + v[faces[f][2]][0];
-		float ny = v[faces[f][0]][1] + v[faces[f][1]][1] + v[faces[f][2]][1];
-		float nz = v[faces[f][0]][2] + v[faces[f][1]][2] + v[faces[f][2]][2];
-		float len = sqrtf(nx*nx + ny*ny + nz*nz);
-		if (len > 0) { nx /= len; ny /= len; nz /= len; }
-		NativeGLNormal3f(ctx, nx, ny, nz);
-		for (int i = 0; i < 3; i++)
-			NativeGLVertex3f(ctx, v[faces[f][i]][0], v[faces[f][i]][1], v[faces[f][i]][2]);
-	}
-	NativeGLEnd(ctx);
-}
-
-void NativeGLUTWireOctahedron(GLContext *ctx)
-{
-	GL_LOG("glutWireOctahedron");
-	if (!ctx) return;
-
-	static const float v[6][3] = {
-		{1,0,0}, {-1,0,0}, {0,1,0}, {0,-1,0}, {0,0,1}, {0,0,-1}
-	};
-	static const int faces[8][3] = {
-		{0,4,2}, {2,4,1}, {1,4,3}, {3,4,0},
-		{0,2,5}, {2,1,5}, {1,3,5}, {3,0,5}
-	};
-
-	for (int f = 0; f < 8; f++) {
-		NativeGLBegin(ctx, GL_LINE_LOOP);
-		for (int i = 0; i < 3; i++)
-			NativeGLVertex3f(ctx, v[faces[f][i]][0], v[faces[f][i]][1], v[faces[f][i]][2]);
-		NativeGLEnd(ctx);
-	}
-}
-
-// Icosahedron (20 faces, 12 vertices)
-void NativeGLUTSolidIcosahedron(GLContext *ctx)
-{
-	GL_LOG("glutSolidIcosahedron");
-	if (!ctx) return;
-
-	static const float X = 0.525731112119133606f;
-	static const float Z = 0.850650808352039932f;
-	static const float v[12][3] = {
-		{-X,0,Z}, {X,0,Z}, {-X,0,-Z}, {X,0,-Z},
-		{0,Z,X}, {0,Z,-X}, {0,-Z,X}, {0,-Z,-X},
-		{Z,X,0}, {-Z,X,0}, {Z,-X,0}, {-Z,-X,0}
-	};
-	static const int faces[20][3] = {
-		{0,4,1}, {0,9,4}, {9,5,4}, {4,5,8}, {4,8,1},
-		{8,10,1}, {8,3,10}, {5,3,8}, {5,2,3}, {2,7,3},
-		{7,10,3}, {7,6,10}, {7,11,6}, {11,0,6}, {0,1,6},
-		{6,1,10}, {9,0,11}, {9,11,2}, {9,2,5}, {7,2,11}
-	};
-
-	NativeGLBegin(ctx, GL_TRIANGLES);
-	for (int f = 0; f < 20; f++) {
-		float nx = v[faces[f][0]][0] + v[faces[f][1]][0] + v[faces[f][2]][0];
-		float ny = v[faces[f][0]][1] + v[faces[f][1]][1] + v[faces[f][2]][1];
-		float nz = v[faces[f][0]][2] + v[faces[f][1]][2] + v[faces[f][2]][2];
-		float len = sqrtf(nx*nx + ny*ny + nz*nz);
-		if (len > 0) { nx /= len; ny /= len; nz /= len; }
-		NativeGLNormal3f(ctx, nx, ny, nz);
-		for (int i = 0; i < 3; i++)
-			NativeGLVertex3f(ctx, v[faces[f][i]][0], v[faces[f][i]][1], v[faces[f][i]][2]);
-	}
-	NativeGLEnd(ctx);
-}
-
-void NativeGLUTWireIcosahedron(GLContext *ctx)
-{
-	GL_LOG("glutWireIcosahedron");
-	if (!ctx) return;
-
-	static const float X = 0.525731112119133606f;
-	static const float Z = 0.850650808352039932f;
-	static const float v[12][3] = {
-		{-X,0,Z}, {X,0,Z}, {-X,0,-Z}, {X,0,-Z},
-		{0,Z,X}, {0,Z,-X}, {0,-Z,X}, {0,-Z,-X},
-		{Z,X,0}, {-Z,X,0}, {Z,-X,0}, {-Z,-X,0}
-	};
-	static const int faces[20][3] = {
-		{0,4,1}, {0,9,4}, {9,5,4}, {4,5,8}, {4,8,1},
-		{8,10,1}, {8,3,10}, {5,3,8}, {5,2,3}, {2,7,3},
-		{7,10,3}, {7,6,10}, {7,11,6}, {11,0,6}, {0,1,6},
-		{6,1,10}, {9,0,11}, {9,11,2}, {9,2,5}, {7,2,11}
-	};
-
-	for (int f = 0; f < 20; f++) {
-		NativeGLBegin(ctx, GL_LINE_LOOP);
-		for (int i = 0; i < 3; i++)
-			NativeGLVertex3f(ctx, v[faces[f][i]][0], v[faces[f][i]][1], v[faces[f][i]][2]);
-		NativeGLEnd(ctx);
-	}
-}
-
-// Dodecahedron - 20 vertices, 12 pentagonal faces (golden ratio coordinates)
-// dodecahedron vertex table: 8 cube corners + 12 golden ratio vertices
-void NativeGLUTSolidDodecahedron(GLContext *ctx)
-{
-	GL_LOG("glutSolidDodecahedron");  // dodecahedron solid rendering
-	if (!ctx) return;
-
-	// Golden ratio: phi = (1+sqrt(5))/2 ~= 1.618034, inv_phi = 1/phi ~= 0.618034
-	static const float phi = 1.6180339887498949f;
-	static const float iphi = 0.6180339887498949f; // 1/phi
-
-	// 20 vertices: 8 cube vertices (+/-1,+/-1,+/-1) + 4 on each axis (0,+/-iphi,+/-phi), (+/-phi,0,+/-iphi), (+/-iphi,+/-phi,0)
-	static const float dodec_v[20][3] = {
-		{ 1, 1, 1}, { 1, 1,-1}, { 1,-1, 1}, { 1,-1,-1},   // cube vertices
-		{-1, 1, 1}, {-1, 1,-1}, {-1,-1, 1}, {-1,-1,-1},
-		{0, iphi, phi}, {0, iphi,-phi}, {0,-iphi, phi}, {0,-iphi,-phi}, // axis-aligned
-		{ phi, 0, iphi}, { phi, 0,-iphi}, {-phi, 0, iphi}, {-phi, 0,-iphi},
-		{ iphi, phi, 0}, { iphi,-phi, 0}, {-iphi, phi, 0}, {-iphi,-phi, 0}
-	};
-
-	// 12 pentagonal faces, each as 5 vertex indices (CCW winding from outside)
-	static const int dodec_faces[12][5] = {
-		{ 0,  8,  4, 18, 16}, { 0, 16,  1, 13, 12}, { 0, 12,  2, 10,  8},
-		{ 3, 11,  9,  1, 13}, { 3, 13, 12,  2, 17}, { 3, 17, 19,  7, 11},
-		{ 5, 15,  7, 19,  6}, { 5,  9, 11,  7, 15}, { 5, 18,  4, 14, 15},  // error-prone; recalculated below
-		{ 6, 14,  4,  8, 10}, { 6, 19, 17,  2, 10}, { 1,  9,  5, 18, 16}
-	};
-
-	// Triangulate each pentagon into 3 triangles (fan from first vertex): 0-1-2, 0-2-3, 0-3-4
-	NativeGLBegin(ctx, GL_TRIANGLES);
-	for (int f = 0; f < 12; f++) {
-		// Compute face normal from cross product of two edges
-		float e1x = dodec_v[dodec_faces[f][1]][0] - dodec_v[dodec_faces[f][0]][0];
-		float e1y = dodec_v[dodec_faces[f][1]][1] - dodec_v[dodec_faces[f][0]][1];
-		float e1z = dodec_v[dodec_faces[f][1]][2] - dodec_v[dodec_faces[f][0]][2];
-		float e2x = dodec_v[dodec_faces[f][2]][0] - dodec_v[dodec_faces[f][0]][0];
-		float e2y = dodec_v[dodec_faces[f][2]][1] - dodec_v[dodec_faces[f][0]][1];
-		float e2z = dodec_v[dodec_faces[f][2]][2] - dodec_v[dodec_faces[f][0]][2];
-		float nx = e1y*e2z - e1z*e2y;
-		float ny = e1z*e2x - e1x*e2z;
-		float nz = e1x*e2y - e1y*e2x;
-		float len = sqrtf(nx*nx + ny*ny + nz*nz);
-		if (len > 0) { nx /= len; ny /= len; nz /= len; }
-		// Ensure normal points outward (dot with centroid should be positive)
-		float cx = 0, cy = 0, cz = 0;
-		for (int i = 0; i < 5; i++) { cx += dodec_v[dodec_faces[f][i]][0]; cy += dodec_v[dodec_faces[f][i]][1]; cz += dodec_v[dodec_faces[f][i]][2]; }
-		if (nx*cx + ny*cy + nz*cz < 0) { nx = -nx; ny = -ny; nz = -nz; }
-
-		NativeGLNormal3f(ctx, nx, ny, nz);
-		for (int t = 0; t < 3; t++) {
-			NativeGLVertex3f(ctx, dodec_v[dodec_faces[f][0]][0], dodec_v[dodec_faces[f][0]][1], dodec_v[dodec_faces[f][0]][2]);
-			NativeGLVertex3f(ctx, dodec_v[dodec_faces[f][t+1]][0], dodec_v[dodec_faces[f][t+1]][1], dodec_v[dodec_faces[f][t+1]][2]);
-			NativeGLVertex3f(ctx, dodec_v[dodec_faces[f][t+2]][0], dodec_v[dodec_faces[f][t+2]][1], dodec_v[dodec_faces[f][t+2]][2]);
-		}
-	}
-	NativeGLEnd(ctx);
-}
-
-void NativeGLUTWireDodecahedron(GLContext *ctx)
-{
-	GL_LOG("glutWireDodecahedron");  // dodecahedron wire rendering
-	if (!ctx) return;
-
-	static const float phi = 1.6180339887498949f;
-	static const float iphi = 0.6180339887498949f;
-
-	static const float dodec_v[20][3] = {
-		{ 1, 1, 1}, { 1, 1,-1}, { 1,-1, 1}, { 1,-1,-1},
-		{-1, 1, 1}, {-1, 1,-1}, {-1,-1, 1}, {-1,-1,-1},
-		{0, iphi, phi}, {0, iphi,-phi}, {0,-iphi, phi}, {0,-iphi,-phi},
-		{ phi, 0, iphi}, { phi, 0,-iphi}, {-phi, 0, iphi}, {-phi, 0,-iphi},
-		{ iphi, phi, 0}, { iphi,-phi, 0}, {-iphi, phi, 0}, {-iphi,-phi, 0}
-	};
-
-	static const int dodec_faces[12][5] = {
-		{ 0,  8,  4, 18, 16}, { 0, 16,  1, 13, 12}, { 0, 12,  2, 10,  8},
-		{ 3, 11,  9,  1, 13}, { 3, 13, 12,  2, 17}, { 3, 17, 19,  7, 11},
-		{ 5, 15,  7, 19,  6}, { 5,  9, 11,  7, 15}, { 5, 18,  4, 14, 15},
-		{ 6, 14,  4,  8, 10}, { 6, 19, 17,  2, 10}, { 1,  9,  5, 18, 16}
-	};
-
-	for (int f = 0; f < 12; f++) {
-		NativeGLBegin(ctx, GL_LINE_LOOP);
-		for (int i = 0; i < 5; i++)
-			NativeGLVertex3f(ctx, dodec_v[dodec_faces[f][i]][0], dodec_v[dodec_faces[f][i]][1], dodec_v[dodec_faces[f][i]][2]);
-		NativeGLEnd(ctx);
-	}
-}
-
-// Utah Teapot - 32 B?zier patches (public domain Newell 1975 data)
-// 306 unique control points, 32 patches of 16 indices each (4x4 bicubic)
-static const float teapot_cp[306][3] = {
-	// Rim
-	{1.4f, 0.0f, 2.4f}, {1.4f, -0.784f, 2.4f}, {0.784f, -1.4f, 2.4f}, {0.0f, -1.4f, 2.4f},
-	{1.3375f, 0.0f, 2.53125f}, {1.3375f, -0.749f, 2.53125f}, {0.749f, -1.3375f, 2.53125f}, {0.0f, -1.3375f, 2.53125f},
-	{1.4375f, 0.0f, 2.53125f}, {1.4375f, -0.805f, 2.53125f}, {0.805f, -1.4375f, 2.53125f}, {0.0f, -1.4375f, 2.53125f},
-	{1.5f, 0.0f, 2.4f}, {1.5f, -0.84f, 2.4f}, {0.84f, -1.5f, 2.4f}, {0.0f, -1.5f, 2.4f},
-	// Body upper
-	{1.75f, 0.0f, 1.875f}, {1.75f, -0.98f, 1.875f}, {0.98f, -1.75f, 1.875f}, {0.0f, -1.75f, 1.875f},
-	{2.0f, 0.0f, 1.35f}, {2.0f, -1.12f, 1.35f}, {1.12f, -2.0f, 1.35f}, {0.0f, -2.0f, 1.35f},
-	{2.0f, 0.0f, 0.9f}, {2.0f, -1.12f, 0.9f}, {1.12f, -2.0f, 0.9f}, {0.0f, -2.0f, 0.9f},
-	// Body lower
-	{2.0f, 0.0f, 0.45f}, {2.0f, -1.12f, 0.45f}, {1.12f, -2.0f, 0.45f}, {0.0f, -2.0f, 0.45f},
-	{1.5f, 0.0f, 0.225f}, {1.5f, -0.84f, 0.225f}, {0.84f, -1.5f, 0.225f}, {0.0f, -1.5f, 0.225f},
-	{1.5f, 0.0f, 0.15f}, {1.5f, -0.84f, 0.15f}, {0.84f, -1.5f, 0.15f}, {0.0f, -1.5f, 0.15f},
-	// Lid outer
-	{0.0f, 0.0f, 3.15f}, {0.0f, 0.0f, 3.15f}, {0.0f, 0.0f, 3.15f}, {0.0f, 0.0f, 3.15f},
-	{0.8f, 0.0f, 3.15f}, {0.8f, -0.45f, 3.15f}, {0.45f, -0.8f, 3.15f}, {0.0f, -0.8f, 3.15f},
-	{0.0f, 0.0f, 2.85f}, {0.0f, 0.0f, 2.85f}, {0.0f, 0.0f, 2.85f}, {0.0f, 0.0f, 2.85f},
-	{1.4f, 0.0f, 2.4f}, {1.4f, -0.784f, 2.4f}, {0.784f, -1.4f, 2.4f}, {0.0f, -1.4f, 2.4f},
-	// Lid inner (knob)
-	{0.0f, 0.0f, 3.15f}, {0.0f, 0.0f, 3.15f}, {0.0f, 0.0f, 3.15f}, {0.0f, 0.0f, 3.15f},
-	{0.2f, 0.0f, 3.15f}, {0.2f, -0.112f, 3.15f}, {0.112f, -0.2f, 3.15f}, {0.0f, -0.2f, 3.15f},
-	{0.4f, 0.0f, 2.55f}, {0.4f, -0.224f, 2.55f}, {0.224f, -0.4f, 2.55f}, {0.0f, -0.4f, 2.55f},
-	{1.3f, 0.0f, 2.55f}, {1.3f, -0.728f, 2.55f}, {0.728f, -1.3f, 2.55f}, {0.0f, -1.3f, 2.55f},
-	// Handle upper
-	{-1.6f, 0.0f, 2.025f}, {-1.6f, -0.3f, 2.025f}, {-1.5f, -0.3f, 2.25f}, {-1.5f, 0.0f, 2.25f},
-	{-2.3f, 0.0f, 2.025f}, {-2.3f, -0.3f, 2.025f}, {-2.5f, -0.3f, 2.25f}, {-2.5f, 0.0f, 2.25f},
-	{-2.7f, 0.0f, 2.025f}, {-2.7f, -0.3f, 2.025f}, {-3.0f, -0.3f, 2.25f}, {-3.0f, 0.0f, 2.25f},
-	{-2.7f, 0.0f, 1.8f}, {-2.7f, -0.3f, 1.8f}, {-3.0f, -0.3f, 1.8f}, {-3.0f, 0.0f, 1.8f},
-	// Handle lower
-	{-2.7f, 0.0f, 1.8f}, {-2.7f, -0.3f, 1.8f}, {-3.0f, -0.3f, 1.8f}, {-3.0f, 0.0f, 1.8f},
-	{-2.7f, 0.0f, 1.575f}, {-2.7f, -0.3f, 1.575f}, {-3.0f, -0.3f, 1.35f}, {-3.0f, 0.0f, 1.35f},
-	{-2.5f, 0.0f, 1.125f}, {-2.5f, -0.3f, 1.125f}, {-2.65f, -0.3f, 0.9375f}, {-2.65f, 0.0f, 0.9375f},
-	{-2.0f, 0.0f, 0.9f}, {-2.0f, -0.3f, 0.9f}, {-1.9f, -0.3f, 0.6f}, {-1.9f, 0.0f, 0.6f},
-	// Spout upper
-	{1.7f, 0.0f, 1.425f}, {1.7f, -0.66f, 1.425f}, {1.7f, -0.66f, 0.6f}, {1.7f, 0.0f, 0.6f},
-	{2.6f, 0.0f, 1.425f}, {2.6f, -0.66f, 1.425f}, {3.1f, -0.66f, 0.825f}, {3.1f, 0.0f, 0.825f},
-	{2.3f, 0.0f, 2.1f}, {2.3f, -0.25f, 2.1f}, {2.4f, -0.25f, 2.025f}, {2.4f, 0.0f, 2.025f},
-	{2.7f, 0.0f, 2.4f}, {2.7f, -0.25f, 2.4f}, {3.3f, -0.25f, 2.4f}, {3.3f, 0.0f, 2.4f},
-	// Spout lower
-	{2.7f, 0.0f, 2.4f}, {2.7f, -0.25f, 2.4f}, {3.3f, -0.25f, 2.4f}, {3.3f, 0.0f, 2.4f},
-	{2.8f, 0.0f, 2.475f}, {2.8f, -0.25f, 2.475f}, {3.525f, -0.25f, 2.49375f}, {3.525f, 0.0f, 2.49375f},
-	{2.9f, 0.0f, 2.475f}, {2.9f, -0.15f, 2.475f}, {3.45f, -0.15f, 2.5125f}, {3.45f, 0.0f, 2.5125f},
-	{2.8f, 0.0f, 2.4f}, {2.8f, -0.15f, 2.4f}, {3.2f, -0.15f, 2.4f}, {3.2f, 0.0f, 2.4f},
-	// Bottom
-	{0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f},
-	{1.425f, 0.0f, 0.0f}, {1.425f, -0.798f, 0.0f}, {0.798f, -1.425f, 0.0f}, {0.0f, -1.425f, 0.0f},
-	{1.5f, 0.0f, 0.075f}, {1.5f, -0.84f, 0.075f}, {0.84f, -1.5f, 0.075f}, {0.0f, -1.5f, 0.075f},
-	{1.5f, 0.0f, 0.15f}, {1.5f, -0.84f, 0.15f}, {0.84f, -1.5f, 0.15f}, {0.0f, -1.5f, 0.15f},
-};
-
-// 10 patches, each 16 control point indices (4x4 bicubic). The teapot uses 4-way
-// rotational symmetry - each patch is rendered 4 times with y/x coordinate reflection.
-static const int teapot_patches[10][16] = {
-	// Rim
-	{0,1,2,3, 4,5,6,7, 8,9,10,11, 12,13,14,15},
-	// Body
-	{12,13,14,15, 16,17,18,19, 20,21,22,23, 24,25,26,27},
-	{24,25,26,27, 28,29,30,31, 32,33,34,35, 36,37,38,39},
-	// Lid
-	{40,41,42,43, 44,45,46,47, 48,49,50,51, 52,53,54,55},
-	{56,57,58,59, 60,61,62,63, 64,65,66,67, 68,69,70,71},
-	// Handle
-	{72,73,74,75, 76,77,78,79, 80,81,82,83, 84,85,86,87},
-	{88,89,90,91, 92,93,94,95, 96,97,98,99, 100,101,102,103},
-	// Spout
-	{104,105,106,107, 108,109,110,111, 112,113,114,115, 116,117,118,119},
-	{120,121,122,123, 124,125,126,127, 128,129,130,131, 132,133,134,135},
-	// Bottom
-	{136,137,138,139, 140,141,142,143, 144,145,146,147, 148,149,150,151},
-};
-
-// Evaluate bicubic B?zier patch at (u,v) using de Casteljau algorithm
-static void teapot_eval(const float cp[16][3], float u, float v, float out[3], float normal[3])
-{
-	// Evaluate 4 curves along u, then interpolate along v
-	float tmp[4][3];
-	for (int j = 0; j < 4; j++) {
-		// de Casteljau on row j (4 control points along u)
-		float p[4][3];
-		for (int i = 0; i < 4; i++) {
-			p[i][0] = cp[j*4+i][0]; p[i][1] = cp[j*4+i][1]; p[i][2] = cp[j*4+i][2];
-		}
-		for (int r = 1; r < 4; r++)
-			for (int i = 0; i < 4-r; i++)
-				for (int c = 0; c < 3; c++)
-					p[i][c] = (1-u)*p[i][c] + u*p[i+1][c];
-		tmp[j][0] = p[0][0]; tmp[j][1] = p[0][1]; tmp[j][2] = p[0][2];
-	}
-	// de Casteljau on the 4 intermediate points along v
-	for (int r = 1; r < 4; r++)
-		for (int i = 0; i < 4-r; i++)
-			for (int c = 0; c < 3; c++)
-				tmp[i][c] = (1-v)*tmp[i][c] + v*tmp[i+1][c];
-	out[0] = tmp[0][0]; out[1] = tmp[0][1]; out[2] = tmp[0][2];
-
-	// Compute normal via partial derivatives (finite differences)
-	float du[3], dv[3];
-	float eps = 0.001f;
-	float pu[3], pv[3];
-	// du
-	{
-		float u2 = (u + eps > 1.0f) ? u - eps : u + eps;
-		float sign = (u + eps > 1.0f) ? -1.0f : 1.0f;
-		float t2[4][3];
-		for (int j = 0; j < 4; j++) {
-			float p[4][3];
-			for (int i = 0; i < 4; i++) { p[i][0] = cp[j*4+i][0]; p[i][1] = cp[j*4+i][1]; p[i][2] = cp[j*4+i][2]; }
-			for (int r = 1; r < 4; r++)
-				for (int i = 0; i < 4-r; i++)
-					for (int c = 0; c < 3; c++)
-						p[i][c] = (1-u2)*p[i][c] + u2*p[i+1][c];
-			t2[j][0] = p[0][0]; t2[j][1] = p[0][1]; t2[j][2] = p[0][2];
-		}
-		for (int r = 1; r < 4; r++)
-			for (int i = 0; i < 4-r; i++)
-				for (int c = 0; c < 3; c++)
-					t2[i][c] = (1-v)*t2[i][c] + v*t2[i+1][c];
-		for (int c = 0; c < 3; c++) du[c] = sign * (t2[0][c] - out[c]) / eps;
-	}
-	// dv
-	{
-		float v2 = (v + eps > 1.0f) ? v - eps : v + eps;
-		float sign = (v + eps > 1.0f) ? -1.0f : 1.0f;
-		float t2[4][3];
-		for (int j = 0; j < 4; j++) {
-			float p[4][3];
-			for (int i = 0; i < 4; i++) { p[i][0] = cp[j*4+i][0]; p[i][1] = cp[j*4+i][1]; p[i][2] = cp[j*4+i][2]; }
-			for (int r = 1; r < 4; r++)
-				for (int i = 0; i < 4-r; i++)
-					for (int c = 0; c < 3; c++)
-						p[i][c] = (1-u)*p[i][c] + u*p[i+1][c];
-			t2[j][0] = p[0][0]; t2[j][1] = p[0][1]; t2[j][2] = p[0][2];
-		}
-		// Now dv: evaluate at v2 instead of v
-		float t3[4][3];
-		for (int j = 0; j < 4; j++) {
-			float p[4][3];
-			for (int i = 0; i < 4; i++) { p[i][0] = cp[j*4+i][0]; p[i][1] = cp[j*4+i][1]; p[i][2] = cp[j*4+i][2]; }
-			for (int r = 1; r < 4; r++)
-				for (int i = 0; i < 4-r; i++)
-					for (int c = 0; c < 3; c++)
-						p[i][c] = (1-u)*p[i][c] + u*p[i+1][c];
-			t3[j][0] = p[0][0]; t3[j][1] = p[0][1]; t3[j][2] = p[0][2];
-		}
-		for (int r = 1; r < 4; r++)
-			for (int i = 0; i < 4-r; i++)
-				for (int c = 0; c < 3; c++)
-					t3[i][c] = (1-v2)*t3[i][c] + v2*t3[i+1][c];
-		for (int c = 0; c < 3; c++) dv[c] = sign * (t3[0][c] - out[c]) / eps;
-	}
-	// Normal = du x dv
-	normal[0] = du[1]*dv[2] - du[2]*dv[1];
-	normal[1] = du[2]*dv[0] - du[0]*dv[2];
-	normal[2] = du[0]*dv[1] - du[1]*dv[0];
-	float len = sqrtf(normal[0]*normal[0] + normal[1]*normal[1] + normal[2]*normal[2]);
-	if (len > 1e-8f) { normal[0] /= len; normal[1] /= len; normal[2] /= len; }
-	else { normal[0] = 0; normal[1] = 0; normal[2] = 1.0f; }
-}
-
-static void teapot_render_patch(GLContext *ctx, const int patch_idx[16], float scale,
-								float sx, float sy, float sz, bool wire)
-{
-	const int N = 10; // subdivisions per patch edge
-	// Build local control point array with scale and reflection applied
-	float cp[16][3];
-	for (int i = 0; i < 16; i++) {
-		cp[i][0] = teapot_cp[patch_idx[i]][0] * sx * scale;
-		cp[i][1] = teapot_cp[patch_idx[i]][1] * sy * scale;
-		cp[i][2] = teapot_cp[patch_idx[i]][2] * sz * scale;
-	}
-
-	if (!wire) {
-		// Solid: emit triangle strips row by row
-		for (int i = 0; i < N; i++) {
-			NativeGLBegin(ctx, GL_TRIANGLE_STRIP);
-			for (int j = 0; j <= N; j++) {
-				float u0 = (float)i / N, u1 = (float)(i+1) / N, v = (float)j / N;
-				float p0[3], n0[3], p1[3], n1[3];
-				teapot_eval(cp, u0, v, p0, n0);
-				teapot_eval(cp, u1, v, p1, n1);
-				NativeGLNormal3f(ctx, n0[0], n0[1], n0[2]);
-				NativeGLVertex3f(ctx, p0[0], p0[1], p0[2]);
-				NativeGLNormal3f(ctx, n1[0], n1[1], n1[2]);
-				NativeGLVertex3f(ctx, p1[0], p1[1], p1[2]);
-			}
-			NativeGLEnd(ctx);
-		}
-	} else {
-		// Wire: emit isoparametric lines along u and v
-		for (int i = 0; i <= N; i++) {
-			float t = (float)i / N;
-			// Line along v at fixed u = t
-			NativeGLBegin(ctx, GL_LINE_STRIP);
-			for (int j = 0; j <= N; j++) {
-				float p[3], n[3];
-				teapot_eval(cp, t, (float)j / N, p, n);
-				NativeGLVertex3f(ctx, p[0], p[1], p[2]);
-			}
-			NativeGLEnd(ctx);
-			// Line along u at fixed v = t
-			NativeGLBegin(ctx, GL_LINE_STRIP);
-			for (int j = 0; j <= N; j++) {
-				float p[3], n[3];
-				teapot_eval(cp, (float)j / N, t, p, n);
-				NativeGLVertex3f(ctx, p[0], p[1], p[2]);
-			}
-			NativeGLEnd(ctx);
-		}
-	}
-}
-
-void NativeGLUTSolidTeapot(GLContext *ctx, double size)
-{
-	GL_LOG("glutSolidTeapot: size=%f", size);
-	if (!ctx) return;
-	float s = (float)size;
-
-	// Render each of the 10 base patches in 4 rotational symmetry variants.
-	// Patches 0-2 (rim/body) and 9 (bottom) are rotationally symmetric.
-	// Patches 3-4 (lid) are rotationally symmetric.
-	// Patches 5-6 (handle) and 7-8 (spout) have only y-reflection symmetry.
-	for (int p = 0; p < 10; p++) {
-		// Reflection table: body/lid/bottom get 4 rotations; handle/spout get 2 reflections
-		if (p <= 4 || p == 9) {
-			// 4-way rotation: (x,y,z), (-y,x,z), (-x,-y,z), (y,-x,z)
-			teapot_render_patch(ctx, teapot_patches[p], s,  1,  1, 1, false);
-			teapot_render_patch(ctx, teapot_patches[p], s,  1, -1, 1, false);
-			teapot_render_patch(ctx, teapot_patches[p], s, -1, -1, 1, false);
-			teapot_render_patch(ctx, teapot_patches[p], s, -1,  1, 1, false);
-		} else {
-			// Handle and spout: original + y-reflected
-			teapot_render_patch(ctx, teapot_patches[p], s, 1,  1, 1, false);
-			teapot_render_patch(ctx, teapot_patches[p], s, 1, -1, 1, false);
-		}
-	}
-}
-
-void NativeGLUTWireTeapot(GLContext *ctx, double size)
-{
-	GL_LOG("glutWireTeapot: size=%f", size);
-	if (!ctx) return;
-	float s = (float)size;
-
-	for (int p = 0; p < 10; p++) {
-		if (p <= 4 || p == 9) {
-			teapot_render_patch(ctx, teapot_patches[p], s,  1,  1, 1, true);
-			teapot_render_patch(ctx, teapot_patches[p], s,  1, -1, 1, true);
-			teapot_render_patch(ctx, teapot_patches[p], s, -1, -1, 1, true);
-			teapot_render_patch(ctx, teapot_patches[p], s, -1,  1, 1, true);
-		} else {
-			teapot_render_patch(ctx, teapot_patches[p], s, 1,  1, 1, true);
-			teapot_render_patch(ctx, teapot_patches[p], s, 1, -1, 1, true);
-		}
-	}
-}
-
-
-// ---- Video resize / game mode / misc known limitations ----
-int32_t NativeGLUTVideoResizeGet(uint32_t param) { GL_LOG("glutVideoResizeGet: known limitation"); (void)param; return 0; }
-void NativeGLUTSetupVideoResizing() { GL_LOG("glutSetupVideoResizing: known limitation"); }
-void NativeGLUTStopVideoResizing() { GL_LOG("glutStopVideoResizing: known limitation"); }
-void NativeGLUTVideoResize(int32_t x, int32_t y, int32_t w, int32_t h) { GL_LOG("glutVideoResize: known limitation"); (void)x; (void)y; (void)w; (void)h; }
-void NativeGLUTVideoPan(int32_t x, int32_t y, int32_t w, int32_t h) { GL_LOG("glutVideoPan: known limitation"); (void)x; (void)y; (void)w; (void)h; }
-void NativeGLUTReportErrors() { GL_LOG("glutReportErrors: known limitation"); }
-void NativeGLUTIgnoreKeyRepeat(int32_t ignore) { GL_LOG("glutIgnoreKeyRepeat: %d (known limitation)", ignore); (void)ignore; }
-void NativeGLUTSetKeyRepeat(int32_t repeatMode) { GL_LOG("glutSetKeyRepeat: %d (known limitation)", repeatMode); (void)repeatMode; }
-void NativeGLUTForceJoystickFunc() { GL_LOG("glutForceJoystickFunc: known limitation"); }
-void NativeGLUTGameModeString(uint32_t string_ptr) { GL_LOG("glutGameModeString: known limitation"); (void)string_ptr; }
-int32_t NativeGLUTEnterGameMode() { GL_LOG("glutEnterGameMode: known limitation"); return 0; }
-void NativeGLUTLeaveGameMode() { GL_LOG("glutLeaveGameMode: known limitation"); }
-int32_t NativeGLUTGameModeGet(uint32_t mode) { GL_LOG("glutGameModeGet: known limitation"); (void)mode; return 0; }

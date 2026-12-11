@@ -35,40 +35,6 @@
 #include <cmath>          /* pow (guFogTableIndexToW) */
 #include <vector>
 
-#if !defined(GFXACCEL_USE_OPENGL)
-/* Metal Glide raster path is not implemented yet; keep dispatch linkable. */
-int  GlideMetalInit(void) { return -1; }
-void GlideMetalShutdown(void) {}
-int  GlideMetalWinOpen(int, int, int) { return -1; }
-void GlideMetalWinClose(void) {}
-void GlideMetalBufferClear(uint32_t, uint32_t, uint32_t) {}
-void GlideMetalBufferSwap(int) {}
-void GlideMetalDrawPoint(const void *) {}
-void GlideMetalDrawLine(const void *, const void *) {}
-void GlideMetalDrawTriangle(const void *, const void *, const void *) {}
-void GlideMetalDrawPolygon(int, const void *const *) {}
-void GlideMetalDrawPolygonIndexed(int, const void *, const void *, uint32_t) {}
-void GlideMetalDrawPolygonContiguous(int, const void *, uint32_t) {}
-void GlideMetalDrawVertexArray(uint32_t, uint32_t, const void *const *) {}
-void GlideMetalDrawVertexArrayContiguous(uint32_t, uint32_t, const void *, uint32_t) {}
-void GlideMetalApplyState(void) {}
-void GlideMetalSetClipWindow(int, int, int, int) {}
-void GlideMetalSetColorMask(int, int, int, int) {}
-void GlideMetalSetAlphaTest(int, int, float) {}
-void GlideMetalSetChromakey(void) {}
-void GlideMetalSetFog(int, uint32_t) {}
-void GlideMetalSetDepthBias(float) {}
-void GlideMetalMarkContent(void) {}
-void GlideMetalPublishOverlay(int) {}
-void GlideMetalSplash(void) {}
-void GlideMetalFlush(void) {}
-void GlideMetalFinish(void) {}
-void GlideMetalUploadLfbAndPresent(const uint8_t *, int, int, int, int) {}
-void GlideMetalTexDownloadLevel(uint32_t, int, int, int, int, const void *, uint32_t) {}
-void GlideMetalTexSource(uint32_t, int, int, int, int, int) {}
-void GlideMetalTexDownloadTable(int, const void *) {}
-#endif
-
 /* State accessors (glide_state.cpp) */
 extern void GlideStateResetDefaults(void);
 extern bool GlideStateIsInited(void);

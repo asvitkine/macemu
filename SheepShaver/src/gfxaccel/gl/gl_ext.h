@@ -60,6 +60,7 @@ typedef void (APIENTRY *PFNGLFOGCOORDFPROC)(GLfloat);
 typedef void (APIENTRY *GFXPFNGLBLITFRAMEBUFFERPROC)(GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum);
 typedef void (APIENTRY *GFXPFNGLRENDERBUFFERSTORAGEMULTISAMPLEPROC)(GLenum, GLsizei, GLenum, GLsizei, GLsizei);
 typedef void (APIENTRY *GFXPFNGLGENPROGRAMSPROC)(GLsizei, GLuint *);
+typedef void (APIENTRY *GFXPFNGLDELETEPROGRAMSPROC)(GLsizei, const GLuint *);
 typedef void (APIENTRY *GFXPFNGLBINDPROGRAMPROC)(GLenum, GLuint);
 typedef void (APIENTRY *GFXPFNGLPROGRAMSTRINGPROC)(GLenum, GLenum, GLsizei, const void *);
 #ifndef GL_FRAGMENT_PROGRAM_ARB
@@ -147,6 +148,7 @@ struct GfxGLExt {
 	GFXPFNGLBLITFRAMEBUFFERPROC BlitFramebuffer;
 	GFXPFNGLRENDERBUFFERSTORAGEMULTISAMPLEPROC RenderbufferStorageMultisample;
 	GFXPFNGLGENPROGRAMSPROC GenPrograms;
+	GFXPFNGLDELETEPROGRAMSPROC DeletePrograms;
 	GFXPFNGLBINDPROGRAMPROC BindProgram;
 	GFXPFNGLPROGRAMSTRINGPROC ProgramString;
 	bool fbo;
@@ -155,10 +157,21 @@ struct GfxGLExt {
 
 void GfxGLExtLoad(GfxGLExt &e);
 
+inline bool &gfx_gl_ext_loaded_flag()
+{
+	static bool loaded = false;
+	return loaded;
+}
+
+inline void gfx_gl_ext_reset()
+{
+	gfx_gl_ext_loaded_flag() = false;
+}
+
 inline GfxGLExt &gfx_gl_ext()
 {
 	static GfxGLExt e;
-	static bool loaded = false;
+	bool &loaded = gfx_gl_ext_loaded_flag();
 	if (!loaded) {
 		loaded = true;
 		GfxGLExtLoad(e);

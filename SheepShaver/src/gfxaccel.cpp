@@ -31,10 +31,6 @@
 #include "nqd_accel.h"
 #include "sony.h"
 #include "gfx_log.h"
-#if defined(ENABLE_NATIVE_CINEPAK_PATCH) \
-		&& ENABLE_NATIVE_CINEPAK_PATCH
-#include "cinepak_hooks.h"
-#endif
 
 #define DEBUG 0
 #include "debug.h"
@@ -760,8 +756,6 @@ bool GfxAccelInstallSweepPending(void)
 {
 	if (!VideoDriverInitialized())
 		return false;
-	if (private_data->displayregistrationactive)
-		return false;
 	uint8 applicationnamelength = ReadMacInt8(0x910);
 	return gfxaccel_install_sweep_armed && applicationnamelength != 0 && applicationnamelength <= 31;
 }
@@ -785,20 +779,12 @@ void GfxAccelResetForReboot(void)
 	RaveResetForReboot();
 	GLResetForReboot();
 	DSpResetForReboot();
-#if !defined(TARGET_OS_IPHONE) || !TARGET_OS_IPHONE
 	if (PrefsFindBool("glideaccel"))
 		GlideResetForReboot();
-#endif
-#if defined(ENABLE_NATIVE_CINEPAK_PATCH) && ENABLE_NATIVE_CINEPAK_PATCH
-	CinepakResetForReboot();
-#endif
 }
 
 void VideoInstallAccel(void)
 {
-	if (private_data != NULL && private_data->displayregistrationactive)
-		return;
-	VideoInstallDisplay();
 	uint8 applicationnamelength = ReadMacInt8(0x910);
 	if (applicationnamelength == 0 || applicationnamelength > 31)
 		return;
@@ -898,16 +884,10 @@ void VideoInstallAccel(void)
 	}
 
 	/* 3dfx Glide 2.x / 3.x */
-	#if !defined(TARGET_OS_IPHONE) || !TARGET_OS_IPHONE
 	if (PrefsFindBool("glideaccel")) {
 		GlideInstallHooks();
 	}
-	#endif
 
-	#if defined(ENABLE_NATIVE_CINEPAK_PATCH) \
-			&& ENABLE_NATIVE_CINEPAK_PATCH
-		CinepakRegisterFromNative();
-	#endif
 	gfxaccel_install_sweep_armed = false;
 }
 #else
@@ -918,7 +898,6 @@ bool GfxAccelInstallSweepPending(void)
 
 void VideoInstallAccel(void)
 {
-	VideoInstallDisplay();
 }
 
 bool NQD_sync_hook(uint32 arg)

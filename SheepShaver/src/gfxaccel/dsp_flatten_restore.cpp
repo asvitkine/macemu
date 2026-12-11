@@ -26,7 +26,6 @@
 #include "dsp_display_mode_policy.h" /* DSpReserveActual/BackBufferDimension (Queue desired-attr apply) */
 #include "dsp_guest_address.h"
 #include "nqd_accel.h"             /* NQDMetalAddrInBuffer (Queue desired-attr mapped-RAM gate) */
-#include "dsp_engine_internal.h"   /* DSpMapStateToDMCOwnerTyped (internal-only, NOT in include/) */
 
 /* ============================================================== */
 /*  Save/Restore/Flatten                                          */
