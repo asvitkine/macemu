@@ -40,16 +40,6 @@
 // Standard NSApplication methods that we override
 //
 
-- (id) init
-{
-	return [super init];
-}
-
-- (void) dealloc
-{
-	[super		dealloc];
-}
-
 - (void) awakeFromNib
 {
 	[[NSApplication sharedApplication]
@@ -62,8 +52,8 @@
 	// or pass it to our superclass for the other UI objects to process
 	bool	passToSuper = false;
 
-	if ( [self isAnyEmulatorDisplayingSheets] ||
-			[[thePrefsEditor window] isVisible] || ! [self isAnyEmulatorRunning] )
+	if ( [[theEmulator window] attachedSheet] ||
+			[[thePrefsEditor window] isVisible] || ! [theEmulator isRunning] )
 		passToSuper = true;
 
 	if ( [[theEmulator screen] isFullScreen] )
@@ -91,8 +81,6 @@
 
 - (NSApplicationTerminateReply) applicationShouldTerminate: (NSApplication *)app
 {
-	const char *stillRunningMessage;
-
 	if ( [thePrefsEditor hasEdited] )
 		if ( ChoiceAlert("Preferences have been edited",
 									"Save changes", "Quit") )
@@ -119,10 +107,9 @@
 		[[thePrefsEditor window] performClose: self];
 
 
-	if ( [self emulatorCreatedCount] > 0 )
+	if ( [theEmulator uaeCreated] )
 	{
-		stillRunningMessage = "Emulator is still running\nExiting Basilisk may lose data";
-		if ( ! ChoiceAlert(stillRunningMessage, "Exit", "Continue") )
+		if ( ! ChoiceAlert("Emulator is still running\nExiting Basilisk may lose data", "Exit", "Continue") )
 			return NSTerminateCancel;				// NSTerminateLater?
 	}
 
@@ -247,32 +234,6 @@
 									   withApplication: @"TextEdit"] )
 			InfoSheet(@"Cannot open Versions.html with TextEdit",
 												[theEmulator window]);
-}
-
-
-- (BOOL) isAnyEmulatorDisplayingSheets
-{
-	if ( [[theEmulator window] attachedSheet] )
-		return TRUE;
-
-	return FALSE;
-}
-
-- (BOOL) isAnyEmulatorRunning
-{
-	if ( [theEmulator isRunning] )
-		return TRUE;
-
-	return FALSE;
-}
-
-- (short) emulatorCreatedCount
-{
-	short	count = 0;
-	if ( [theEmulator uaeCreated] )
-		++count;
-
-	return count;
 }
 
 @end

@@ -39,8 +39,4 @@
 - (IBAction) HelpToDo:		(id)sender;
 - (IBAction) HelpVersions:	(id)sender;
 
-- (BOOL)  isAnyEmulatorDisplayingSheets;
-- (BOOL)  isAnyEmulatorRunning;
-- (short) emulatorCreatedCount;		// If any emulator environments have been setup, count how many
-
 @end
