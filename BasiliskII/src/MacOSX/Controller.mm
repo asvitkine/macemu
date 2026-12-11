@@ -42,25 +42,16 @@
 
 - (id) init
 {
-#ifdef ENABLE_MULTIPLE
-	emulators  = [NSMutableArray new];
-#endif
 	return [super init];
 }
 
 - (void) dealloc
 {
-#ifdef ENABLE_MULTIPLE
-	[emulators	dealloc];
-#endif
 	[super		dealloc];
 }
 
 - (void) awakeFromNib
 {
-#ifdef ENABLE_MULTIPLE
-	[self NewEmulator: self];			// So the user gets something on screen
-#endif
 	[[NSApplication sharedApplication]
 		setDelegate: self];				// Enable applicationShouldTerminate
 }
@@ -100,7 +91,6 @@
 
 - (NSApplicationTerminateReply) applicationShouldTerminate: (NSApplication *)app
 {
-	short	count;
 	const char *stillRunningMessage;
 
 	if ( [thePrefsEditor hasEdited] )
@@ -129,14 +119,9 @@
 		[[thePrefsEditor window] performClose: self];
 
 
-	count = [self emulatorCreatedCount];
-
-	if ( count > 0 )
+	if ( [self emulatorCreatedCount] > 0 )
 	{
-		if ( count > 1 )
-			stillRunningMessage = "Emulators are still running\nExiting Basilisk may lose data";
-		else
-			stillRunningMessage = "Emulator is still running\nExiting Basilisk may lose data";
+		stillRunningMessage = "Emulator is still running\nExiting Basilisk may lose data";
 		if ( ! ChoiceAlert(stillRunningMessage, "Exit", "Continue") )
 			return NSTerminateCancel;				// NSTerminateLater?
 	}
@@ -150,31 +135,10 @@
 - (void) dispatchKeyEvent: (NSEvent *)event
 					 type: (NSEventType)type
 {
-	EmulatorView	*view;
-
-#ifdef ENABLE_MULTIPLE
-	// We need to work out what window's Emulator should receive these messages
-
-
-	int	tmp;
-
-	for ( tmp = 0; tmp < [emulators count], ++tmp )
-	{
-		theEmulator = [emulators objectAtIndex: tmp];
-		view = [theEmulator screen];
-
-		if ( [ theEmulator isRunning ] &&
-				( [[theEmulator window] isKeyWindow] || [view isFullScreen] ) )
-			break;
-	}
-	
-	if ( tmp < [emulators count] )		// i.e. if we exited the for loop
-#else
-	view = [theEmulator screen];
+	EmulatorView	*view = [theEmulator screen];
 
 	if ( [theEmulator isRunning] &&
 				( [[theEmulator window] isKeyWindow] || [view isFullScreen] ) )
-#endif
 	{
 		D(NSLog(@"Got a key event - %d\n", [event keyCode]));
 		switch ( type )
@@ -203,34 +167,11 @@
 - (void) dispatchEvent: (NSEvent *)event
 				  type: (NSEventType)type				
 {
-	EmulatorView	*view;
-	BOOL			fullScreen;
-
-#ifdef ENABLE_MULTIPLE
-	// We need to work out what window's Emulator should receive these messages
-
-
-	int	tmp;
-
-	for ( tmp = 0; tmp < [emulators count], ++tmp )
-	{
-		theEmulator = [emulators objectAtIndex: tmp];
-		view = [theEmulator screen];
-		fullScreen = [view isFullScreen];
-
-		if ( [theEmulator isRunning] &&
-				( fullScreen || [[theEmulator window] isMainWindow] ) )
-			break;
-	}
-	
-	if ( tmp < [emulators count] )		// i.e. if we exited the for loop
-#else
-	view = [theEmulator screen];
-	fullScreen = [view isFullScreen];
+	EmulatorView	*view = [theEmulator screen];
+	BOOL			fullScreen = [view isFullScreen];
 
 	if ( [theEmulator isRunning] &&
 				( fullScreen || [[theEmulator window] isMainWindow] ) )
-#endif
 	{
 		if ( fullScreen || [view mouseInView: event] )
 		{
@@ -309,64 +250,9 @@
 }
 
 
-// Menu items which for managing more than one window
-
-#ifdef ENABLE_MULTIPLE
-
-- (IBAction) NewEmulator: (id)sender
-{
-	NSString	*title;
-
-	if ( ! [NSBundle loadNibNamed:@"Win512x342" owner:self] )
-	{
-		NSLog(@"%s - LoadNibNamed@Win512x342 failed", __PRETTY_FUNCTION__);
-		return;
-	}
-
-	if ( theEmulator == nil)
-	{
-		NSLog(@"%s - Newly created emulator's NIB stuff not fully linked?", __PRETTY_FUNCTION__);
-		return;
-	}
-
-	[emulators addObject: theEmulator];
-	title = [NSString localizedStringWithFormat:@"BasiliskII Emulator %d", [emulators count]];
-	[theEmulator -> win setTitle: title];
-}
-
-- (IBAction) PauseAll: (id)sender
-{
-	[emulators makeObjectsPerformSelector:@selector(Suspend:)
-							   withObject:self];
-}
-
-- (IBAction) RunAll: (id)sender
-{
-	[emulators makeObjectsPerformSelector:@selector(Resume:)
-							   withObject:self];
-}
-
-- (IBAction) TerminateAll: (id)sender
-{
-	[emulators makeObjectsPerformSelector:@selector(Terminate:)
-							   withObject:self];
-}
-
-#endif
-
 - (BOOL) isAnyEmulatorDisplayingSheets
 {
-#ifdef ENABLE_MULTIPLE
-	int	tmp;
-
-	for ( tmp = 0; tmp < [emulators count], ++tmp )
-		if ( [[[emulators objectAtIndex: tmp] window] attachedSheet] )
-			break;
-	
-	if ( tmp < [emulators count] )		// i.e. if we exited the for loop
-#else
 	if ( [[theEmulator window] attachedSheet] )
-#endif
 		return TRUE;
 
 	return FALSE;
@@ -374,17 +260,7 @@
 
 - (BOOL) isAnyEmulatorRunning
 {
-#ifdef ENABLE_MULTIPLE
-	int	tmp;
-
-	for ( tmp = 0; tmp < [emulators count], ++tmp )
-		if ( [[emulators objectAtIndex: tmp] isRunning] )
-			break;
-	
-	if ( tmp < [emulators count] )		// i.e. if we exited the for loop
-#else
 	if ( [theEmulator isRunning] )
-#endif
 		return TRUE;
 
 	return FALSE;
@@ -393,16 +269,8 @@
 - (short) emulatorCreatedCount
 {
 	short	count = 0;
-#ifdef ENABLE_MULTIPLE
-	int		tmp;
-
-	for ( tmp = 0; tmp < [emulators count], ++tmp )
-		if ( [[emulators objectAtIndex: tmp] uaeCreated] )
-			++count;
-#else
 	if ( [theEmulator uaeCreated] )
 		++count;
-#endif
 
 	return count;
 }
