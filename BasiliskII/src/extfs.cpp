@@ -265,13 +265,62 @@ static uint8 macroman_upper(uint8 c)
 	}
 }
 
+static bool is_dbcs_lead_byte(int32 enc, uint8 c)
+{
+	if (enc == 1) // MacJapanese (Shift-JIS)
+		return (c >= 0x81 && c <= 0x9f) || (c >= 0xe0 && c <= 0xfc);
+	if (enc == 2 || enc == 3 || enc == 25) // MacChineseTrad / MacKorean / MacChineseSimp
+		return (c >= 0x81 && c <= 0xfe);
+	return false;
+}
+
+static size_t truncate_guest_len(const char *s, size_t max_len, int32 enc)
+{
+	size_t i = 0;
+	while (i < max_len && s[i] != 0) {
+		if (is_dbcs_lead_byte(enc, (uint8)s[i]) && s[i + 1] != 0) {
+			if (i + 2 > max_len)
+				break;
+			i += 2;
+		} else {
+			i++;
+		}
+	}
+	return i;
+}
+
 static bool macroman_iequals(const char *a, const char *b)
 {
+	int32 enc = PrefsFindInt32("name_encoding");
+	if (enc == 0) {
+		while (*a && *b) {
+			if (macroman_upper((uint8)*a) != macroman_upper((uint8)*b))
+				return false;
+			a++;
+			b++;
+		}
+		return *a == *b;
+	}
 	while (*a && *b) {
-		if (macroman_upper((uint8)*a) != macroman_upper((uint8)*b))
-			return false;
-		a++;
-		b++;
+		uint8 ca = (uint8)*a;
+		uint8 cb = (uint8)*b;
+		bool la = is_dbcs_lead_byte(enc, ca) && a[1] != 0;
+		bool lb = is_dbcs_lead_byte(enc, cb) && b[1] != 0;
+		if (la || lb) {
+			if (!la || !lb || ca != cb || (uint8)a[1] != (uint8)b[1])
+				return false;
+			a += 2;
+			b += 2;
+		} else {
+			if (ca >= 'a' && ca <= 'z')
+				ca = (uint8)(ca - ('a' - 'A'));
+			if (cb >= 'a' && cb <= 'z')
+				cb = (uint8)(cb - ('a' - 'A'));
+			if (ca != cb)
+				return false;
+			a++;
+			b++;
+		}
 	}
 	return *a == *b;
 }
@@ -373,9 +422,11 @@ static bool has_sibling_guest_collision(FSItem *parent, const char *candidate, c
 
 static void make_unique_guest_name(const char *raw_guest, FSItem *parent, const char *host_name, char out_guest[32])
 {
+	int32 enc = PrefsFindInt32("name_encoding");
 	const char *src = (raw_guest && raw_guest[0]) ? raw_guest : "?";
-	strncpy(out_guest, src, 31);
-	out_guest[31] = 0;
+	size_t base_len = truncate_guest_len(src, 31, enc);
+	memcpy(out_guest, src, base_len);
+	out_guest[base_len] = 0;
 
 	if (!has_sibling_guest_collision(parent, out_guest, host_name))
 		return;
@@ -394,7 +445,7 @@ static void make_unique_guest_name(const char *raw_guest, FSItem *parent, const 
 		snprintf(suffix, sizeof(suffix), "#%u", idx);
 		size_t suffix_len = strlen(suffix);
 		size_t max_stem = (31 > suffix_len + ext_len) ? (31 - suffix_len - ext_len) : 0;
-		size_t copy_stem = (stem_src_len < max_stem) ? stem_src_len : max_stem;
+		size_t copy_stem = truncate_guest_len(src, (stem_src_len < max_stem) ? stem_src_len : max_stem, enc);
 		memcpy(out_guest, src, copy_stem);
 		memcpy(out_guest + copy_stem, suffix, suffix_len);
 		if (ext_len)
@@ -424,8 +475,9 @@ static FSItem *create_fsitem(const char *name, const char *guest_name, FSItem *p
 	size_t name_len = strlen(name);
 	p->name = new char[name_len + 1];
 	memcpy(p->name, name, name_len + 1);
-	strncpy(p->guest_name, guest_name, 31);
-	p->guest_name[31] = 0;
+	size_t guest_len = truncate_guest_len(guest_name, 31, PrefsFindInt32("name_encoding"));
+	memcpy(p->guest_name, guest_name, guest_len);
+	p->guest_name[guest_len] = 0;
 	p->mtime = 0;
 	p->cache_dircount = -1;
 	p->retired = false;
@@ -560,14 +612,15 @@ static void calc_fork_sizes(off_t raw_size, uint32 &logical_out, uint32 &physica
 		physical_out = 0;
 		return;
 	}
-	if (raw_size > (off_t)0x7fffffff)
-		logical_out = 0x7fffffff;
-	else
-		logical_out = (uint32)raw_size;
-	if (logical_out > 0x7fffc000U)
-		physical_out = 0x7fffc000U;
-	else
-		physical_out = (logical_out + (AL_BLK_SIZE - 1)) & ~(uint32)(AL_BLK_SIZE - 1);
+	// Keep both logical and rounded physical sizes within positive SInt32 with logical <= physical
+	const uint32 max_aligned = 0x7fffc000U;
+	if ((int64)raw_size >= (int64)max_aligned) {
+		logical_out = max_aligned;
+		physical_out = max_aligned;
+		return;
+	}
+	logical_out = (uint32)raw_size;
+	physical_out = (logical_out + (AL_BLK_SIZE - 1)) & ~(uint32)(AL_BLK_SIZE - 1);
 }
 
 
@@ -1568,6 +1621,8 @@ static int16 fs_get_vol_info(uint32 pb, bool hfs, uint32 vcb)
 // Get extended information about a volume (XVolumeParam)
 static int16 fs_x_get_vol_info(uint32 pb, uint32 vcb)
 {
+	if (ReadMacInt16(pb + ioXVersion) != 0)
+		return paramErr;
 	int16 err = fs_get_vol_info(pb, true, vcb);
 	if (err != noErr)
 		return err;
@@ -1737,11 +1792,14 @@ static int16 get_indexed_item_in_dir(uint32 pb, uint32 dirID, int16 dir_index, b
 		struct stat entry_st;
 		if (!is_visible_dirent(dir_path, de, &entry_st))
 			continue;
+		// Populate in readdir order so #N disambiguation is invariant to reverse indexing
+		FSItem *item = find_fsitem(de->d_name, p);
 		if (files_only && !S_ISREG(entry_st.st_mode))
 			continue;
 		seen++;
 		if (seen == dir_index) {
 			out_st = entry_st;
+			out_item = item;
 			break;
 		}
 	}
@@ -1753,7 +1811,6 @@ static int16 get_indexed_item_in_dir(uint32 pb, uint32 dirID, int16 dir_index, b
 	strncpy(full_path, dir_path, MAX_PATH_LENGTH - 1);
 	full_path[MAX_PATH_LENGTH - 1] = 0;
 	add_path_comp(de->d_name);
-	out_item = find_fsitem(de->d_name, p);
 	closedir(d);
 	return noErr;
 }
@@ -2314,7 +2371,7 @@ static int16 fs_get_fpos(uint32 pb)
 	off_t raw_pos = lseek(fd, 0, SEEK_CUR);
 	if (raw_pos < 0)
 		return ioErr;
-	uint32 pos = (raw_pos > (off_t)0x7fffffff) ? 0x7fffffffU : (uint32)raw_pos;
+	uint32 pos = ((int64)raw_pos > (int64)0x7fffffff) ? 0x7fffffffU : (uint32)raw_pos;
 	WriteMacInt32(fcb + fcbCrPs, pos);
 	WriteMacInt32(pb + ioPosOffset, pos);
 	return noErr;
@@ -2358,7 +2415,7 @@ static int16 fs_set_fpos(uint32 pb)
 			break;
 	}
 	off_t raw_pos = lseek(fd, 0, SEEK_CUR);
-	uint32 pos = (raw_pos > 0) ? ((raw_pos > (off_t)0x7fffffff) ? 0x7fffffffU : (uint32)raw_pos) : 0;
+	uint32 pos = (raw_pos > 0) ? (((int64)raw_pos > (int64)0x7fffffff) ? 0x7fffffffU : (uint32)raw_pos) : 0;
 	WriteMacInt32(fcb + fcbCrPs, pos);
 	WriteMacInt32(pb + ioPosOffset, pos);
 	return noErr;
@@ -2434,7 +2491,7 @@ static void finish_fcb_pos(uint32 pb, uint32 fcb, int fd, ssize_t actual)
 {
 	WriteMacInt32(pb + ioActCount, actual >= 0 ? (uint32)actual : 0);
 	off_t raw_pos = lseek(fd, 0, SEEK_CUR);
-	uint32 pos = (raw_pos > 0) ? ((raw_pos > (off_t)0x7fffffff) ? 0x7fffffffU : (uint32)raw_pos) : 0;
+	uint32 pos = (raw_pos > 0) ? (((int64)raw_pos > (int64)0x7fffffff) ? 0x7fffffffU : (uint32)raw_pos) : 0;
 	WriteMacInt32(fcb + fcbCrPs, pos);
 	WriteMacInt32(pb + ioPosOffset, pos);
 }
@@ -2487,10 +2544,16 @@ static int16 fs_write(uint32 pb)
 	if (actual > 0) {
 		struct stat st;
 		if (fstat(fd, &st) == 0) {
+			uint32 old_eof = ReadMacInt32(fcb + fcbEOF);
 			uint32 file_log, file_phy;
 			calc_fork_sizes(st.st_size, file_log, file_phy);
 			WriteMacInt32(fcb + fcbEOF, file_log);
 			WriteMacInt32(fcb + fcbPLen, file_phy);
+			if (file_log != old_eof) {
+				M68kRegisters r;
+				r.d[0] = ReadMacInt16(pb + ioRefNum);
+				Execute68k(fs_data + fsAdjustEOF, &r);
+			}
 		}
 	}
 	if (actual != (ssize_t)req_count)
@@ -2623,7 +2686,7 @@ static int16 fs_rename(uint32 pb, uint32 dirID)
 
 	// Resolve new name relative to the existing item's parent directory
 	Mac2Mac_memcpy(fs_data + fsPB, pb, SIZEOF_IOParam);
-	if (ReadMacInt16(pb + ioVRefNum) == 0 && src.vcb != 0)
+	if (src.vcb != 0)
 		WriteMacInt16(fs_data + fsPB + ioVRefNum, ReadMacInt16(src.vcb + vcbVRefNum));
 	WriteMacInt32(fs_data + fsPB + ioNamePtr, new_name_ptr);
 	ResolvedPath dst;
@@ -2652,8 +2715,22 @@ static int16 fs_rename(uint32 pb, uint32 dirID)
 	get_path_for_fsitem_buf(fs_item->parent, new_path);
 	add_path_component(new_path, new_host);
 
-	if (dst.item != fs_item && access(new_path, F_OK) == 0)
-		return dupFNErr;
+	if (dst.item != fs_item) {
+		if (access(new_path, F_OK) == 0)
+			return dupFNErr;
+	} else if (strcmp(old_path, new_path) != 0) {
+		// On case-sensitive filesystems, a case-only guest rename must not overwrite
+		// another existing host file (e.g. a colliding sibling exposed as "FOO#2")
+		for (FSItem *c = fs_item->parent->first_child; c != NULL; c = c->next_sibling) {
+			if (c != fs_item && strcmp(c->name, new_host) == 0)
+				return dupFNErr;
+		}
+#ifndef WIN32
+		struct stat dst_st;
+		if (lstat(new_path, &dst_st) == 0 && (dst_st.st_dev != src_st.st_dev || dst_st.st_ino != src_st.st_ino))
+			return dupFNErr;
+#endif
+	}
 
 	if (strcmp(old_path, new_path) != 0) {
 		if (!extfs_rename(old_path, new_path))
@@ -2695,7 +2772,7 @@ static int16 fs_cat_move(uint32 pb)
 
 	// Find destination directory
 	Mac2Mac_memcpy(fs_data + fsPB, pb, SIZEOF_IOParam);
-	if (ReadMacInt16(pb + ioVRefNum) == 0 && src.vcb != 0)
+	if (src.vcb != 0)
 		WriteMacInt16(fs_data + fsPB + ioVRefNum, ReadMacInt16(src.vcb + vcbVRefNum));
 	WriteMacInt32(fs_data + fsPB + ioNamePtr, ReadMacInt32(pb + ioNewName));
 	FSItem *new_dir_item;
