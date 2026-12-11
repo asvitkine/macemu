@@ -347,19 +347,19 @@ bool ether_init(void)
 		if (slirp_init() < 0) {
 			snprintf(str, sizeof(str), "%s", GetString(STR_SLIRP_NO_DNS_FOUND_WARN));
 			WarningAlert(str);
-			return false;
+			goto open_error;
 		}
 
 		// Open slirp output pipe
 		int fds[2];
 		if (pipe(fds) < 0)
-			return false;
+			goto open_error;
 		fd = fds[0];
 		slirp_output_fd = fds[1];
 
 		// Open slirp input pipe
 		if (pipe(slirp_input_fds) < 0)
-			return false;
+			goto open_error;
 
 		// Set up port redirects
 		slirp_add_redirs();
@@ -390,34 +390,36 @@ bool ether_init(void)
 
 		if(slave_dev.size() == 0) {
 			WarningAlert("No network device specified.");
-			return false;
+			goto open_error;
 		}
 
-		return open_ether_helper(slave_dev);
+		if (!open_ether_helper(slave_dev))
+			goto open_error;
+		return true;
 	}
 
 #endif
 	}
 
 #ifdef HAVE_LIBVDEPLUG
-	//vde switch information
-	int port = 0;
-	char *init_group = NULL;
-	mode_t mode = 0700;
-
-	struct vde_open_args args = {
-		.port = port,
-		.group = init_group,
-		.mode = mode,
-	};
-
 	if (net_if_type == NET_IF_VDE) {
+		// vde switch information
+		int port = 0;
+		char *init_group = NULL;
+		mode_t mode = 0700;
+
+		struct vde_open_args args = {
+			.port = port,
+			.group = init_group,
+			.mode = mode,
+		};
+
 		/* calling vde open to open the vde connection to the vde switch */
 		vde_conn = vde_open(vde_sock, (char *)"macemu", &args);
 
 		if (!vde_conn) {
 			D(bug("VDE open failed\n"));
-			return -1;
+			goto open_error;
 		} else {
 			/* for select/poll when this fd receive data, there are
 			 * packets to recv(call vde_recv) */
@@ -480,11 +482,13 @@ bool ether_init(void)
 
 	// Set nonblocking I/O
 #ifdef USE_FIONBIO
-	int nonblock = 1;
-	if (ioctl(fd, FIONBIO, &nonblock) < 0) {
-		snprintf(str, sizeof(str), GetString(STR_BLOCKING_NET_SOCKET_WARN), strerror(errno));
-		WarningAlert(str);
-		goto open_error;
+	{
+		int nonblock = 1;
+		if (ioctl(fd, FIONBIO, &nonblock) < 0) {
+			snprintf(str, sizeof(str), GetString(STR_BLOCKING_NET_SOCKET_WARN), strerror(errno));
+			WarningAlert(str);
+			goto open_error;
+		}
 	}
 #else
 	val = fcntl(fd, F_GETFL, 0);
@@ -552,6 +556,7 @@ open_error:
 		close(slirp_output_fd);
 		slirp_output_fd = -1;
 	}
+	net_if_type = -1;
 	return false;
 }
 
@@ -570,8 +575,10 @@ void ether_exit(void)
 		execute_network_script("down");
 
 	// Free TUN/TAP device name
-	if (net_if_name)
+	if (net_if_name) {
 		free(net_if_name);
+		net_if_name = NULL;
+	}
 
 	// Close sheep_net device
 	if (fd > 0)
@@ -579,20 +586,29 @@ void ether_exit(void)
 	fd = -1;
 
 	// Close slirp input buffer
-	if (slirp_input_fds[0] >= 0)
+	if (slirp_input_fds[0] >= 0) {
 		close(slirp_input_fds[0]);
-	if (slirp_input_fds[1] >= 0)
+		slirp_input_fds[0] = -1;
+	}
+	if (slirp_input_fds[1] >= 0) {
 		close(slirp_input_fds[1]);
+		slirp_input_fds[1] = -1;
+	}
 
 	// Close slirp output buffer
-	if (slirp_output_fd > 0)
+	if (slirp_output_fd >= 0) {
 		close(slirp_output_fd);
+		slirp_output_fd = -1;
+	}
 
 #ifdef HAVE_LIBVDEPLUG
 	// Close vde_connection
-	if (net_if_type == NET_IF_VDE)
+	if (net_if_type == NET_IF_VDE && vde_conn) {
 		vde_close(vde_conn);
+		vde_conn = NULL;
+	}
 #endif
+	net_if_type = -1;
 #if STATISTICS
 	// Show statistics
 	printf("%ld messages put on write queue\n", num_wput);
@@ -638,6 +654,8 @@ void EtherInit(void)
 // Exit ethernet
 void EtherExit(void)
 {
+	if (!net_open)
+		return;
 	ether_exit();
 	net_open = false;
 }
@@ -950,7 +968,12 @@ bool ether_start_udp_thread(int socket_fd)
 		stop_thread();
 	}
 	udp_fd = socket_fd;
-	return start_thread();
+	if (!start_thread()) {
+		stop_thread();
+		udp_fd = -1;
+		return false;
+	}
+	return true;
 }
 
 
