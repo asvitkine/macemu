@@ -162,6 +162,7 @@ static bool net_open = false;				// Flag: initialization succeeded, network devi
 static uint8 ether_addr[6];					// Our Ethernet address
 #if SUPPORTS_UDP_TUNNEL
 static bool udp_tunnel = false;				// Flag: tunnelling AppleTalk over UDP
+static bool udp_appletalk_only = false;		// Flag: only AppleTalk is tunnelled, other packets use the Ethernet device
 static int udp_socket = -1;					// Socket for tunnelling AppleTalk over UDP
 static uint16 udp_port;						// UDP port of all tunnel peers
 #endif
@@ -654,9 +655,51 @@ enum {
  *  address is encoded in the 'B' '2' destination MAC, or broadcast
  */
 
+// Get local IP address that broadcasts are sent from (0 if unknown)
+static uint32 udp_broadcast_source_ip(void)
+{
+	uint32 ip = INADDR_ANY;
+	int s = socket(PF_INET, SOCK_DGRAM, 0);
+	if (s < 0)
+		return ip;
+	int on = 1;
+	setsockopt(s, SOL_SOCKET, SO_BROADCAST, &on, sizeof(on));
+
+	// Connecting a UDP socket sends nothing, it only selects the route
+	struct sockaddr_in sa;
+	memset(&sa, 0, sizeof(sa));
+	sa.sin_family = AF_INET;
+	sa.sin_addr.s_addr = htonl(INADDR_BROADCAST);
+	sa.sin_port = htons(udp_port);
+	if (connect(s, (struct sockaddr *)&sa, sizeof(sa)) == 0) {
+		socklen_t sa_length = sizeof(sa);
+		if (getsockname(s, (struct sockaddr *)&sa, &sa_length) == 0)
+			ip = ntohl(sa.sin_addr.s_addr);
+	}
+	close(s);
+	return ip;
+}
+
+// Check whether Ethernet packet is AppleTalk (DDP or AARP, Phase 1 or 2)
+static bool is_apple_talk_packet(const uint8 *p, int len)
+{
+	if (len < 14)
+		return false;
+	uint16 type = (p[12] << 8) | p[13];
+	if (type == 0x809b || type == 0x80f3)
+		return true;
+	if (type <= 1500 && len >= 22 && p[14] == 0xaa && p[15] == 0xaa && p[16] == 0x03) {
+		static const uint8 ddp_snap[5] = {0x08, 0x00, 0x07, 0x80, 0x9b};
+		static const uint8 aarp_snap[5] = {0x00, 0x00, 0x00, 0x80, 0xf3};
+		return memcmp(p + 17, ddp_snap, 5) == 0 || memcmp(p + 17, aarp_snap, 5) == 0;
+	}
+	return false;
+}
+
 // Open UDP socket and derive our Ethernet address from our IP address
 static bool ether_udp_init(void)
 {
+	udp_appletalk_only = false;
 	udp_port = PrefsFindInt32("udpport");
 
 	// Open UDP socket
@@ -683,14 +726,33 @@ static bool ether_udp_init(void)
 	socklen_t sa_length = sizeof(sa);
 	getsockname(udp_socket, (struct sockaddr *)&sa, &sa_length);
 	uint32 udp_ip = sa.sin_addr.s_addr;
-	if (udp_ip == INADDR_ANY || udp_ip == INADDR_LOOPBACK) {
+	if (udp_ip == htonl(INADDR_ANY) || udp_ip == htonl(INADDR_LOOPBACK)) {
 		char name[256];
-		gethostname(name, sizeof(name));
-		struct hostent *local = gethostbyname(name);
-		if (local)
-			udp_ip = *(uint32 *)local->h_addr_list[0];
+		if (gethostname(name, sizeof(name)) == 0) {
+			name[sizeof(name) - 1] = '\0';
+			struct hostent *local = gethostbyname(name);
+			if (local && local->h_addrtype == AF_INET && local->h_addr_list && local->h_addr_list[0] && local->h_length == sizeof(uint32))
+				memcpy(&udp_ip, local->h_addr_list[0], sizeof(udp_ip));
+		}
 	}
 	udp_ip = ntohl(udp_ip);
+
+	// Host name resolves to loopback (127.0.1.1 on Debian)? Use the broadcast source address
+	if (udp_ip == INADDR_ANY || (udp_ip >> 24) == 127) {
+		uint32 ip = udp_broadcast_source_ip();
+		if (ip != INADDR_ANY && (ip >> 24) != 127)
+			udp_ip = ip;
+		else
+			printf("WARNING: Cannot find this host's IP address, other hosts may not reach it through the UDP tunnel\n");
+	}
+
+	// Tunnel only AppleTalk, other packets through the Ethernet device?
+	if (PrefsFindBool("udpappletalkonly")) {
+		if (ether_init())
+			udp_appletalk_only = true;
+		else
+			printf("WARNING: Cannot open the Ethernet device, tunnelling all packets over UDP\n");
+	}
 
 	// Construct dummy Ethernet address from local IP address
 	ether_addr[0] = 'B';
@@ -708,6 +770,10 @@ static bool ether_udp_init(void)
 
 	// Start thread for packet reception
 	if (!ether_start_udp_thread(udp_socket)) {
+		if (udp_appletalk_only) {
+			ether_exit();
+			udp_appletalk_only = false;
+		}
 		close(udp_socket);
 		udp_socket = -1;
 		return false;
@@ -723,6 +789,10 @@ static void ether_udp_exit(void)
 		ether_stop_udp_thread();
 		close(udp_socket);
 		udp_socket = -1;
+	}
+	if (udp_appletalk_only) {
+		ether_exit();
+		udp_appletalk_only = false;
 	}
 	udp_tunnel = false;
 }
@@ -752,7 +822,7 @@ static int16 ether_udp_write(uint8 *packet, int len)
 	// Extract destination address
 	uint32 dest_ip;
 	if (packet[0] == 'B' && packet[1] == '2')
-		dest_ip = (packet[2] << 24) | (packet[3] << 16) | (packet[4] << 8) | packet[5];
+		dest_ip = ((uint32)packet[2] << 24) | ((uint32)packet[3] << 16) | ((uint32)packet[4] << 8) | packet[5];
 	else if (is_apple_talk_broadcast(packet) || is_ethernet_broadcast(packet))
 		dest_ip = INADDR_BROADCAST;
 	else
@@ -1036,7 +1106,8 @@ static int16 ether_do_write(uint32 arg)
 		len += 2;
 	}
 #endif
-	len += ether_arg_to_buffer(arg, p);
+	const int frame_len = ether_arg_to_buffer(arg, p);
+	len += frame_len;
 
 #if MONITOR
 	bug("Sending Ethernet packet:\n");
@@ -1048,8 +1119,8 @@ static int16 ether_do_write(uint32 arg)
 
 	// Transmit packet
 #if defined(SHEEPSHAVER) && SUPPORTS_UDP_TUNNEL
-	if (udp_tunnel)
-		return ether_udp_write(packet, len);
+	if (udp_tunnel && (!udp_appletalk_only || is_apple_talk_packet(p, frame_len)))
+		return ether_udp_write(p, frame_len);
 #endif
 #ifdef HAVE_SLIRP
 	if (net_if_type == NET_IF_SLIRP) {
@@ -1296,11 +1367,17 @@ void ether_do_interrupt(void)
 	// Read packets from the UDP tunnel socket
 	while (udp_fd >= 0) {
 		length = recv(udp_fd, Mac2HostAddr(packet), 1514, 0);
-		if (length < 14)
+		if (length < 0)
 			break;
+		if (length < 14)
+			continue;
 
 		// Drop packets sent by us
 		if (memcmp(Mac2HostAddr(packet) + 6, ether_addr, 6) == 0)
+			continue;
+
+		// Only AppleTalk comes through the tunnel in hybrid mode
+		if (udp_appletalk_only && !is_apple_talk_packet(Mac2HostAddr(packet), length))
 			continue;
 
 #if MONITOR

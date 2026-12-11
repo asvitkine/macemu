@@ -542,7 +542,6 @@ static void bind_sensitivity(const char *source_name, const char *target_name, G
 	g_object_bind_property(source, "active", target, "sensitive", GBindingFlags(flags | G_BINDING_SYNC_CREATE));
 }
 
-#ifndef SHEEPSHAVER
 // The Ethernet interface is used unless all packets are tunnelled over UDP
 static void cb_udp_ether_sensitivity(GtkToggleButton *, gpointer)
 {
@@ -550,7 +549,6 @@ static void cb_udp_ether_sensitivity(GtkToggleButton *, gpointer)
 	bool appletalk_only = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(gtk_builder_get_object(builder, "udpappletalkonly")));
 	gtk_widget_set_sensitive(GTK_WIDGET(gtk_builder_get_object(builder, "ether")), !tunnel || appletalk_only);
 }
-#endif
 
 static void set_file_menu(GtkApplication *app)
 {
@@ -654,10 +652,6 @@ bool PrefsEditor(void)
 #ifdef SHEEPSHAVER
 	hide_widget("scsi-expander");
 	bind_sensitivity("jit", "jitfpu");
-	hide_widget("udptunnel");
-	hide_widget("udpport");
-	hide_widget("udpport-label");
-	hide_widget("udpappletalkonly");
 	hide_widget("cpu");
 	hide_widget("cpu-label");
 	hide_widget("modelid");
@@ -670,17 +664,17 @@ bool PrefsEditor(void)
 #else
 	hide_widget("gfxaccel");
 	hide_widget("jit68k");
-	bind_sensitivity("udptunnel", "udpport");
-	bind_sensitivity("udptunnel", "udpappletalkonly");
 	bind_sensitivity("jit", "jitfpu");
 	bind_sensitivity("jit", "jitlazyflush");
 	bind_sensitivity("jit", "jitcachesize");
 	bind_sensitivity("jit", "jitcachesize-label");
 	bind_sensitivity("jit", "jitinline");
+#endif
+	bind_sensitivity("udptunnel", "udpport");
+	bind_sensitivity("udptunnel", "udpappletalkonly");
 	g_signal_connect(gtk_builder_get_object(builder, "udptunnel"), "toggled", G_CALLBACK(cb_udp_ether_sensitivity), NULL);
 	g_signal_connect(gtk_builder_get_object(builder, "udpappletalkonly"), "toggled", G_CALLBACK(cb_udp_ether_sensitivity), NULL);
 	cb_udp_ether_sensitivity(NULL, NULL);
-#endif
 	if (!is_jit_capable())
 		gtk_widget_set_sensitive(GTK_WIDGET(gtk_builder_get_object(builder, "jit-pane")), false);
 	GList *glist_serial = add_serial_names();
@@ -688,7 +682,6 @@ bool PrefsEditor(void)
 	add_combo_box_values(glist_serial, "serialb");
 	GList *glist_ether = add_ether_names();
 	add_combo_box_values(glist_ether, "ether");
-	bind_sensitivity("udptunnel", "udpport");
 
 	// Show window and enter main loop
 	gtk_widget_show(win);
