@@ -781,8 +781,10 @@ void ExtFSInit(void)
 	memcpy(p->name, volume_name, vol_len + 1);
 	memset(p->guest_name, 0, sizeof(p->guest_name));
 	const char *guest_vol = host_encoding_to_macroman(p->name);
-	strncpy(p->guest_name, guest_vol ? guest_vol : p->name, 27);
-	p->guest_name[27] = 0;
+	const char *guest_vol_src = guest_vol ? guest_vol : p->name;
+	size_t guest_vol_len = truncate_guest_len(guest_vol_src, 27, PrefsFindInt32("name_encoding"));
+	memcpy(p->guest_name, guest_vol_src, guest_vol_len);
+	p->guest_name[guest_vol_len] = 0;
 	cstr2pstr(VOLUME_NAME, p->guest_name, 27);
 	p->mtime = 0;
 	p->cache_dircount = -1;
@@ -1621,7 +1623,7 @@ static int16 fs_get_vol_info(uint32 pb, bool hfs, uint32 vcb)
 // Get extended information about a volume (XVolumeParam)
 static int16 fs_x_get_vol_info(uint32 pb, uint32 vcb)
 {
-	if (ReadMacInt16(pb + ioXVersion) != 0)
+	if (ReadMacInt32(pb + ioXVersion) != 0)
 		return paramErr;
 	int16 err = fs_get_vol_info(pb, true, vcb);
 	if (err != noErr)
@@ -1786,20 +1788,23 @@ static int16 get_indexed_item_in_dir(uint32 pb, uint32 dirID, int16 dir_index, b
 		return dirNFErr;
 	}
 
+	// On first indexed access to a directory, populate preceding entries in readdir order
+	// so reverse indexing (N..1) gets deterministic #N disambiguation without O(N^3) rescans
+	bool populate_preceding = (p->first_child == NULL);
 	struct dirent *de = NULL;
 	int seen = 0;
 	while ((de = readdir(d)) != NULL) {
 		struct stat entry_st;
 		if (!is_visible_dirent(dir_path, de, &entry_st))
 			continue;
-		// Populate in readdir order so #N disambiguation is invariant to reverse indexing
-		FSItem *item = find_fsitem(de->d_name, p);
+		if (populate_preceding)
+			find_fsitem(de->d_name, p);
 		if (files_only && !S_ISREG(entry_st.st_mode))
 			continue;
 		seen++;
 		if (seen == dir_index) {
 			out_st = entry_st;
-			out_item = item;
+			out_item = find_fsitem(de->d_name, p);
 			break;
 		}
 	}
@@ -2726,8 +2731,9 @@ static int16 fs_rename(uint32 pb, uint32 dirID)
 				return dupFNErr;
 		}
 #ifndef WIN32
-		struct stat dst_st;
-		if (lstat(new_path, &dst_st) == 0 && (dst_st.st_dev != src_st.st_dev || dst_st.st_ino != src_st.st_ino))
+		struct stat src_lst, dst_st;
+		if (lstat(old_path, &src_lst) == 0 && lstat(new_path, &dst_st) == 0 &&
+			(dst_st.st_dev != src_lst.st_dev || dst_st.st_ino != src_lst.st_ino))
 			return dupFNErr;
 #endif
 	}

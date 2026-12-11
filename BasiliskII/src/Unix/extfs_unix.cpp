@@ -321,7 +321,7 @@ uint32 get_rfork_size(const char *path)
 	close(fd);
 	if (size <= 0)
 		return 0;
-	return (size > (off_t)0x7fffffff) ? 0x7fffffffU : (uint32)size;
+	return ((int64)size > (int64)0x7fffffff) ? 0x7fffffffU : (uint32)size;
 }
 
 int open_rfork(const char *path, int flag)
