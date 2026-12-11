@@ -94,7 +94,11 @@ udpport 6066
 </PRE>
 
 (6066 is the default port; all copies on the network must use the same one).
-The "ethernet card description" is ignored in this mode. Each Ethernet frame
+The "ethernet card description" is ignored in this mode unless
+<CODE>udpappletalkonly true</CODE> is also set, which tunnels only AppleTalk
+packets over UDP while routing other traffic (such as TCP/IP) through the
+configured Ethernet device (for example, <CODE>ether slirp</CODE> for
+simultaneous Internet access). Each Ethernet frame
 is sent as a UDP datagram, to the peer's IP address or as an IP broadcast,
 which limits the network to the local IPv4 subnet, but it does work over
 Wi-Fi. Only one copy of SheepShaver or Basilisk II per IP address can use the
