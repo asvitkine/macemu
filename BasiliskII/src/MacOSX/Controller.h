@@ -23,14 +23,8 @@
 #import <Cocoa/Cocoa.h>
 #import "PrefsEditor.h"
 
-// If the application supports multiple windows,
-// ENABLE_MULTIPLE can be defined in config.h
-
 @interface Controller : NSApplication
 {
-#ifdef ENABLE_MULTIPLE
-	NSMutableArray			*emulators;		// Array of created Emulators
-#endif
 	IBOutlet Emulator		*theEmulator;
 	IBOutlet PrefsEditor	*thePrefsEditor;
 }
@@ -44,16 +38,5 @@
 - (IBAction) HelpHowTo:		(id)sender;
 - (IBAction) HelpToDo:		(id)sender;
 - (IBAction) HelpVersions:	(id)sender;
-
-#ifdef ENABLE_MULTIPLE
-- (IBAction) NewEmulator:	(id)sender;
-- (IBAction) PauseAll:		(id)sender;
-- (IBAction) RunAll:		(id)sender;
-- (IBAction) TerminateAll:	(id)sender;
-#endif
-
-- (BOOL)  isAnyEmulatorDisplayingSheets;
-- (BOOL)  isAnyEmulatorRunning;
-- (short) emulatorCreatedCount;		// If any emulator environments have been setup, count how many
 
 @end
