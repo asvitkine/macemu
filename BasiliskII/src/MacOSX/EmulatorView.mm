@@ -157,7 +157,6 @@ static int prevFlags;
 	int			i;
 	float		seconds;
 	NSDate		*startDate;
-	const char *method;
 
 	if ( ! drawView )
 	{
@@ -170,48 +169,26 @@ static int prevFlags;
 	[self lockFocus];
 	startDate = [NSDate date];
 	for (i = 1; i < 300; ++i )
-#ifdef NSBITMAP
-		[bitmap draw];
-#endif
-#ifdef CGIMAGEREF
 		cgDrawInto([self bounds], cgImgRep);
-#endif
-#ifdef CGDRAWBITMAP
-		[self CGDrawBitmap];
-#endif
 	seconds = -[startDate timeIntervalSinceNow];
 	[self unlockFocus];
 	drawView = YES;
 
-#ifdef NSBITMAP
-	method = "NSBITMAP";
-#endif
-#ifdef CGIMAGEREF
-	method = "CGIMAGEREF";
-#endif
-#ifdef CGDRAWBITMAP
-	method = "CGDRAWBITMAP";
-#endif
-
 	InfoSheet(@"Ran benchmark (300 screen redraws)",
 			  [NSString stringWithFormat:
-				@"%.2f seconds, %.3f frames per second (using %s implementation)",
-				seconds, i/seconds, method],
+				@"%.2f seconds, %.3f frames per second (using CGIMAGEREF implementation)",
+				seconds, i/seconds],
 			  @"Thanks", [self window]);
 }
 
 // Return a TIFF for a snapshot of the screen image
 - (NSData *) TIFFrep
 {
-#ifdef NSBITMAP
-	return [bitmap TIFFRepresentation];
-#else
 	NSBitmapImageRep	*b = [NSBitmapImageRep alloc];
 
 	b = [b initWithBitmapDataPlanes: (unsigned char **) &bitmap
 						 pixelsWide: x
 						 pixelsHigh: y
-  #ifdef CGIMAGEREF
 					  bitsPerSample: CGImageGetBitsPerComponent(cgImgRep)
 					samplesPerPixel: 3
 						   hasAlpha: NO
@@ -219,16 +196,6 @@ static int prevFlags;
 					 colorSpaceName: NSCalibratedRGBColorSpace
 						bytesPerRow: CGImageGetBytesPerRow(cgImgRep)
 					   bitsPerPixel: CGImageGetBitsPerPixel(cgImgRep)];
-  #endif
-  #ifdef CGDRAWBITMAP
-					  bitsPerSample: bps
-					samplesPerPixel: spp
-						   hasAlpha: hasAlpha
-						   isPlanar: isPlanar
-					 colorSpaceName: NSCalibratedRGBColorSpace
-						bytesPerRow: bytesPerRow
-					   bitsPerPixel: bpp];
-  #endif
 
     if ( ! b )
 	{
@@ -237,18 +204,9 @@ static int prevFlags;
 	}
 
 	return [b TIFFRepresentation];
-#endif
 }
 
 // Enable display of, and drawing into, the view
-#ifdef NSBITMAP
-- (void) readyToDraw: (NSBitmapImageRep *) theBitmap
-		  imageWidth: (short) width
-		 imageHeight: (short) height
-{
-	numBytes = [theBitmap bytesPerRow] * height;
-#endif
-#ifdef CGIMAGEREF
 - (void) readyToDraw: (CGImageRef) image
 			  bitmap: (void *) theBitmap
 		  imageWidth: (short) width
@@ -256,26 +214,6 @@ static int prevFlags;
 {
 	cgImgRep = image;
 	numBytes = CGImageGetBytesPerRow(image) * height;
-#endif
-#ifdef CGDRAWBITMAP
-- (void) readyToDraw: (void *) theBitmap
-			   width: (short) width
-			  height: (short) height
-				 bps: (short) bitsPerSample
-				 spp: (short) samplesPerPixel
-				 bpp: (short) bitsPerPixel
-				 bpr: (int)   bpr
-			isPlanar: (BOOL)  planar
-			hasAlpha: (BOOL)  alpha
-{
-	bps = bitsPerSample;
-	spp = samplesPerPixel;
-	bpp = bitsPerPixel;
-	bytesPerRow = bpr;
-	isPlanar = planar;
-	hasAlpha = alpha;
-	numBytes = bpr * height;
-#endif
 	D(NSLog(@"readyToDraw: theBitmap=%lx\n", theBitmap));
 
 	bitmap = theBitmap;
@@ -442,14 +380,8 @@ static NSPoint	mouse;			// Previous/current mouse location
 #if DEBUG
 - (void) randomise		// Draw some coloured snow in the bitmap
 {
-	unsigned char	*data,
+	unsigned char	*data = (unsigned char *) bitmap,
 					*pixel;
-
-  #ifdef NSBITMAP
-	data = [bitmap bitmapData];
-  #else
-	data = bitmap;
-  #endif
 
 	for ( int i = 0; i < 1000; ++i )
 	{
@@ -469,26 +401,12 @@ static NSPoint	mouse;			// Previous/current mouse location
 	[self randomise];
 #endif
 
-#ifdef NSBITMAP
-	NSRectClip(rect);
-	[bitmap draw];
-#endif
-#ifdef CGIMAGEREF
 	cgDrawInto(rect, cgImgRep);
-#endif
-#ifdef CGDRAWBITMAP
-	[self CGDrawBitmap];
-#endif
 }
 
 - (void) setTo: (int) val		// Set all of bitmap to val
 {
-	unsigned char	*data
-  #ifdef NSBITMAP
-							= [bitmap bitmapData];
-  #else
-							= (unsigned char *) bitmap;
-  #endif
+	unsigned char	*data = (unsigned char *) bitmap;
 
 	memset(data, val, (long unsigned)numBytes);
 }
@@ -507,30 +425,6 @@ static NSPoint	mouse;			// Previous/current mouse location
 // Extra drawing stuff
 //
 
-#ifdef CGDRAWBITMAP
-extern "C" void CGDrawBitmap(...);
-
-- (void) CGDrawBitmap
-{
-	CGContextRef	cgContext = (CGContextRef) [[NSGraphicsContext currentContext]
-												graphicsPort];
-	NSRect			rect = [self bounds];
-	CGRect			cgRect = {
-								{rect.origin.x, rect.origin.y},
-								{rect.size.width, rect.size.height}
-							 };
-
-	CGColorSpaceRef	colourSpace = CGColorSpaceCreateDeviceRGB();
-
-
-//	CGContextSetShouldAntialias(cgContext, NO);		// Seems to have no effect?
-
-	CGDrawBitmap(cgContext, cgRect, x, y, bps, spp, bpp,
-					bytesPerRow, isPlanar, hasAlpha, colourSpace, &bitmap);
-}
-#endif
-
-#ifdef CGIMAGEREF
 void
 cgDrawInto(NSRect rect, CGImageRef cgImgRep)
 {
@@ -545,6 +439,5 @@ cgDrawInto(NSRect rect, CGImageRef cgImgRep)
 
 	CGContextDrawImage(cgContext, cgRect, cgImgRep);
 }
-#endif
 
 @end

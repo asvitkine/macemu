@@ -20,28 +20,13 @@
  *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
  */
 
-#ifdef NSBITMAP
-#import <AppKit/NSBitmapImageRep.h>
-#endif
-
 #import <AppKit/NSView.h>
 
 
 @interface EmulatorView : NSView
 {
-#ifdef CGIMAGEREF
 	CGImageRef			cgImgRep;
-#endif
-#ifdef NSBITMAP
-	NSBitmapImageRep	*bitmap;
-#else
 	void				*bitmap;
-#endif
-#ifdef CGDRAWBITMAP
-	short				bps, spp, bpp;
-	int					bytesPerRow;
-	BOOL				isPlanar, hasAlpha;
-#endif
 	float				numBytes;
 
 	short				x, y;
@@ -59,28 +44,10 @@
 - (NSData *) TIFFrep;				// Used for snapshot function
 
 // Enable display of, and drawing into, the view
-#ifdef NSBITMAP
-- (void) readyToDraw: (NSBitmapImageRep *) theBitmap
-		  imageWidth: (short) width
-		 imageHeight: (short) height;
-#endif
-#ifdef CGIMAGEREF
 - (void) readyToDraw: (CGImageRef) image
 			  bitmap: (void *) theBitmap
 		  imageWidth: (short) width
 		 imageHeight: (short) height;
-#endif
-#ifdef CGDRAWBITMAP
-- (void) readyToDraw: (void *) theBitmap
-			   width: (short) width
-			  height: (short) height
-				 bps: (short) bitsPerSample
-				 spp: (short) samplesPerPixel
-				 bpp: (short) bitsPerPixel
-				 bpr: (int)   bpr
-			isPlanar: (BOOL)  planar
-			hasAlpha: (BOOL)  alpha;
-#endif
 
 - (void) disableDrawing;
 - (void) startedFullScreen: (CGDirectDisplayID) theDisplay;
@@ -97,12 +64,6 @@
 - (void) fullscreenMouseMove;
 - (BOOL) processMouseMove: (NSEvent *) event;
 
-#ifdef CGDRAWBITMAP
-- (void) CGDrawBitmap;
-#endif
-
-#ifdef CGIMAGEREF
 void cgDrawInto(NSRect rect, CGImageRef bitmap);
-#endif
 
 @end

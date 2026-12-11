@@ -326,20 +326,6 @@ extern string UserPrefsPath;	// from prefs_unix.cpp
 }
 
 
-// If we are not using the CGIMAGEREF drawing strategy,
-// then source bitmaps must be 32bits deep.
-
-- (short) testWinDepth: (int) newbpp
-{
-#ifdef CGIMAGEREF
-	return newbpp;
-#else
-	if ( newbpp != 32 )
-		WarningSheet(@"Sorry - In windowed mode, depth must be 32", panel);
-	return 32;
-#endif
-}
-
 // This is called when the screen/window,
 // width, height or depth is clicked.
 //
@@ -386,15 +372,10 @@ extern string UserPrefsPath;	// from prefs_unix.cpp
 
 		// If changing from full screen, use minimum screen resolutions
 		if ( display_type == DISPLAY_SCREEN )
-        {
 			newx = MIN_WIDTH, newy = MIN_HEIGHT;
-			newbpp = [self testWinDepth: newbpp];
-        }
 	}
 	else
 	{
-		newbpp = [self testWinDepth: newbpp];
-
 		// Check size is within ranges of MIN_WIDTH ... MAX_WIDTH
 		//							and MIN_HEIGHT ... MAX_HEIGHT
 		// ???

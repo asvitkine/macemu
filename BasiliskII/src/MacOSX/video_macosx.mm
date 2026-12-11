@@ -40,10 +40,6 @@
 #define VERBOSE 0
 #include "debug.h"
 
-#ifdef NSBITMAP
-#import <AppKit/NSBitmapImageRep.h>
-#endif
-
 #import <Foundation/NSString.h>				// Needed for NSLog(@"")
 #import "misc_macosx.h"						// WarningSheet() prototype
 
