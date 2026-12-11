@@ -75,7 +75,7 @@ links:
 	       Unix/Linux/scsi_linux.cpp Unix/Linux/NetDriver Unix/ether_unix.cpp \
 	       Unix/rpc.h Unix/rpc_unix.cpp Unix/ldscripts \
 	       Unix/tinyxml2.h Unix/tinyxml2.cpp Unix/disk_unix.h \
-	       Unix/disk_sparsebundle.cpp Unix/Darwin/mkstandalone \
+	       Unix/disk_sparsebundle.cpp \
 	       Unix/Darwin/pagezero.c Unix/Darwin/testlmem.sh \
 	       dummy/audio_dummy.cpp dummy/clip_dummy.cpp dummy/serial_dummy.cpp \
 	       dummy/prefs_editor_dummy.cpp dummy/scsi_dummy.cpp SDL slirp \
