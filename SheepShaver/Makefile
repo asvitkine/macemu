@@ -104,6 +104,7 @@ links:
 	    if [ -e "$$cur_link" ]; then rm -rf "$$cur_link"; fi ;\
 	    ln -sf "$$PREFIX$$SUB$(B2_TOPDIR)/src/$$i" $$cur_link 2>/dev/null; \
 	    if [ ! -L "$$cur_link" ]; then \
+	      rm -rf "$$cur_link"; \
 	      cp -fpR "$(B2_TOPDIR)/src/$$i" "$$cur_link"; \
 	    fi; \
 	  fi; \
