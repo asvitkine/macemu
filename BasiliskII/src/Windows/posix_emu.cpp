@@ -866,14 +866,12 @@ int my_stat( const char *path, struct my_stat *st )
 		result = 0;
 		my_errno = 0;
 	} else {
+		// Use _tstat64 so >= 2 GB files do not truncate 32-bit st_size.
 		LPCTSTR host_path = MRP(tpath.get());
-		result = _tstat( host_path, (struct _stat *)st );
-		if (result < 0 && errno == EOVERFLOW) {
-			struct _stat64 wide;
-			result = _tstat64(host_path, &wide);
-			if (result == 0)
-				copy_stat64(st, wide);
-		}
+		struct _stat64 wide;
+		result = _tstat64(host_path, &wide);
+		if (result == 0)
+			copy_stat64(st, wide);
 		if(result < 0) {
 			my_errno = errno;
 		} else {
@@ -890,14 +888,11 @@ int my_stat( const char *path, struct my_stat *st )
 int my_fstat( int fd, struct my_stat *st )
 {
 	DISABLE_ERRORS;
-	int result = _fstat( fd, (struct _stat *)st );
-	if (result < 0 && errno == EOVERFLOW) {
-		// Recover open-file metadata without overflowing the CRT's 32-bit size field
-		struct _stat64 wide;
-		result = _fstat64(fd, &wide);
-		if (result == 0)
-			copy_stat64(st, wide);
-	}
+	// Use _fstat64 so >= 2 GB files do not truncate 32-bit st_size.
+	struct _stat64 wide;
+	int result = _fstat64(fd, &wide);
+	if (result == 0)
+		copy_stat64(st, wide);
 	if(result < 0) {
 		my_errno = errno;
 	} else {
@@ -1134,14 +1129,24 @@ int my_close( int fd )
 long my_lseek( int fd, long offset, int origin )
 {
 	DISABLE_ERRORS;
-	int result = lseek( fd, offset, origin );
-	if(result < 0) {
+	// Use _lseeki64 so >= 2 GB seeks fail cleanly with EOVERFLOW instead of
+	// silently wrapping 32-bit offsets or leaving the file pointer past 2 GB.
+	__int64 prev = (offset == 0 && origin == SEEK_CUR) ? -1 : _lseeki64( fd, 0, SEEK_CUR );
+	__int64 result = _lseeki64( fd, offset, origin );
+	long out = -1;
+	long maximum = (std::numeric_limits<long>::max)();
+	if (result < 0) {
 		my_errno = errno;
+	} else if (result > maximum) {
+		if (prev >= 0 && prev <= maximum)
+			_lseeki64( fd, prev, SEEK_SET );
+		my_errno = EOVERFLOW;
 	} else {
 		my_errno = 0;
+		out = (long)result;
 	}
 	RESTORE_ERRORS;
-	return result;
+	return out;
 }
 
 int my_read( int fd, void *buffer, unsigned int count )
