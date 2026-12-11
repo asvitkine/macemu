@@ -44,7 +44,7 @@
 
 #if defined __APPLE__ && defined __MACH__
 #include <sys/disk.h>
-#if (defined AQUA || defined HAVE_FRAMEWORK_COREFOUNDATION)
+#ifdef HAVE_FRAMEWORK_COREFOUNDATION
 #ifndef __MACOSX__
 #define __MACOSX__ MAC_OS_X_VERSION_MIN_REQUIRED
 #endif
@@ -290,7 +290,7 @@ void SysAddFloppyPrefs(void)
 	PrefsAddString("floppy", "/dev/fd0a");
 	PrefsAddString("floppy", "/dev/fd1a");
 #elif defined(__APPLE__) && defined(__MACH__)
-  #if defined(AQUA) || defined(HAVE_FRAMEWORK_COREFOUNDATION)
+  #ifdef HAVE_FRAMEWORK_COREFOUNDATION
 	extern	void DarwinAddFloppyPrefs(void);
 
 	DarwinAddFloppyPrefs();
@@ -405,7 +405,7 @@ void SysAddSerialPrefs(void)
 	PrefsAddString("seriala", "/dev/tty00");
 	PrefsAddString("serialb", "/dev/tty01");
 #elif defined(__APPLE__) && defined(__MACH__)
-  #if defined(AQUA) || defined(HAVE_FRAMEWORK_COREFOUNDATION)
+  #ifdef HAVE_FRAMEWORK_COREFOUNDATION
 	extern	void DarwinAddSerialPrefs(void);
 
 	DarwinAddSerialPrefs();
