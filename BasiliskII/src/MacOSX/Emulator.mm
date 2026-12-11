@@ -347,11 +347,6 @@ uint8 lastXPRAM[XPRAM_SIZE];		// Copy of PRAM
 
 - (void) createThreads
 {
-#ifdef USE_PTHREADS
-	// Make UI threadsafe:
-	[NSThread detachNewThreadSelector:(SEL)"" toTarget:nil withObject:nil];
-	//emul   = [[NNThread	alloc] initWithAutoReleasePool];
-#endif
 	emul   = [NNThread	new];
 	RTC    = [NNTimer	new];
 	redraw = [[NNTimer	alloc] initWithAutoRelPool];
