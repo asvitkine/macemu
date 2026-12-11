@@ -102,6 +102,9 @@ static bool we_put_this_data = false;
 static bool have_clip_seq = false;
 static DWORD last_clip_seq = 0;
 
+// Cached Mac OS system script (smSysScript); -1 until queried from Script Manager
+static int cached_mac_script = -1;
+
 // Define a byte array (rewrite if it's a bottleneck)
 struct ByteArray : public vector<uint8> {
 	uint8 *data() { return &(*this)[0]; }
@@ -175,7 +178,9 @@ static int GetMacScriptManagerVariable(uint16 varID)
 
 static UINT GetMacTextCodePage(void)
 {
-	int script = GetMacScriptManagerVariable(smMacSysScript);
+	if (cached_mac_script < 0)
+		cached_mac_script = GetMacScriptManagerVariable(smMacSysScript);
+	int script = cached_mac_script;
 	UINT cp = 10000;	// x-mac-roman
 	UINT fallback_cp = 0;
 	switch (script) {
@@ -208,6 +213,7 @@ void ClipInit(void)
 	no_clip_conversion = PrefsFindBool("noclipconversion");
 	have_clip_seq = false;
 	last_clip_seq = 0;
+	cached_mac_script = -1;
 }
 
 
@@ -250,6 +256,9 @@ static void do_putscrap(uint32 type, void *scrap, int32 length)
 
 	D(bug(" clipping TEXT\n"));
 
+	// Snapshot guest scrap before any 68k trap calls (which may move Mac memory)
+	vector<uint8> src_copy((const uint8 *)scrap, (const uint8 *)scrap + length);
+
 	ByteArray clip_data;
 	vector<wchar_t> wclip_data;
 	UINT uFormat = 0;
@@ -259,10 +268,10 @@ static void do_putscrap(uint32 type, void *scrap, int32 length)
 	if (!no_clip_conversion) {
 		UINT cp = GetMacTextCodePage();
 		if (cp != 0) {
-			int wlen = MultiByteToWideChar(cp, 0, (const char *)scrap, length, NULL, 0);
+			int wlen = MultiByteToWideChar(cp, 0, (const char *)&src_copy[0], length, NULL, 0);
 			if (wlen > 0) {
 				vector<wchar_t> wtmp(wlen);
-				int written = MultiByteToWideChar(cp, 0, (const char *)scrap, length, &wtmp[0], wlen);
+				int written = MultiByteToWideChar(cp, 0, (const char *)&src_copy[0], length, &wtmp[0], wlen);
 				if (written > 0) {
 					wclip_data.reserve((size_t)written + 16);
 					for (int i = 0; i < written; i++) {
@@ -282,7 +291,7 @@ static void do_putscrap(uint32 type, void *scrap, int32 length)
 
 	if (uFormat == 0) {
 		// Raw passthrough (noclipconversion) or fallback MacRoman -> ISO-Latin1
-		const uint8 *p = (const uint8 *)scrap;
+		const uint8 *p = &src_copy[0];
 		for (int32 i = 0; i < length; i++) {
 			uint8 c = p[i];
 			if (c < 0x80) {
@@ -319,8 +328,9 @@ static void do_putscrap(uint32 type, void *scrap, int32 length)
 			GlobalFree(hData);
 		}
 	}
+	DWORD seq = GetClipboardSequenceNumber();
 	CloseClipboard();
-	update_clip_seq(GetClipboardSequenceNumber());
+	update_clip_seq(seq);
 }
 
 /*
@@ -361,11 +371,12 @@ static void do_getscrap(void **handle, uint32 type, int32 offset)
 		return;
 
 	ByteArray mac_text;
-	bool got_data = false;
+	bool have_unicode_format = false;
 
 	if (cp != 0) {
 		HANDLE hData = GetClipboardData(CF_UNICODETEXT);
 		if (hData) {
+			have_unicode_format = true;
 			const wchar_t *wdata = (const wchar_t *)GlobalLock(hData);
 			if (wdata) {
 				D(bug(" clipping UNICODETEXT\n"));
@@ -385,16 +396,13 @@ static void do_getscrap(void **handle, uint32 type, int32 offset)
 						wnorm.push_back(wc);
 					}
 				}
-				if (wnorm.empty()) {
-					got_data = true;
-				} else if (wnorm.size() <= (size_t)INT_MAX) {
+				if (!wnorm.empty() && wnorm.size() <= (size_t)INT_MAX) {
 					int mlen = WideCharToMultiByte(cp, 0, &wnorm[0], (int)wnorm.size(), NULL, 0, NULL, NULL);
 					if (mlen > 0) {
 						mac_text.resize(mlen);
 						int written = WideCharToMultiByte(cp, 0, &wnorm[0], (int)wnorm.size(), (char *)mac_text.data(), mlen, NULL, NULL);
 						if (written > 0) {
 							mac_text.resize(written);
-							got_data = true;
 						} else {
 							mac_text.clear();
 						}
@@ -405,7 +413,7 @@ static void do_getscrap(void **handle, uint32 type, int32 offset)
 		}
 	}
 
-	if (!got_data) {
+	if (!have_unicode_format) {
 		HANDLE hData = GetClipboardData(CF_TEXT);
 		if (hData) {
 			const uint8 *data = (const uint8 *)GlobalLock(hData);
@@ -450,13 +458,13 @@ static void do_getscrap(void **handle, uint32 type, int32 offset)
 	if (scrap_area) {
 		Host2Mac_memcpy(scrap_area, mac_text.data(), mac_text.size());
 
-		// Add new data to clipboard
+		// Add new data to clipboard (immutable stub; d3/d4/a2 are preserved across ZeroScrap)
 		static const uint8 proc[] = {
 			0x59, 0x8f,					// subq.l	#4,sp
 			0xa9, 0xfc,					// ZeroScrap()
-			0x2f, 0x3c, 0, 0, 0, 0,		// move.l	#length,-(sp)
-			0x2f, 0x3c, 0, 0, 0, 0,		// move.l	#type,-(sp)
-			0x2f, 0x3c, 0, 0, 0, 0,		// move.l	#outbuf,-(sp)
+			0x2f, 0x03,					// move.l	d3,-(sp)  (length)
+			0x2f, 0x04,					// move.l	d4,-(sp)  (type)
+			0x2f, 0x0a,					// move.l	a2,-(sp)  (outbuf)
 			0xa9, 0xfe,					// PutScrap()
 			0x58, 0x8f,					// addq.l	#4,sp
 			uint8(M68K_RTS >> 8), uint8(M68K_RTS)
@@ -466,9 +474,9 @@ static void do_getscrap(void **handle, uint32 type, int32 offset)
 		uint32 proc_area = r.a[0];
 		if (proc_area) {
 			Host2Mac_memcpy(proc_area, proc, sizeof(proc));
-			WriteMacInt32(proc_area +  6, (uint32)mac_text.size());
-			WriteMacInt32(proc_area + 12, type);
-			WriteMacInt32(proc_area + 18, scrap_area);
+			r.d[3] = (uint32)mac_text.size();
+			r.d[4] = type;
+			r.a[2] = scrap_area;
 			we_put_this_data = true;
 			Execute68k(proc_area, &r);
 			we_put_this_data = false;
