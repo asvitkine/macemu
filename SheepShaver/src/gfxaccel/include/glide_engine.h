@@ -343,9 +343,6 @@ uint32_t GlideDispatch(uint32_t r3, uint32_t r4, uint32_t r5,
  * call, so there is no cross-call lifetime to worry about. */
 bool GlideDispatchTakeFloatResult(float *out);
 
-/* Comprehensive hang dump of Glide host state + last N guest calls. */
-void GlideHangDumpState(void);
-
 /* Scratch / TVECT table (defined in glide_thunks.cpp). */
 extern uint32_t glide_scratch_addr;
 extern uint32_t glide_method_tvects[GLIDE_MAX_SUBOPCODE];

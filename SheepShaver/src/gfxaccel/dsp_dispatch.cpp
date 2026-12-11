@@ -232,10 +232,6 @@ uint32_t DSpDispatch(uint32_t r3, uint32_t r4, uint32_t r5,
 			return (uint32_t)DSpContext_SetVBLProcHandler(r3 /* ctxRef */,
 														   r4 /* procPtr */,
 														   r5 /* refCon */);
-		case kDSpContext_GetVBLProc:
-			return (uint32_t)DSpContext_GetVBLProcHandler(r3 /* ctxRef */,
-														   r4 /* procOutAddr */,
-														   r5 /* refConOutAddr */);
 
 		/* ==================================================================
 		 * Cheap-family query bodies. Sub-ops 730-738 + 745. r3 = ctxRef (or

@@ -232,16 +232,6 @@ void DSpThunksInit(void)
 		dsp_method_tvects[op] = tvect;
 		tvect_count++;
 	}
-	for (int op = kDSpContext_GetVBLProc;
-	     op <= kDSpContext_GetVBLProc; op++) {
-		uint32 tvect = AllocateDSpTVECT(op, dsp_opcode);
-		if (tvect == 0) {
-			DSP_LOG("DSpThunksInit: TVECT alloc failed for subop %d", op);
-			continue;
-		}
-		dsp_method_tvects[op] = tvect;
-		tvect_count++;
-	}
 
 	/* TVECTs for the 33 real-but-not-yet-installed DrawSprocketLib PEF
 	 * exports (sub-opcodes 700..761). DSpInstallHooks needs a non-zero
@@ -333,7 +323,7 @@ void DSpThunksInit(void)
 	        (int)kDSpContext_FadeGammaIn,
 	        (int)kDSpContext_FadeGamma,
 	        (int)kDSpContext_SetVBLProc,
-	        (int)kDSpContext_GetVBLProc,
+	        (int)kDSpContext_SetVBLProc,
 	        (int)kDSpAltBuffer_New,
 	        (int)kDSpContext_SetUnderlayAltBuffer,
 	        (int)kDSpBlit_Faster,

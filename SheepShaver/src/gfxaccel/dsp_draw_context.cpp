@@ -192,18 +192,6 @@ static DSpReleaseEntry    dsp_release_queue[DSP_RELEASE_QUEUE_CAPACITY];
 static atomic_uint32       dsp_release_head = 0;  /* producer writes */
 static atomic_uint32       dsp_release_tail = 0;  /* VBL drain writes */
 
-/* Set across DSpDrainLifecycleSync's drain calls. The background edge
- * runs after gfxaccel_handle_background_enter Step 2 committed an empty
- * command buffer on the shared queue and waited for completion
- * (gfxaccel_resources.mm), so GPU work referencing the DSp heap is
- * provably complete - resets reached from that drain may skip the
- * GPU-completion latch instead of deferring while the VBL source is
- * paused (no retry tick would fire). The foreground edge inherits the
- * same guarantee: the VBL source stays paused through the background
- * window and back buffers were already released, so no new DSp-heap
- * command buffer can have been committed in between. Emul-thread only
- * (gfxaccel_threading_policy.h). */
-static bool dsp_lifecycle_gpu_drained = false;
 
 static void DSpResetHeapIfIdle(const char *reason)
 {
@@ -215,9 +203,7 @@ static void DSpResetHeapIfIdle(const char *reason)
 	 * a command buffer noted via gfxaccel_resources_heap_note_gpu_commit
 	 * (SwapBuffers / VBL-publish presents reading back_texture) is still
 	 * in flight; the VBL release drain retries every tick. */
-	uint64_t reclaimed = dsp_lifecycle_gpu_drained
-		? gfxaccel_resources_heap_reset_gpu_idle(kHeapEngineDSp)
-		: gfxaccel_resources_heap_reset(kHeapEngineDSp);
+	uint64_t reclaimed = gfxaccel_resources_heap_reset(kHeapEngineDSp);
 	if (reclaimed > 0) {
 		DSP_LOG("DSp heap reset after %s reclaimed %llu bytes",
 				reason ? reason : "release",
@@ -278,59 +264,6 @@ static void DSpQueueReleaseAtVBL(DSpContextPrivate *ctx)
 						  memory_order_release);
 }
 
-/*
- *  Partial-release variant.
- *
- *  Identical to DSpQueueReleaseAtVBL EXCEPT ctx_to_free = NULL. The
- *  DSpContextPrivate struct survives the background window (kept alive
- *  in dsp_context_table); only the MTLBuffer + MTLTexture are released
- *  via the VBL drain. Foreground restore re-allocates fresh Metal
- *  resources into the same struct via DSpAllocateBackBuffer.
- *
- *  Used exclusively by DSpHandleBackgroundFromEmulThread.
- */
-static void DSpQueueReleaseAtVBLPartial(DSpContextPrivate *ctx)
-{
-	uint32_t head = atomic_load_explicit(&dsp_release_head,
-										  memory_order_relaxed);
-	uint32_t next = (head + 1) % DSP_RELEASE_QUEUE_CAPACITY;
-	uint32_t tail = atomic_load_explicit(&dsp_release_tail,
-										  memory_order_acquire);
-	/* Clear the owner-tag on the buffer before it
-	 * leaves DSp ownership. The bg/fg path will re-allocate a fresh
-	 * buffer at foreground restore (DSpHandleForegroundFromEmulThread
-	 * calls DSpAllocateBackBuffer which re-tags the new buffer). */
-	if (ctx->back_buffer != NULL) {
-		gfxaccel_resources_clear_buffer_owner(ctx->back_buffer);
-	}
-	if (next == tail) {
-		DSP_LOG("DSpQueueReleaseAtVBLPartial: FIFO full, falling back "
-				"to synchronous partial release (cap=%d)",
-				DSP_RELEASE_QUEUE_CAPACITY);
-		/* Synchronous partial: texture + buffer only:
-		 * texture first); struct is NOT deleted - bg restore path will
-		 * re-alloc into it. */
-		if (ctx->back_buffer != NULL) {
-			gfxaccel_resources_heap_note_allocation_released(kHeapEngineDSp);
-		}
-		DSpContextPrivateReleaseBackBuffer(ctx);
-		DSpReleaseBackBufferStaging(ctx);
-		ctx->cgrafptr_mac_addr = 0;
-		DSpReleaseFrontBufferCGrafPtr(ctx);
-		DSpResetHeapIfIdle("synchronous partial release");
-		return;
-	}
-	dsp_release_queue[head].back_buffer  = ctx->back_buffer;
-	dsp_release_queue[head].back_texture = ctx->back_texture;
-	dsp_release_queue[head].ctx_to_free  = NULL;   /* KEY: struct stays alive */
-	ctx->back_buffer  = NULL;
-	ctx->back_texture = NULL;
-	DSpReleaseBackBufferStaging(ctx);
-	ctx->cgrafptr_mac_addr = 0;
-	DSpReleaseFrontBufferCGrafPtr(ctx);
-	atomic_store_explicit(&dsp_release_head, next,
-						  memory_order_release);
-}
 
 extern "C" void DSpVBLReleaseCallback(void * /*ctx*/,
 									   void * /*drawable*/,
@@ -357,9 +290,6 @@ extern "C" void DSpVBLReleaseCallback(void * /*ctx*/,
 						  memory_order_release);
 	DSpResetHeapIfIdle("VBL release drain");
 
-	/* Chain the background/foreground drain off the same VBL hook so
-	 * state transitions happen AFTER releases (drain-first ordering). */
-	DSpVBLBackgroundForegroundDrain();
 }
 
 /*
@@ -919,52 +849,6 @@ extern "C" int32_t DSpContext_SetVBLProcHandler(uint32_t ctxRef,
 	return kDSpNoErr;
 }
 
-/*
- *  DSpContext_GetVBLProc (sub-opcode 503).
- *
- *  DSp 1.7 spec p.81 does NOT document a GetVBLProc public entry point.
- *  This handler exists as an internal affordance for round-tripping
- *  SetVBLProc + GetVBLProc state without relying on the PPC-trampoline
- *  invocation path; it is intentionally NOT installed in
- *  dsp_install_symbols[] (not a real DSp 1.7 PEF export).
- *
- *  Argument contract:
- *    ctxRef         = context handle from DSpContext_Reserve
- *    procOutAddr    = guest Mac address for a UInt32 (receives
- *                      ctx->vbl_proc_ptr)
- *    refConOutAddr  = guest Mac address for a UInt32 (receives
- *                      ctx->vbl_proc_refcon)
- *
- *  Error map:
- *    kDSpInvalidContextErr    - ctxRef does not resolve
- *    kDSpInvalidAttributesErr - procOutAddr == 0 OR refConOutAddr == 0
- *    kDSpNoErr                - success; 8 bytes written across the
- *                                two out addresses
- */
-extern "C" int32_t DSpContext_GetVBLProcHandler(uint32_t ctxRef,
-												 uint32_t procOutAddr,
-												 uint32_t refConOutAddr)
-{
-	DSpContextPrivate *ctx = DSpGetContext(ctxRef);
-	if (ctx == NULL) {
-		DSP_LOG("GetVBLProc: invalid ctxRef=%u -> kDSpInvalidContextErr",
-				ctxRef);
-		return kDSpInvalidContextErr;
-	}
-	if (procOutAddr == 0 || refConOutAddr == 0) {
-		DSP_LOG("GetVBLProc: NULL out addr (ctx=%u, proc=0x%08x, refCon=0x%08x) "
-				"-> kDSpInvalidAttributesErr",
-				ctxRef, procOutAddr, refConOutAddr);
-		return kDSpInvalidAttributesErr;
-	}
-
-	WriteMacInt32(procOutAddr,   ctx->vbl_proc_ptr);
-	WriteMacInt32(refConOutAddr, ctx->vbl_proc_refcon);
-
-	DSP_LOG("GetVBLProc: ctx=%u procPtr=0x%08x refCon=0x%08x -> OK",
-			ctxRef, ctx->vbl_proc_ptr, ctx->vbl_proc_refcon);
-	return kDSpNoErr;
-}
 
 /* --- Canonical DSpProcessEvent (sub-op 750) ---
  *
@@ -1099,198 +983,6 @@ extern "C" int32_t DSpProcessEventHandler(uint32_t inEventAddr,
 	return kDSpNoErr;
 }
 
-/* --- Background / Foreground emul-thread drain --- */
-
-/*
- *  Background restore path - runs on the EMUL THREAD via the VBL
- *  secondary-callback drain chain. For every Active context:
- *    1. Snapshot metadata into ctx->persisted (attr + palette/gamma
- *       generation counters + invalidated_full=1 so foreground restore
- *       triggers a full re-upload).
- *    2. Queue the Metal back-buffer + texture for VBL-bounded partial
- *       release (struct stays alive; foreground re-allocates in-place).
- *    3. Transition state Active -> Paused via the DMC (Paused routes to
- *       kDMCOwnerQuickDraw).
- *
- *  Palette / gamma generation placeholders are 0 - the CLUT and
- *  gamma/fade subsystems populate the persisted snapshots when
- *  those paths run. The invalidated_full=1 flag guarantees a
- *  cold-start full re-upload once the backing Metal resources come
- *  back, independent of palette/gamma state.
- */
-extern "C" void DSpHandleBackgroundFromEmulThread(void)
-{
-	for (uint32_t i = 0; i < DSP_MAX_CONTEXTS; i++) {
-		DSpContextPrivate *ctx = dsp_context_table[i];
-		if (ctx == NULL) continue;
-		if (ctx->state != (uint32_t)kDSpContextState_Active) continue;
-
-		/* Persist metadata - attr + palette/gamma generation counters.
-		 * Field names use the `persisted_*_generation` form so the DMC
-		 * write-site inventory grep gate (DMCWriteSiteInventoryTests)
-		 * does NOT match - only the DMC module itself owns the bare-word
-		 * generation identifiers. */
-		ctx->persisted.attr                          = ctx->attr;
-		ctx->persisted.persisted_palette_generation  = 0u;  /* CLUT */
-		ctx->persisted.persisted_gamma_generation    = 0u;  /* gamma/fade */
-		ctx->persisted.invalidated_full              = 1u;
-
-		/* Use the same transition as an application-requested pause. This
-		 * restores the real QuickDraw video mode before the off-screen DSp
-		 * backing is released. */
-		if (DSpContext_SetStateHandler(
-				ctx->handle,
-				(uint32_t)kDSpContextState_Paused) != kDSpNoErr) {
-			DSP_LOG("Background: ctx=%u video-mode restore failed; "
-					"context remains Active", ctx->handle);
-			continue;
-		}
-
-		/* Release Metal back-buffer via the partial queue - struct
-		 * stays alive for foreground restore; only buffer + texture
-		 * are freed. */
-		DSpQueueReleaseAtVBLPartial(ctx);
-		DSP_LOG("Background: ctx=%u Active->Paused "
-				"(back-buffer queued for VBL partial release)",
-				ctx->handle);
-	}
-
-	/* D-4-1: alt-buffer Metal backings release alongside the back
-	 * buffers - otherwise their live allocations pin the DSp bump heap
-	 * (no reset possible) and every bg/fg cycle leaks a back-buffer-
-	 * sized region toward the heap ceiling. Guest staging survives;
-	 * foreground re-allocates and repopulates from it. */
-	DSpReleaseAltBufferBackingsForBackground();
-}
-
-/*
- *  Foreground restore path - runs on the EMUL THREAD via the VBL
- *  secondary-callback drain chain. For every Paused context whose
- *  persisted.invalidated_full==1 (i.e., previously backgrounded via
- *  DSpHandleBackgroundFromEmulThread):
- *    1. Re-allocate Metal back-buffer + texture from persisted
- *       attributes via DSpAllocateBackBuffer. Failure leaves the
- *       context Paused - next foreground tick retries.
- *    2. Reset dirty state + set dirty_cold_start=true so the next
- *       SwapBuffers performs a full re-upload (PDF p.38).
- *    3. Clear invalidated_full so a redundant foreground event (shouldn't
- *       happen, defense-in-depth) doesn't double-restore.
- *    4. Transition Paused -> Active via the DMC (kDMCOwnerDSp).
- *
- *  Failure here logs + continues without
- *  transitioning; next foreground retries. User can also explicitly
- *  Release the context via DSpContext_Release to recover.
- */
-extern "C" void DSpHandleForegroundFromEmulThread(void)
-{
-	for (uint32_t i = 0; i < DSP_MAX_CONTEXTS; i++) {
-		DSpContextPrivate *ctx = dsp_context_table[i];
-		if (ctx == NULL) continue;
-		if (ctx->state != (uint32_t)kDSpContextState_Paused) continue;
-		if (ctx->persisted.invalidated_full == 0u) continue;
-
-		/* Re-allocate Metal back-buffer from persisted attributes. */
-		if (!DSpAllocateBackBuffer(ctx,
-								   ctx->persisted.attr.displayWidth,
-								   ctx->persisted.attr.displayHeight,
-								   ctx->persisted.attr.backBufferBestDepth)) {
-			DSP_LOG("Foreground: ctx=%u back-buffer re-alloc FAILED; "
-					"context remains Paused (retry on next fg)",
-					ctx->handle);
-			continue;
-		}
-
-		/* Cold-start: force full re-upload on next SwapBuffers
-		 * regardless of any stale dirty-rect accumulator contents. */
-		ctx->dirty_cold_start = true;
-		ctx->dirty_empty      = true;
-		ctx->dirty_left       = 0;
-		ctx->dirty_top        = 0;
-		ctx->dirty_right      = 0;
-		ctx->dirty_bottom     = 0;
-
-		/* Invalidate the restore flag - defence-in-depth against a
-		 * redundant foreground event double-restoring the context. */
-		ctx->persisted.invalidated_full = 0u;
-
-		if (DSpContext_SetStateHandler(
-				ctx->handle,
-				(uint32_t)kDSpContextState_Active) != kDSpNoErr) {
-			DSP_LOG("Foreground: ctx=%u video-mode activation failed; "
-					"context remains Paused", ctx->handle);
-			continue;
-		}
-
-		DSP_LOG("Foreground: ctx=%u Paused->Active "
-				"(back-buffer re-allocated; dirty_cold_start=1)",
-				ctx->handle);
-	}
-
-	/* D-4-1: re-create alt-buffer Metal backings released on background
-	 * and repopulate them from their guest-RAM staging. Failure leaves a
-	 * NULL backing (NULL-checked everywhere) and retries next foreground,
-	 * matching the back-buffer policy above. */
-	DSpRestoreAltBufferBackingsForForeground();
-}
-
-/*
- *  VBL drain entry point - runs AFTER DSpVBLReleaseCallback has drained
- *  the release FIFO (drain-first ordering). Reads + clears the pending
- *  flag from the engine-module atomic (DSpExchangeBgFgPending bridge),
- *  then dispatches to the matching emul-thread handler.
- *
- *  Threading contract:
- *    - UIKit lifecycle hook stores a pending flag (store-release).
- *    - VBL drain exchanges flag to 0 (acquire-exchange) at a controlled
- *      callback point and performs the table mutation here.
- *
- *  In the current iOS build both bullets run on the same main==emul thread;
- *  the atomic is a deliberate deferral primitive that also preserves the
- *  bridge if a future thread split moves emulation off the UIKit main thread.
- */
-extern "C" void DSpVBLBackgroundForegroundDrain(void)
-{
-	uint32_t pending = DSpExchangeBgFgPending();
-	/* Bitmask, background first: a bg+fg pair accumulated while no drain
-	 * could run (e.g. sync drain skipped inside the VBL chain) nets out
-	 * to release-then-restore in the correct order. */
-	if (pending & kDSpPendingBackground) {
-		DSpHandleBackgroundFromEmulThread();
-	}
-	if (pending & kDSpPendingForeground) {
-		DSpHandleForegroundFromEmulThread();
-	}
-}
-
-/*
- *  Synchronous lifecycle drain - see dsp_draw_context.h. Runs the bg/fg
- *  transition drain, then the release-FIFO drain so back buffers queued by
- *  DSpQueueReleaseAtVBLPartial are actually freed NOW (the VBL release
- *  callback that normally drains the FIFO is paused during background -
- *  deferring the free to it would hold the memory through the entire
- *  background period, defeating the release). The chained
- *  DSpVBLBackgroundForegroundDrain inside DSpVBLReleaseCallback re-runs
- *  against a now-zero pending mask (no-op).
- */
-extern "C" void DSpDrainLifecycleSync(void)
-{
-	if (vbl_source_in_callback_chain()) {
-		/* Mid-tick: the in-flight chain's own DSpVBLReleaseCallback ->
-		 * DSpVBLBackgroundForegroundDrain will consume the pending bits
-		 * after the current callback unwinds; nesting the table walk here
-		 * would re-enter the state machine. */
-		DSP_LOG("DrainLifecycleSync: deferred to in-flight VBL chain");
-		return;
-	}
-	/* GPU work was drained on the background edge (waitUntilCompleted in
-	 * gfxaccel_handle_background_enter Step 2) and the VBL source is
-	 * paused, so resets reached from this drain may bypass the heap's
-	 * GPU-completion latch - see dsp_lifecycle_gpu_drained. */
-	dsp_lifecycle_gpu_drained = true;
-	DSpVBLBackgroundForegroundDrain();
-	DSpVBLReleaseCallback(NULL, NULL, 0.0);
-	dsp_lifecycle_gpu_drained = false;
-}
 
 /* --- DSpContext_ReserveHandler --- */
 

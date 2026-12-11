@@ -3151,6 +3151,7 @@ void GLInstallHooks()
  *  to restore in place; the fresh library is unpatched by definition.)
  */
 static void GLUResetForReboot(void);
+extern void GLStateResetForReboot(void);
 
 void GLResetForReboot(void)
 {
@@ -3173,6 +3174,7 @@ void GLResetForReboot(void)
 	renderer_info_handle = 0;
 	memset(agl_error_strings, 0, sizeof(agl_error_strings));
 	agl_device_handle = 0;
+	GLStateResetForReboot();
 	GLUResetForReboot();
 }
 
@@ -3371,6 +3373,7 @@ static uint32_t glu_nurbs_mac_handles[GLU_MAX_NURBS] = { 0 };
 // ---- Mac-side GLU strings (lazy allocated) ----
 static uint32_t glu_version_string_mac = 0;
 static uint32_t glu_extensions_string_mac = 0;
+static uint32_t glu_error_string_mac = 0;
 
 static void GLUResetForReboot(void)
 {
@@ -3380,6 +3383,7 @@ static void GLUResetForReboot(void)
 	}
 	glu_version_string_mac = 0;
 	glu_extensions_string_mac = 0;
+	glu_error_string_mac = 0;
 }
 
 // ---- Helpers ----
@@ -5394,10 +5398,9 @@ uint32_t NativeGLUErrorString(uint32_t error)
 	GL_LOG("gluErrorString: error=%d", error);
 
 	// Allocate Mac-side string on first call
-	static uint32_t error_string_mac = 0;
-	if (error_string_mac == 0) {
-		error_string_mac = Mac_sysalloc(64);
-		if (error_string_mac == 0) return 0;
+	if (glu_error_string_mac == 0) {
+		glu_error_string_mac = Mac_sysalloc(64);
+		if (glu_error_string_mac == 0) return 0;
 	}
 
 	const char *msg = "unknown error";
@@ -5423,10 +5426,10 @@ uint32_t NativeGLUErrorString(uint32_t error)
 	int len = (int)strlen(msg);
 	if (len > 62) len = 62;
 	for (int i = 0; i < len; i++)
-		WriteMacInt8(error_string_mac + i, msg[i]);
-	WriteMacInt8(error_string_mac + len, 0);
+		WriteMacInt8(glu_error_string_mac + i, msg[i]);
+	WriteMacInt8(glu_error_string_mac + len, 0);
 
-	return error_string_mac;
+	return glu_error_string_mac;
 }
 
 uint32_t NativeGLUGetString(uint32_t name)

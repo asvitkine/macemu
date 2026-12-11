@@ -88,75 +88,6 @@ static uint32_t dsp_gestalt_old_callback_slot     = 0;
 typedef int16 (*DSpNewGestaltProc)(uint32, uint32);
 typedef int16 (*DSpReplaceGestaltProc)(uint32, uint32, uint32);
 
-/*
- *  Main-thread flag-and-drain pending state. BITMASK, not a slot:
- *    bit 0 (kDSpPendingBackground) = background enter pending
- *    bit 1 (kDSpPendingForeground) = foreground enter pending
- *  fetch_or accumulation means a foreground event can never erase a
- *  still-undrained background event (the pre-fix slot overwrite lost the
- *  whole background transition whenever VBL was paused between the two).
- *  Written by main-thread (observer hook via gfxaccel_resources.mm C shim);
- *  read + cleared by emul-thread (VBL secondary-callback drain chain in
- *  dsp_draw_context.mm, or the synchronous drain below). Matches the
- *  memory-warning single-word atomic pattern - atomic counters are the ONE
- *  sanctioned DSp concurrency primitive; no mutex / @synchronized.
- */
-static atomic_uint32 s_dsp_bg_fg_pending = 0;
-
-/* ---------------------------------------------------------------------- *
- *  Background / Foreground hook bodies                                  *
- *  -------------------------------------------------------------------- *
- *  Both run on the OBSERVER'S MAIN THREAD == EMUL THREAD
- *  (BackgroundLifecycleObserver.swift + gfxaccel_resources.mm C shim
- *  already handle NSNotificationCenter registration; see
- *  gfxaccel_threading_policy.h for the main==emul ground truth).
- *
- *  Each hook sets its pending bit, then drains SYNCHRONOUSLY via
- *  DSpDrainLifecycleSync. The synchronous drain is required on the
- *  background edge: gfxaccel_handle_background_enter pauses the VBL
- *  source before this hook runs, so the VBL drain chain that used to be
- *  the sole consumer can never fire while backgrounded - back buffers
- *  were never released and the guest display state never paused.
- *  DSpDrainLifecycleSync defers to the in-flight tick when called inside
- *  the VBL callback chain, and SwapBuffers' re-entry revalidation
- *  (DSpRevalidateSwapContext) defends the table against drains landing
- *  inside a busyProc runloop pump.
- */
-static void DSpOnBackground(void * /*ctx*/)
-{
-	atomic_fetch_or_explicit(&s_dsp_bg_fg_pending, kDSpPendingBackground,
-	                         memory_order_release);
-	DSP_LOG("OnBackground: pending bit set; draining synchronously");
-	/* GPU work was already drained by gfxaccel_handle_background_enter
-	 * (Step 2 waitUntilCompleted) before this hook (Step 4), so the
-	 * back-buffer release below cannot race in-flight encodes. */
-	DSpDrainLifecycleSync();
-}
-
-static void DSpOnForeground(void * /*ctx*/)
-{
-	atomic_fetch_or_explicit(&s_dsp_bg_fg_pending, kDSpPendingForeground,
-	                         memory_order_release);
-	DSP_LOG("OnForeground: pending bit set; draining synchronously");
-	/* Synchronous drain re-allocates back buffers immediately so the
-	 * first post-resume frame presents instead of waiting one VBL; if a
-	 * background bit is still pending (sync bg drain was skipped while
-	 * nested), the drain processes background-then-foreground in order. */
-	DSpDrainLifecycleSync();
-}
-
-/*
- *  VBL-drain bridge. Called from DSpVBLBackgroundForegroundDrain in
- *  dsp_draw_context.mm - isolates s_dsp_bg_fg_pending so the draw-context
- *  file doesn't need to know about the atomic. atomic_exchange clears the
- *  slot with acquire semantics so the drain sees every release-store the
- *  lifecycle hook performed.
- */
-extern "C" uint32_t DSpExchangeBgFgPending(void)
-{
-	return atomic_exchange_explicit(&s_dsp_bg_fg_pending, 0u, memory_order_acquire);
-}
-
 /* --- gfxaccel_resources fan-out handlers (no-op stubs).
  *
  *  The context-lifecycle code replaces these with real attach/detach
@@ -341,13 +272,6 @@ void DSpInit(void)
 	 * per-context walk + PPC VBLProc invocation. */
 	vbl_source_register_secondary_callback(DSpVBLServiceCallback, NULL);
 
-	/* Plug bg/fg hook bodies into the already-wired seam. Swift
-	 * BackgroundLifecycleObserver + gfxaccel_resources.mm C shim handle
-	 * the main-thread observer registration; DSp just plugs in flag-only
-	 * hooks - all real work happens on the emul thread via
-	 * DSpVBLBackgroundForegroundDrain. */
-	gfxaccel_set_dsp_background_hook(DSpOnBackground, NULL);
-	gfxaccel_set_dsp_foreground_hook(DSpOnForeground, NULL);
 }
 
 /* --- Handlers --- */
@@ -452,11 +376,6 @@ int32_t DSpShutdownHandler(void)
 					(unsigned)gfxaccel_resources_heap_live_allocation_count(kHeapEngineDSp));
 		}
 		vbl_source_unregister_secondary_callback(DSpVBLReleaseCallback);
-		/* Symmetric clear of the bg/fg hook slots + reset the pending-flag
-		 * so a follow-up re-init doesn't re-drain stale state. */
-		gfxaccel_set_dsp_background_hook(NULL, NULL);
-		gfxaccel_set_dsp_foreground_hook(NULL, NULL);
-		atomic_store_explicit(&s_dsp_bg_fg_pending, 0u, memory_order_relaxed);
 		dsp_registered = false;
 		DSP_LOG("DSpShutdownHandler: final-call teardown complete");
 	}

@@ -35,8 +35,6 @@ struct OverlaySlot {
 };
 
 static OverlaySlot s_overlays[kGfxEngineCount];
-static GfxAccelLifecycleHookFn s_bg_hook = NULL, s_fg_hook = NULL;
-static void *s_bg_ctx = NULL, *s_fg_ctx = NULL;
 
 extern "C" void gfxaccel_resources_mm_init_metal_state(void)
 {
@@ -122,18 +120,3 @@ void gfxaccel_resources_release_overlay_texture(uint32_t engine_id, void *textur
 
 void gfxaccel_resources_set_buffer_owner(void *, uint32_t) {}
 void gfxaccel_resources_clear_buffer_owner(void *) {}
-
-void gfxaccel_handle_background_enter(void)
-{
-	vbl_source_set_paused(1);
-	if (s_bg_hook) s_bg_hook(s_bg_ctx);
-}
-void gfxaccel_handle_foreground_enter(void)
-{
-	vbl_source_set_paused(0);
-	if (s_fg_hook) s_fg_hook(s_fg_ctx);
-}
-void gfxaccel_set_dsp_background_hook(GfxAccelLifecycleHookFn fn, void *ctx)
-{ s_bg_hook = fn; s_bg_ctx = ctx; }
-void gfxaccel_set_dsp_foreground_hook(GfxAccelLifecycleHookFn fn, void *ctx)
-{ s_fg_hook = fn; s_fg_ctx = ctx; }

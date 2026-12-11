@@ -244,6 +244,9 @@ void GfxGLExtLoad(GfxGLExt &e)
 	e.DeletePrograms = (GFXPFNGLDELETEPROGRAMSPROC)GfxGLGetProcAddress("glDeleteProgramsARB");
 	e.BindProgram = (GFXPFNGLBINDPROGRAMPROC)GfxGLGetProcAddress("glBindProgramARB");
 	e.ProgramString = (GFXPFNGLPROGRAMSTRINGPROC)GfxGLGetProcAddress("glProgramStringARB");
+	e.WindowPos2i = (GFXPFNGLWINDOWPOS2IPROC)GfxGLGetProcAddress("glWindowPos2i");
+	if (!e.WindowPos2i)
+		e.WindowPos2i = (GFXPFNGLWINDOWPOS2IPROC)GfxGLGetProcAddress("glWindowPos2iARB");
 	e.multitex = e.ActiveTexture != NULL &&
 	             (e.MultiTexCoord2f != NULL || e.MultiTexCoord4f != NULL);
 }

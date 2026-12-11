@@ -98,8 +98,3 @@ extern "C" uint32_t gfxaccel_resources_heap_mm_live_allocation_count(uint32_t he
 {
 	return heap_id < kHeapCount ? s_live[heap_id] : 0;
 }
-
-uint64_t gfxaccel_resources_heap_reset_gpu_idle(uint32_t heap_id)
-{
-	return gfxaccel_resources_heap_reset(heap_id);
-}

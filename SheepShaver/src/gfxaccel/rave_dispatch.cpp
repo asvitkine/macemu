@@ -417,17 +417,6 @@ uint32 RaveDispatch(uint32 r3, uint32 r4, uint32 r5,
 			// QAAccessBitmapEnd(engine, bitmap, dirtyRect)
 			return NativeHookAccessBitmapEnd(r3, r4, r5);
 
-		case kRaveHookQ3PixmapSetImage:
-			// Q3Pixmap_Set_Image intercept.
-			// Sub-opcode 220. Dispatch entry wired in; the FindLibSymbol
-			// activation path (hook on the QuickDraw 3D library
-			// fragment) is deferred. Tests call NativeHookQ3PixmapSetImage
-			// directly (no dispatch round-trip), so this arm is reached
-			// only once the activation path lands.
-			// r3 = pixmapAddr, r4 = srcHostAddr, r5 = byteCount
-			NativeHookQ3PixmapSetImage(r3, r4, r5);
-			return kQANoErr;
-
 		case kRaveHookEngineEnable:
 			// QAEngineEnable(vendorID, engineID)
 			return NativeHookEngineEnable(r3, r4);

@@ -460,55 +460,6 @@ static uint32_t GlideQueryResolutions(uint32_t template_mac, uint32_t output_mac
 	return count * 16;
 }
 
-/* Ring of recent Glide calls for hang dumps (host-side, no guest pointers kept live). */
-struct GlideCallRec {
-	uint64_t n;
-	uint32_t subop;
-	uint32_t r3, r4, r5, r6, r7, r8, r9, r10, stack9;
-};
-static const int kGlideHist = 48;
-static GlideCallRec s_glide_hist[kGlideHist];
-static int s_glide_hist_i = 0;
-static uint64_t s_glide_hist_total = 0;
-static uint32_t s_last_sub = 0;
-static uint64_t s_call_n_global = 0;
-
-
-void GlideHangDumpState(void)
-{
-	GlideLog("======== GLIDE HANG STATE ========");
-	GlideLog("glide: call_n=%llu last_sub=%u hist_total=%llu",
-			  (unsigned long long)s_call_n_global, s_last_sub,
-			  (unsigned long long)s_glide_hist_total);
-	GlideLog("glide: inited=%d win_open=%d size=%dx%d originUL=%d chroma_mode=%d chroma_val=%08x",
-			  GlideStateIsInited() ? 1 : 0,
-			  GlideStateWindowOpen() ? 1 : 0,
-			  GlideStateWidth(), GlideStateHeight(),
-			  GlideStateOriginUpperLeft(),
-			  GlideStateChromaMode(),
-			  (unsigned)GlideStateChromaValue());
-	GlideLog("glide: swap=sync lfb_locked=%d lfb_ptr=%08x stride=%u type=%d buf=%d mode=%d",
-			  GlideStateLfbIsLocked() ? 1 : 0,
-			  (unsigned)GlideStateLfbGuestPtr(),
-			  (unsigned)GlideStateLfbStride(),
-			  GlideStateLfbType(), GlideStateLfbBuffer(), GlideStateLfbWriteMode());
-	GlideLog("glide: scratch=%08x (subop slot)", (unsigned)glide_scratch_addr);
-	if (glide_scratch_addr)
-		GlideLog("glide: scratch_sub_now=%u", (unsigned)ReadMacInt32(glide_scratch_addr));
-	/* Dump hist oldest..newest */
-	const int n = (s_glide_hist_total < (uint64_t)kGlideHist)
-				  ? (int)s_glide_hist_total : kGlideHist;
-	GlideLog("glide: last %d calls (oldest first):", n);
-	for (int k = 0; k < n; k++) {
-		const int idx = (s_glide_hist_i - n + k + kGlideHist * 2) % kGlideHist;
-		const GlideCallRec &c = s_glide_hist[idx];
-		GlideLog("  hist[%d] #%llu subop=%u r3=%08x r4=%08x r5=%08x r6=%08x r7=%08x r8=%08x r9=%08x r10=%08x sp9=%08x",
-				  k, (unsigned long long)c.n, c.subop,
-				  c.r3, c.r4, c.r5, c.r6, c.r7, c.r8, c.r9, c.r10, c.stack9);
-	}
-	GlideLog("======== GLIDE HANG STATE END ========");
-}
-
 static bool  s_glide_float_result_pending = false;
 static float s_glide_float_result = 0.f;
 static uint32_t GlideReturnFloat(float v)
@@ -543,17 +494,6 @@ uint32_t GlideDispatch(uint32_t r3, uint32_t r4, uint32_t r5,
 	static uint32_t s_post_open_n = 0;
 	static uint32_t s_hot_n = 0; /* VRetrace / VideoLine / IsBusy spam */
 	++s_call_n;
-	s_call_n_global = s_call_n;
-	s_last_sub = subop;
-	/* Record history (including hot paths - hang diagnosis needs them). */
-	{
-		GlideCallRec &c = s_glide_hist[s_glide_hist_i];
-		c.n = s_call_n; c.subop = subop;
-		c.r3 = r3; c.r4 = r4; c.r5 = r5; c.r6 = r6;
-		c.r7 = r7; c.r8 = r8; c.r9 = r9; c.r10 = r10; c.stack9 = stack9;
-		s_glide_hist_i = (s_glide_hist_i + 1) % kGlideHist;
-		s_glide_hist_total++;
-	}
 	if (subop == kGlide_grSstWinOpen)
 		s_post_open_n = 0;
 	else if (GlideStateWindowOpen())

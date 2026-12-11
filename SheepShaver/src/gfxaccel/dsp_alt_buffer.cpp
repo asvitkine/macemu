@@ -583,56 +583,6 @@ void DSpSyncAltBufferStagingToBacking(DSpAltBufferRecord *rec)
 	memcpy(dst, src, copy_bytes);
 }
 
-/* --- Background/foreground backing lifecycle (D-4-1) ----------------------
- *
- * The Metal backing is a derived cache: the guest's pixel source of truth is
- * the guest-RAM staging block (baseaddr_mac) it draws through via the
- * GetCGrafPtr CGrafPort, and DSpSyncAltBufferStagingToBacking rebuilds the
- * backing from it. Alt-buffer backings therefore release on background and
- * re-create on foreground exactly like back buffers. Without this, any title
- * holding one alt buffer kept the DSp heap live count nonzero forever - the
- * bump heap could never reset, and every background/foreground cycle leaked
- * a back-buffer-sized region toward the 32 MiB ceiling (CORE-09 ratchet). */
-void DSpReleaseAltBufferBackingsForBackground(void)
-{
-	uint32_t released = 0;
-	for (int i = 0; i < DSP_MAX_ALT_BUFFERS; i++) {
-		DSpAltBufferRecord *rec = &dsp_alt_buffer_table[i];
-		if (!rec->in_use || rec->backing == NULL) continue;
-		/* Texture is a view over the backing - drop it first. Guest
-		 * staging, dims, and in_use stay intact for foreground restore. */
-		rec->texture = NULL;
-		gfxaccel_resources_clear_buffer_owner(rec->backing);
-		gfxaccel_resources_heap_note_allocation_released(kHeapEngineDSp);
-		rec->backing = NULL;
-		released++;
-	}
-	if (released > 0) {
-		DSP_LOG("Background: released %u alt-buffer backing(s)", released);
-		DSpResetHeapIfIdleAfterAltBufferRelease("background alt-buffer release");
-	}
-}
-
-void DSpRestoreAltBufferBackingsForForeground(void)
-{
-	for (int i = 0; i < DSP_MAX_ALT_BUFFERS; i++) {
-		DSpAltBufferRecord *rec = &dsp_alt_buffer_table[i];
-		if (!rec->in_use || rec->backing != NULL) continue;
-		if (rec->width == 0 || rec->height == 0) continue;
-		if (!DSpAllocAltBufferBacking(rec, rec->width, rec->height)) {
-			/* Leave backing NULL - sync/blit paths NULL-check it; the next
-			 * foreground retries, matching the back-buffer policy. */
-			DSP_LOG("Foreground: alt-buffer %d backing re-alloc FAILED "
-					"(retry on next fg)", i + 1);
-			continue;
-		}
-		/* Repopulate from the guest-RAM staging (source of truth). */
-		DSpSyncAltBufferStagingToBacking(rec);
-		DSP_LOG("Foreground: alt-buffer %d backing restored (%ux%u)",
-				i + 1, rec->width, rec->height);
-	}
-}
-
 /* Free every in-use alt-buffer record (test-harness context reset). Replaces
  * the inline loop formerly in dsp_testing_reset_contexts. */
 void DSpResetAltBufferTable(void)

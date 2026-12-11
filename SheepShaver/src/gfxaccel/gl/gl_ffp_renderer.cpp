@@ -510,9 +510,24 @@ static void GLMetalReleaseOverlayTextures(bool clear_drawable)
 	 * nonzero names made the next AGL app bind objects from a dead namespace.
 	 * Retire them together with the drawable textures while the outgoing
 	 * context is still current, and always zero the names for lazy recreation. */
+	GLMetalState *owner_ms = (s_state_owner && s_state_owner->metal)
+		? static_cast<GLMetalState *>(s_state_owner->metal) : NULL;
 	if(ext){
 		if(s_fbo&&ext->DeleteFramebuffers)ext->DeleteFramebuffers(1,&s_fbo);
 		if(s_depth&&ext->DeleteRenderbuffers)ext->DeleteRenderbuffers(1,&s_depth);
+		if(owner_ms) {
+			if(owner_ms->sampleFramebuffer && ext->DeleteFramebuffers)
+				ext->DeleteFramebuffers(1,&owner_ms->sampleFramebuffer);
+			if(owner_ms->sampleBuffers[0] && ext->DeleteRenderbuffers)
+				ext->DeleteRenderbuffers(2,owner_ms->sampleBuffers);
+		}
+	}
+	if(owner_ms) {
+		owner_ms->sampleFramebuffer = 0;
+		owner_ms->sampleBuffers[0] = 0;
+		owner_ms->sampleBuffers[1] = 0;
+		owner_ms->sampleWidth = 0;
+		owner_ms->sampleHeight = 0;
 	}
 	s_fbo=0;
 	s_depth=0;

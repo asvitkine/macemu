@@ -248,7 +248,7 @@ static bool allocate_gamma_table(VidLocals *csSave, uint32 size)
 	 return a > b? a : b;
  }
 
-#if (defined(ENABLE_GFXACCEL) && defined(SHEEPSHAVER)) || TARGET_OS_IPHONE
+#if defined(ENABLE_GFXACCEL) && defined(SHEEPSHAVER)
 static void publish_gamma_lut_to_display_controller(VidLocals *csSave)
 {
 	uint8 lut[768];
@@ -323,7 +323,7 @@ static int16 set_gamma(VidLocals *csSave, uint32 gamma)
 			mac_gamma[i].red = mac_gamma[i].green = mac_gamma[i].blue = v;
 		}
 		video_set_gamma(256);
-#if (defined(ENABLE_GFXACCEL) && defined(SHEEPSHAVER)) || TARGET_OS_IPHONE
+#if defined(ENABLE_GFXACCEL) && defined(SHEEPSHAVER)
 		publish_gamma_lut_to_display_controller(csSave);
 #endif
 	} else { // User-supplied gamma table
@@ -383,7 +383,7 @@ static int16 set_gamma(VidLocals *csSave, uint32 gamma)
 			}
 		}
 		video_set_gamma(data_cnt);
-#if (defined(ENABLE_GFXACCEL) && defined(SHEEPSHAVER)) || TARGET_OS_IPHONE
+#if defined(ENABLE_GFXACCEL) && defined(SHEEPSHAVER)
 		publish_gamma_lut_to_display_controller(csSave);
 #endif
 	}
@@ -430,7 +430,7 @@ static int16 VideoControl(uint32 pb, VidLocals *csSave)
 #ifdef __BEOS__
 				// Windows are gamma-corrected by BeOS
 				const bool can_do_gamma = (display_type == DIS_SCREEN);
-#elif (defined(ENABLE_GFXACCEL) && defined(SHEEPSHAVER)) || TARGET_OS_IPHONE
+#elif defined(ENABLE_GFXACCEL) && defined(SHEEPSHAVER)
 				/* The compositor gamma LUT is the single owner of driver
 				 * gamma when gfxaccel is enabled: publish_gamma_lut_to_display_controller
 				 * delivers the guest table to the GPU present path, and

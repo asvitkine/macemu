@@ -76,15 +76,6 @@ bool DSpAllocAltBufferBacking(DSpAltBufferRecord *rec, uint32_t w, uint32_t h);
  * so each case starts with an empty table. Safe to call from non-ObjC TUs. */
 void DSpResetAltBufferTable(void);
 
-/* Background/foreground Metal-backing lifecycle (D-4-1 heap ratchet fix).
- * Release drops every in-use record's backing+texture (guest staging, dims,
- * and in_use survive) so the DSp bump heap can reach live==0 and reset while
- * backgrounded; restore re-allocates and repopulates from guest staging.
- * Called from DSpHandleBackgroundFromEmulThread / ...Foreground... only.
- * Safe to call from non-ObjC TUs. */
-void DSpReleaseAltBufferBackingsForBackground(void);
-void DSpRestoreAltBufferBackingsForForeground(void);
-
 /* Bytes per pixel / Metal format for an alt-buffer depth. Same depth->format
  * mapping as the back buffer (dsp_metal_renderer.mm DSpPixelFormatForDepthBits):
  * 8 -> R8Uint (indexed, CLUT unpack), 16 -> R16Uint (xRGB1555), 32 ->

@@ -40,13 +40,6 @@
 // definitions without C++ namespace boilerplate.
 extern "C" void gfxaccel_resources_mm_init_metal_state(void);
 extern "C" void gfxaccel_resources_mm_shutdown_metal_state(void);
-// Background/foreground lifecycle handlers implemented in
-// gfxaccel_resources.mm. Forward declarations here so the linker sees them
-// from both .cpp and .mm translation units.
-extern "C" void gfxaccel_handle_background_enter(void);
-extern "C" void gfxaccel_handle_foreground_enter(void);
-extern "C" void gfxaccel_set_dsp_background_hook(GfxAccelLifecycleHookFn fn, void *ctx);
-extern "C" void gfxaccel_set_dsp_foreground_hook(GfxAccelLifecycleHookFn fn, void *ctx);
 
 
 // Internal registry entry. NOT exposed in the public header -

@@ -2795,17 +2795,9 @@ int32_t NativeAccessZBufferEnd(uint32_t drawContextAddr, uint32_t /*dirtyRectAdd
 	glPushMatrix();
 	glLoadIdentity();
 	/* glWindowPos2i if available; else RasterPos with modelview identity */
-	typedef void (APIENTRY *PFNGLWINDOWPOS2IPROC)(GLint, GLint);
-	static PFNGLWINDOWPOS2IPROC pWinPos = NULL;
-	static bool tried = false;
-	if (!tried) {
-		tried = true;
-		pWinPos = (PFNGLWINDOWPOS2IPROC)GfxGLGetProcAddress("glWindowPos2i");
-		if (!pWinPos)
-			pWinPos = (PFNGLWINDOWPOS2IPROC)GfxGLGetProcAddress("glWindowPos2iARB");
-	}
-	if (pWinPos)
-		pWinPos(0, 0);
+	GfxGLExt &winpos_ext = gfx_gl_ext();
+	if (winpos_ext.WindowPos2i)
+		winpos_ext.WindowPos2i(0, 0);
 	else
 		glRasterPos2i(0, 0);
 	glDrawPixels((GLsizei)w, (GLsizei)h, GL_DEPTH_COMPONENT, GL_FLOAT, vec_data(depth));

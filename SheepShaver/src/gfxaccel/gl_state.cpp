@@ -500,6 +500,14 @@ static uint32_t gl_string_renderer_addr = 0;
 static uint32_t gl_string_version_addr  = 0;
 static uint32_t gl_string_extensions_addr = 0;
 
+void GLStateResetForReboot(void)
+{
+	gl_string_vendor_addr = 0;
+	gl_string_renderer_addr = 0;
+	gl_string_version_addr = 0;
+	gl_string_extensions_addr = 0;
+}
+
 // =========================================================================
 //  Inline 4x4 matrix math -- column-major (GL convention)
 //
@@ -3296,6 +3304,8 @@ void NativeGLTexImage2D(GLContext *ctx, uint32_t target, int32_t level,
 	if (level > 0) tex.has_mipmaps = true;
 
 	if (mac_pixels == 0) {
+		if (width <= 0 || height <= 0 || width > 16384 || height > 16384)
+			return;
 		// Allocate storage only (no data), still create Metal texture
 		int emptyLen = width * height * 4;
 		uint8_t *emptyData = (uint8_t *)calloc(1, emptyLen);
@@ -3342,7 +3352,7 @@ void NativeGLTexSubImage2D(GLContext *ctx, uint32_t target, int32_t level,
 							int32_t width, int32_t height,
 							uint32_t format, uint32_t type, uint32_t mac_pixels)
 {
-	if (!ctx || mac_pixels == 0) return;
+	if (!ctx || mac_pixels == 0 || width <= 0 || height <= 0 || width > 16384 || height > 16384) return;
 
 	uint32_t texName = 0;
 	if (target == GL_TEXTURE_2D)
