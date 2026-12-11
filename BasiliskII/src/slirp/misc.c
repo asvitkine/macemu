@@ -663,7 +663,7 @@ add_emu(buff)
 		}
 	}
 	
-	if (sscanf(buff2, "%128[^:]:%128s", buff1, buff3) != 2) {
+	if (sscanf(buff2, "%128[^:]:%127s", buff1, buff3) != 2) {
 		buff3 = 0;
 		if (sscanf(buff2, "%255s", buff1) != 1) {
 			lprint("Error: Bad second argument\r\n");
