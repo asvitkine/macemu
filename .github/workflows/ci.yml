@@ -54,7 +54,13 @@ jobs:
             autoconf
             automake
             mingw-w64-i686-toolchain
-            mingw-w64-i686-SDL2
+
+      - name: Install SDL2 for MinGW32
+        run: |
+          curl -fsSL -o SDL2-mingw.tar.gz https://github.com/libsdl-org/SDL/releases/download/release-2.30.11/SDL2-devel-2.30.11-mingw.tar.gz
+          tar xf SDL2-mingw.tar.gz
+          cp -r SDL2-2.30.11/i686-w64-mingw32/* /mingw32/
+          rm -rf SDL2-2.30.11 SDL2-mingw.tar.gz
 
       - name: Build BasiliskII
         run: |
