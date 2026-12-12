@@ -534,7 +534,7 @@ PRIVATE inline void FFPU extract_packed(fpu_register const & src, uae_u32 * wrd1
 	char *cp;
 	char str[100];
 
-	snprintf(str, sizeof(str), "%.16e", src);
+	snprintf(str, sizeof(str), "%.16e", (double)src);
 
 	fpu_debug(("extract_packed(%.04f,%s)\n",(double)src,str));
 

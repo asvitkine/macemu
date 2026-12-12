@@ -296,9 +296,10 @@ void set_finfo(const char *path, uint32 finfo, uint32 fxinfo, bool is_dir)
 	}
 
 	// Write file
-	write(fd, clean_finfo, SIZEOF_FInfo);
-	if (fxinfo)
-		write(fd, Mac2HostAddr(fxinfo), SIZEOF_FXInfo);
+	if (write(fd, clean_finfo, SIZEOF_FInfo) < 0) {}
+	if (fxinfo) {
+		if (write(fd, Mac2HostAddr(fxinfo), SIZEOF_FXInfo) < 0) {}
+	}
 	close(fd);
 }
 
