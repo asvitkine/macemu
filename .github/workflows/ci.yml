@@ -92,15 +92,19 @@ jobs:
     env:
       HOMEBREW_NO_AUTO_UPDATE: 1
       HOMEBREW_NO_INSTALL_CLEANUP: 1
-      HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: 1
     steps:
       - uses: actions/checkout@v4
 
       - name: Install dependencies
         run: |
-          for pkg in autoconf automake pkg-config sdl2 ${{ matrix.extra_deps }}; do
+          for pkg in autoconf automake ${{ matrix.extra_deps }}; do
             brew list "$pkg" >/dev/null 2>&1 || brew install "$pkg"
           done
+          curl -fsSL -o SDL2.dmg https://github.com/libsdl-org/SDL/releases/download/release-2.30.11/SDL2-2.30.11.dmg
+          hdiutil attach -nobrowse -quiet SDL2.dmg
+          sudo cp -R /Volumes/SDL2/SDL2.framework /Library/Frameworks/
+          hdiutil detach -quiet /Volumes/SDL2
+          rm -f SDL2.dmg
 
       - name: Build BasiliskII
         run: |
@@ -108,7 +112,7 @@ jobs:
           export CPPFLAGS="-I${BREW_PREFIX}/include"
           export LDFLAGS="-L${BREW_PREFIX}/lib"
           cd BasiliskII/src/Unix
-          ./autogen.sh --enable-sdl-video --enable-sdl-audio --enable-sdl-framework=no --enable-imgui
+          ./autogen.sh --enable-sdl-video --enable-sdl-audio --enable-sdl-framework=yes --enable-imgui
           make -j"$(sysctl -n hw.ncpu)"
 
       - name: Build SheepShaver
@@ -119,5 +123,5 @@ jobs:
           cd SheepShaver
           make links
           cd src/Unix
-          ./autogen.sh --enable-sdl-video --enable-sdl-audio --enable-sdl-framework=no --enable-imgui
+          ./autogen.sh --enable-sdl-video --enable-sdl-audio --enable-sdl-framework=yes --enable-imgui
           make -j"$(sysctl -n hw.ncpu)"
