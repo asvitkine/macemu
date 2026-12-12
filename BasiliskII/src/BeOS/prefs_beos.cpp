@@ -30,7 +30,6 @@
 
 // Platform-specific preferences items
 prefs_desc platform_prefs_items[] = {
-	{"powerrom", TYPE_STRING, false, "path of PowerMac ROM"},
 	{NULL, TYPE_END, false, NULL} // End of list
 };
 
