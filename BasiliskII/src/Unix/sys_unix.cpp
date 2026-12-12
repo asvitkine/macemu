@@ -507,8 +507,9 @@ static bool is_drive_mounted(const char *dev_name, char *mount_name)
 			if (strncmp(line, dev_name, strlen(dev_name)) == 0) {
 				mount_name[0] = 0;
 				char *dummy = NULL;
-				if (sscanf(line, "%ms %s", &dummy, mount_name) >= 1)
+				if (sscanf(line, "%ms %s", &dummy, mount_name) >= 1) {
 					free(dummy);
+				}
 				fclose(f);
 				return true;
 			}

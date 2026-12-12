@@ -111,8 +111,9 @@ read_counts (void)
     file = fopen ("frequent.68k", "r");
     if (file)
     {
-	if (fscanf (file, "Total: %lu\n", &total) != 1)
+	if (fscanf (file, "Total: %lu\n", &total) != 1) {
 	    total = 0;
+	}
 	while (fscanf (file, "%lx: %lu %s\n", &opcode, &count, name) == 3)
 	{
 	    opcode_next_clev[nr] = 4;
@@ -2953,8 +2954,9 @@ main (int argc, char **argv)
 
     headerfile = fopen ("comptbl.h", "wb");
     stblfile = fopen ("compstbl.cpp", "wb");
-    if (!freopen ("compemu.cpp", "wb", stdout))
-	abort ();
+    if (!freopen ("compemu.cpp", "wb", stdout)) {
+        abort ();
+    }
 
     fprintf(stblfile, "#if USE_JIT\n");
     printf("#if USE_JIT\n");

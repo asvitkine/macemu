@@ -1022,8 +1022,9 @@ void *slirp_receive_func(void *arg)
 			if (read(slirp_input_fd, &len, sizeof(len)) == (ssize_t)sizeof(len)) {
 				uint8 packet[1516];
 				assert(len >= 0 && (size_t)len <= sizeof(packet));
-				if (len >= 0 && read(slirp_input_fd, packet, len) == (ssize_t)len)
+				if (len >= 0 && read(slirp_input_fd, packet, len) == (ssize_t)len) {
 					slirp_input(packet, len);
+				}
 			}
 		}
 

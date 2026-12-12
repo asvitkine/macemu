@@ -217,8 +217,9 @@ static inline uint8 * vm_do_get_real_address(vm_addr_t addr)
 #endif
 	uint8 *p = (uint8 *)(VMBaseDiff + a);
 #if REAL_ADDRESSING && defined(__GNUC__)
-	if (__builtin_constant_p(a))
+	if (__builtin_constant_p(a)) {
 		__asm__("" : "+r"(p));
+	}
 #endif
 	return p;
 }
