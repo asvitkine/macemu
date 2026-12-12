@@ -74,12 +74,7 @@ static void DSpClearAltBufferRecord(DSpAltBufferRecord *rec)
 									   rec->baseaddr_size, true);
 	}
 	rec->in_use            = false;
-	rec->texture           = NULL;   /* texture is a view over backing - drop it first */
-	if (rec->backing != NULL) {
-		gfxaccel_resources_clear_buffer_owner(rec->backing);
-		gfxaccel_resources_heap_note_allocation_released(kHeapEngineDSp);
-	}
-	rec->backing           = NULL;   /* DSp heap resets when all DSp buffers are idle */
+	DSpContextPrivateReleaseBackBufferVariables(&rec->texture, &rec->backing);
 	rec->cgrafptr_mac_addr = 0;
 	rec->baseaddr_mac      = 0;
 	rec->baseaddr_size     = 0;

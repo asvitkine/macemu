@@ -81,6 +81,18 @@ void RaveResetContextsForReboot(void)
 	for (int i = 0; i < RAVE_MAX_CONTEXTS; i++) {
 		RaveDrawPrivate *ctx = context_table[i];
 		if (ctx != NULL) {
+			delete[] ctx->vertexStagingBuffer;
+			ctx->vertexStagingBuffer = NULL;
+			delete[] ctx->multiTexStagingBuffer;
+			ctx->multiTexStagingBuffer = NULL;
+			delete[] ctx->drawScratchA;
+			ctx->drawScratchA = NULL;
+			delete[] ctx->drawScratchB;
+			ctx->drawScratchB = NULL;
+			delete[] ctx->drawScratchF;
+			ctx->drawScratchF = NULL;
+			delete[] ctx->zsortBuffer;
+			ctx->zsortBuffer = NULL;
 			RaveReleaseMetalResourcesForReboot(ctx);
 			delete ctx;
 			context_table[i] = NULL;

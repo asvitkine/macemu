@@ -33,7 +33,6 @@
 #include "display_mode_controller.h"
 #include "gfxaccel_resources.h"
 #include "vbl_source.h"
-#include "gfx_color_policy.h"
 #include "gfx_log.h"
 /* Windows GL 1.1 has no GLSL compile entry points; present path uses FFP. */
 
@@ -1459,10 +1458,6 @@ int MetalCompositorGetScreenSurface(GfxAccelScreenSurface *out_surface)
 	out_surface->depth = compositor_depth;
 	out_surface->row_bytes = compositor_row_bytes;
 	return out_surface->mac_base != 0 ? 1 : 0;
-}
-
-void MetalCompositorUpdateGammaLUT(const uint8_t * /*lut*/)
-{
 }
 
 void MetalCompositorGetPresentRect(int *out_x, int *out_y, int *out_w, int *out_h)

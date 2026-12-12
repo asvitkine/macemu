@@ -1702,6 +1702,7 @@ void NativeGLPixelStoref(GLContext *ctx, uint32_t pname, float param)
 
 void NativeGLGetIntegerv(GLContext *ctx, uint32_t pname, uint32_t mac_ptr)
 {
+	if (!ctx || !mac_ptr) return;
 	switch (pname) {
 	case GL_MAX_TEXTURE_SIZE:
 		WriteMacInt32(mac_ptr, 1024); break;
@@ -1716,7 +1717,7 @@ void NativeGLGetIntegerv(GLContext *ctx, uint32_t pname, uint32_t mac_ptr)
 	case GL_MAX_CLIP_PLANES:
 		WriteMacInt32(mac_ptr, 6); break;
 	case GL_MAX_ATTRIB_STACK_DEPTH_QUERY:
-		WriteMacInt32(mac_ptr, GL_MAX_ATTRIB_STACK_DEPTH); break;
+		WriteMacInt32(mac_ptr, GL_ATTRIB_STACK_CAPACITY); break;
 	case GL_MAX_NAME_STACK_DEPTH:
 		WriteMacInt32(mac_ptr, 64); break;
 	case GL_MAX_TEXTURE_UNITS_ARB:
@@ -1784,6 +1785,7 @@ void NativeGLGetIntegerv(GLContext *ctx, uint32_t pname, uint32_t mac_ptr)
 
 void NativeGLGetFloatv(GLContext *ctx, uint32_t pname, uint32_t mac_ptr)
 {
+	if (!ctx || !mac_ptr) return;
 	switch (pname) {
 	case GL_MODELVIEW_MATRIX: {
 		float *m = ctx->modelview_stack[ctx->modelview_depth];
@@ -1964,7 +1966,7 @@ uint32_t NativeGLGetString(GLContext *ctx, uint32_t name)
 
 void NativeGLPushAttrib(GLContext *ctx, uint32_t mask)
 {
-	if (ctx->attrib_stack_depth >= GL_MAX_ATTRIB_STACK_DEPTH) {
+	if (ctx->attrib_stack_depth >= GL_ATTRIB_STACK_CAPACITY) {
 		ctx->last_error = GL_STACK_OVERFLOW;
 		return;
 	}
@@ -2249,11 +2251,20 @@ void NativeGLPopClientAttrib(GLContext *ctx)
  */
 void NativeGLGenTextures(GLContext *ctx, uint32_t n, uint32_t mac_ptr)
 {
-	if (!ctx || n == 0 || mac_ptr == 0) return;
+	if (!ctx || mac_ptr == 0) return;
+	int32_t count = (int32_t)n;
+	if (count < 0) { ctx->last_error = GL_INVALID_VALUE; return; }
+	if (count == 0) return;
+	const size_t total_bytes = (size_t)count * 4u;
+	if (mac_ptr < RAMBase || mac_ptr >= RAMBase + RAMSize ||
+		total_bytes > (size_t)((RAMBase + RAMSize) - mac_ptr)) {
+		ctx->last_error = GL_INVALID_VALUE;
+		return;
+	}
 
-	for (uint32_t i = 0; i < n; i++) {
+	for (int32_t i = 0; i < count; i++) {
 		uint32_t name = ctx->next_texture_name++;
-		WriteMacInt32(mac_ptr + i * 4, name);
+		WriteMacInt32(mac_ptr + (uint32_t)i * 4u, name);
 	}
 }
 
@@ -2263,10 +2274,19 @@ void NativeGLGenTextures(GLContext *ctx, uint32_t n, uint32_t mac_ptr)
  */
 void NativeGLDeleteTextures(GLContext *ctx, uint32_t n, uint32_t mac_ptr)
 {
-	if (!ctx || n == 0 || mac_ptr == 0) return;
+	if (!ctx || mac_ptr == 0) return;
+	int32_t count = (int32_t)n;
+	if (count < 0) { ctx->last_error = GL_INVALID_VALUE; return; }
+	if (count == 0) return;
+	const size_t total_bytes = (size_t)count * 4u;
+	if (mac_ptr < RAMBase || mac_ptr >= RAMBase + RAMSize ||
+		total_bytes > (size_t)((RAMBase + RAMSize) - mac_ptr)) {
+		ctx->last_error = GL_INVALID_VALUE;
+		return;
+	}
 
-	for (uint32_t i = 0; i < n; i++) {
-		uint32_t name = ReadMacInt32(mac_ptr + i * 4);
+	for (int32_t i = 0; i < count; i++) {
+		uint32_t name = ReadMacInt32(mac_ptr + (uint32_t)i * 4u);
 		if (name == 0) continue;
 
 		GLTextureObjectMap::iterator it = ctx->texture_objects.find(name);
@@ -4652,15 +4672,34 @@ void NativeGLGetTexGeniv(GLContext *ctx, uint32_t coord, uint32_t pname, uint32_
 }
 void NativeGLGetTexImage(GLContext *ctx, uint32_t target, int32_t level, uint32_t fmt, uint32_t type, uint32_t p)
 {
-	// Return zeroed data with warning - full Metal texture readback not yet implemented
+	// Return zeroed data with warning - full texture readback not yet implemented
+	(void)target;
 	GL_LOG("WARNING: glGetTexImage returning zeroes (known limitation)");
+	if (!ctx || p == 0 || level < 0 || level > 16) return;
 	uint32_t tex = ctx->tex_units[ctx->active_texture].bound_texture_2d;
 	GLTextureObjectMap::iterator it = ctx->texture_objects.find(tex);
-	if (it != ctx->texture_objects.end() && p != 0) {
-		int w = it->second.width;
-		int h = it->second.height;
-		int bytes = w * h * 4;
-		for (int i = 0; i < bytes; i++) WriteMacInt8(p + i, 0);
+	if (it != ctx->texture_objects.end()) {
+		int w = it->second.width >> level;
+		int h = it->second.height >> level;
+		if (w < 1) w = 1;
+		if (h < 1) h = 1;
+		if (w > 16384 || h > 16384) return;
+		size_t comps = 4;
+		if (fmt == GL_RGB || fmt == 0x80E0 /* GL_BGR */) comps = 3;
+		else if (fmt == GL_LUMINANCE_ALPHA) comps = 2;
+		else if (fmt == GL_LUMINANCE || fmt == 0x1906 /* GL_ALPHA */ ||
+				 fmt == 0x1903 /* GL_RED */ || fmt == 0x1904 /* GL_GREEN */ ||
+				 fmt == 0x1905 /* GL_BLUE */ || fmt == 0x1900 /* GL_COLOR_INDEX */) comps = 1;
+		size_t elem_bytes = 1;
+		if (type == GL_UNSIGNED_SHORT || type == GL_SHORT) elem_bytes = 2;
+		else if (type == GL_FLOAT || type == GL_UNSIGNED_INT || type == GL_INT) elem_bytes = 4;
+		else if (type == GL_UNSIGNED_SHORT_5_6_5 || type == GL_UNSIGNED_SHORT_4_4_4_4 || type == GL_UNSIGNED_SHORT_5_5_5_1) { comps = 1; elem_bytes = 2; }
+		else if (type == GL_UNSIGNED_INT_8_8_8_8 || type == GL_UNSIGNED_INT_8_8_8_8_REV) { comps = 1; elem_bytes = 4; }
+		const size_t bytes = (size_t)w * (size_t)h * comps * elem_bytes;
+		if (p < RAMBase || p >= RAMBase + RAMSize ||
+			bytes > (size_t)((RAMBase + RAMSize) - p))
+			return;
+		for (size_t i = 0; i < bytes; i++) WriteMacInt8(p + (uint32_t)i, 0);
 	}
 }
 void NativeGLGetTexLevelParameterfv(GLContext *ctx, uint32_t target, int32_t level, uint32_t pname, uint32_t p)
@@ -5228,21 +5267,9 @@ void NativeGLLoadTransposeMatrixfARB(GLContext *ctx, uint32_t mac_ptr)
 	memcpy(m, transposed, sizeof(float)*16);
 }
 
-static void gl_mult_matrix_4x4(float *dst, const float *a, const float *b)
-{
-	float tmp[16];
-	for (int r = 0; r < 4; r++)
-		for (int c = 0; c < 4; c++) {
-			tmp[r*4+c] = 0;
-			for (int k = 0; k < 4; k++)
-				tmp[r*4+c] += a[r*4+k] * b[k*4+c];
-		}
-	memcpy(dst, tmp, sizeof(float)*16);
-}
-
 void NativeGLMultTransposeMatrixdARB(GLContext *ctx, uint32_t mac_ptr)
 {
-	if (!ctx) return;
+	if (!ctx || !mac_ptr) return;
 	float src[16];
 	for (int i = 0; i < 16; i++) {
 		uint64_t b = ((uint64_t)ReadMacInt32(mac_ptr+i*8) << 32) | ReadMacInt32(mac_ptr+i*8+4);
@@ -5252,12 +5279,12 @@ void NativeGLMultTransposeMatrixdARB(GLContext *ctx, uint32_t mac_ptr)
 	float transposed[16];
 	gl_transpose_4x4(transposed, src);
 	float *m = gl_get_current_matrix(ctx);
-	gl_mult_matrix_4x4(m, m, transposed);
+	mat4_multiply(m, m, transposed);
 }
 
 void NativeGLMultTransposeMatrixfARB(GLContext *ctx, uint32_t mac_ptr)
 {
-	if (!ctx) return;
+	if (!ctx || !mac_ptr) return;
 	float src[16];
 	for (int i = 0; i < 16; i++) {
 		uint32_t b = ReadMacInt32(mac_ptr+i*4);
@@ -5266,7 +5293,7 @@ void NativeGLMultTransposeMatrixfARB(GLContext *ctx, uint32_t mac_ptr)
 	float transposed[16];
 	gl_transpose_4x4(transposed, src);
 	float *m = gl_get_current_matrix(ctx);
-	gl_mult_matrix_4x4(m, m, transposed);
+	mat4_multiply(m, m, transposed);
 }
 
 

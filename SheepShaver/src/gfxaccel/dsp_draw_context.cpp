@@ -213,12 +213,6 @@ static void DSpResetHeapIfIdle(const char *reason)
 
 static void DSpReleaseNow(DSpContextPrivate *ctx)
 {
-	/* Clear the owner-tag BEFORE the buffer goes
-	 * away so the map does not hold a dangling pointer. */
-	if (ctx->back_buffer != NULL) {
-		gfxaccel_resources_clear_buffer_owner(ctx->back_buffer);
-		gfxaccel_resources_heap_note_allocation_released(kHeapEngineDSp);
-	}
 	DSpContextPrivateReleaseBackBuffer(ctx);
 	DSpReleaseBackBufferStaging(ctx);
 	ctx->cgrafptr_mac_addr = 0;
@@ -240,17 +234,6 @@ static void DSpQueueReleaseAtVBL(DSpContextPrivate *ctx)
 				DSP_RELEASE_QUEUE_CAPACITY);
 		DSpReleaseNow(ctx);
 		return;
-	}
-	/* Clear the owner-tag here (not in the VBL
-	 * drain) so the map reflects DSp ownership ending at the moment
-	 * Release was requested - the actual Metal refcount drop is
-	 * deferred to the VBL boundary, but logically the buffer is "no
-	 * longer owned by DSp" as soon as it's queued. Any NQD dispatch
-	 * between here and the drain sees DMC owner transitioning away
-	 * from DSp (set by SetState prior to Release), so the conflict
-	 * gate no longer applies. */
-	if (ctx->back_buffer != NULL) {
-		gfxaccel_resources_clear_buffer_owner(ctx->back_buffer);
 	}
 	dsp_release_queue[head].back_buffer  = ctx->back_buffer;
 	dsp_release_queue[head].back_texture = ctx->back_texture;
@@ -275,9 +258,6 @@ extern "C" void DSpVBLReleaseCallback(void * /*ctx*/,
 										  memory_order_acquire);
 	while (tail != head) {
 		DSpReleaseEntry *entry = &dsp_release_queue[tail];
-		if (entry->back_buffer != NULL) {
-			gfxaccel_resources_heap_note_allocation_released(kHeapEngineDSp);
-		}
 		DSpContextPrivateReleaseBackBufferVariables(&entry->back_texture,
 													&entry->back_buffer);
 		if (entry->ctx_to_free != NULL) {
@@ -3945,6 +3925,9 @@ void DSpResetPixelStagingPoolForReboot(void)
 			dsp_context_table[i] = NULL;
 		}
 	}
+	dsp_context_count = 0;
+	s_dsp_setstate_switch_handoff_ctx = 0;
+	DSpClearSavedQuickDrawDisplay();
 	uint32_t tail = atomic_load_explicit(&dsp_release_tail, memory_order_relaxed);
 	uint32_t head = atomic_load_explicit(&dsp_release_head, memory_order_acquire);
 	while (tail != head) {

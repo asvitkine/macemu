@@ -474,6 +474,7 @@ static int gl_pixel_format_count = 0;
 
 
 
+#if ACCEL_LOGGING_ENABLED
 static const char *GLDMCOwnerName(uint32_t owner)
 {
 	switch (owner) {
@@ -486,6 +487,7 @@ static const char *GLDMCOwnerName(uint32_t owner)
 	default:                 return "unknown";
 	}
 }
+#endif
 
 static bool GLOtherDrawableBound(int except_idx)
 {
@@ -1989,6 +1991,10 @@ uint32_t NativeAGLSetInteger(uint32_t ctx, uint32_t pname, uint32_t params)
 		gl_agl_last_error = AGL_BAD_CONTEXT;
 		return GL_FALSE;
 	}
+	if (!params) {
+		gl_agl_last_error = AGL_BAD_VALUE;
+		return GL_FALSE;
+	}
 
 	switch (pname) {
 		case AGL_SWAP_INTERVAL:
@@ -2035,6 +2041,10 @@ uint32_t NativeAGLGetInteger(uint32_t ctx, uint32_t pname, uint32_t params)
 	GLContext *context = GLContextFromHandle(ctx, &idx);
 	if (!context) {
 		gl_agl_last_error = AGL_BAD_CONTEXT;
+		return GL_FALSE;
+	}
+	if (!params) {
+		gl_agl_last_error = AGL_BAD_VALUE;
 		return GL_FALSE;
 	}
 
@@ -3121,6 +3131,7 @@ void GLInstallHooks()
  */
 static void GLUResetForReboot(void);
 extern void GLStateResetForReboot(void);
+extern void GLDispatchResetForReboot(void);
 
 void GLResetForReboot(void)
 {
@@ -3130,8 +3141,13 @@ void GLResetForReboot(void)
 	glu_hooks_installed  = false;
 	gl_hooks_in_progress = false;
 	gl_current_context   = NULL;
+	gl_current_context_idx = -1;
 	for (int i = 0; i < GL_MAX_CONTEXTS; ++i) {
 		if (gl_contexts[i] != NULL) {
+			if (gl_contexts[i]->accum_buffer != NULL) {
+				delete[] gl_contexts[i]->accum_buffer;
+				gl_contexts[i]->accum_buffer = NULL;
+			}
 			GfxAccelHostRelease(gl_contexts[i]);
 			delete gl_contexts[i];
 			gl_contexts[i] = NULL;
@@ -3144,6 +3160,7 @@ void GLResetForReboot(void)
 	memset(agl_error_strings, 0, sizeof(agl_error_strings));
 	agl_device_handle = 0;
 	gl_overlay_unbind();
+	GLDispatchResetForReboot();
 	GLStateResetForReboot();
 	GLUResetForReboot();
 }
@@ -3678,6 +3695,7 @@ uint32_t NativeGLUUnProject(GLContext *ctx,
 		return 0;
 
 	// Un-viewport: map window coords back to NDC [-1,1]
+	if (vp[2] == 0 || vp[3] == 0) return 0;
 	double in[4];
 	in[0] = (winX - vp[0]) * 2.0 / vp[2] - 1.0;
 	in[1] = (winY - vp[1]) * 2.0 / vp[3] - 1.0;
@@ -3823,7 +3841,9 @@ uint32_t NativeGLUScaleImage(GLContext *ctx,
 	GL_LOG("gluScaleImage: %dx%d -> %dx%d fmt=0x%x", wIn, hIn, wOut, hOut, format);
 
 	if (!ctx || dataIn == 0 || dataOut == 0) return GLU_INVALID_VALUE;
-	if (wIn <= 0 || hIn <= 0 || wOut <= 0 || hOut <= 0) return GLU_INVALID_VALUE;
+	if (wIn <= 0 || hIn <= 0 || wOut <= 0 || hOut <= 0 ||
+		wIn > 16384 || hIn > 16384 || wOut > 16384 || hOut > 16384)
+		return GLU_INVALID_VALUE;
 
 	int bpp;
 	switch (format) {
@@ -3835,11 +3855,18 @@ uint32_t NativeGLUScaleImage(GLContext *ctx,
 		default:                bpp = 4; break;
 	}
 
+	const size_t in_size = (size_t)wIn * (size_t)hIn * (size_t)bpp;
+	const size_t out_size = (size_t)wOut * (size_t)hOut * (size_t)bpp;
+	if (dataIn < RAMBase || dataIn >= RAMBase + RAMSize ||
+		in_size > (size_t)((RAMBase + RAMSize) - dataIn) ||
+		dataOut < RAMBase || dataOut >= RAMBase + RAMSize ||
+		out_size > (size_t)((RAMBase + RAMSize) - dataOut))
+		return GLU_INVALID_VALUE;
+
 	// Read input image
-	int in_size = wIn * hIn * bpp;
 	std::vector<uint8_t> src(in_size);
-	for (int i = 0; i < in_size; i++)
-		src[i] = ReadMacInt8(dataIn + i);
+	for (size_t i = 0; i < in_size; i++)
+		src[i] = ReadMacInt8(dataIn + (uint32_t)i);
 
 	// Bilinear interpolation
 	for (int y = 0; y < hOut; y++) {
@@ -3855,10 +3882,10 @@ uint32_t NativeGLUScaleImage(GLContext *ctx,
 			float fx = sx - x0;
 
 			for (int c = 0; c < bpp; c++) {
-				float v00 = src[(y0 * wIn + x0) * bpp + c];
-				float v10 = src[(y0 * wIn + x1) * bpp + c];
-				float v01 = src[(y1 * wIn + x0) * bpp + c];
-				float v11 = src[(y1 * wIn + x1) * bpp + c];
+				float v00 = src[((size_t)y0 * (size_t)wIn + (size_t)x0) * (size_t)bpp + (size_t)c];
+				float v10 = src[((size_t)y0 * (size_t)wIn + (size_t)x1) * (size_t)bpp + (size_t)c];
+				float v01 = src[((size_t)y1 * (size_t)wIn + (size_t)x0) * (size_t)bpp + (size_t)c];
+				float v11 = src[((size_t)y1 * (size_t)wIn + (size_t)x1) * (size_t)bpp + (size_t)c];
 
 				float v = v00 * (1 - fx) * (1 - fy) + v10 * fx * (1 - fy) +
 						  v01 * (1 - fx) * fy + v11 * fx * fy;
@@ -3866,7 +3893,7 @@ uint32_t NativeGLUScaleImage(GLContext *ctx,
 				if (iv > 255) iv = 255;
 				if (iv < 0) iv = 0;
 
-				WriteMacInt8(dataOut + (y * wOut + x) * bpp + c, (uint8_t)iv);
+				WriteMacInt8(dataOut + (uint32_t)(((size_t)y * (size_t)wOut + (size_t)x) * (size_t)bpp + (size_t)c), (uint8_t)iv);
 			}
 		}
 	}
@@ -4099,7 +4126,7 @@ void NativeGLUCylinder(GLContext *ctx, uint32_t quad_handle,
 
 	// Normal slope for cylinder
 	float dr = b - t;  // radius difference
-	float nz_slope = dr / h;  // for normal computation
+	float nz_slope = (h != 0.0f) ? (dr / h) : 0.0f;  // for normal computation
 	float nlen = sqrtf(1.0f + nz_slope * nz_slope);
 
 	for (int i = 0; i < stacks; i++) {
@@ -4641,6 +4668,10 @@ static std::vector<GLUTessVertex3> tess_merge_contours(const std::vector<GLUTess
 	for (size_t c = 1; c < contours.size(); c++) {
 		const std::vector<GLUTessVertex3> &inner = contours[c].vertices;
 		if (inner.empty()) continue;
+		if (merged.empty()) {
+			merged = inner;
+			continue;
+		}
 
 		// Find the rightmost vertex of the inner contour
 		int inner_rightmost = 0;
@@ -5280,7 +5311,7 @@ void NativeGLUNurbsCurve(uint32_t nurb, int32_t knotCount, uint32_t knots,
 	}
 
 	int dim = 3; // GL_MAP1_VERTEX_3
-	if (type == 0x0D97 || type == 0x0D99) dim = 4; // GL_MAP1_VERTEX_4
+	if (type == 0x0D98 || type == 0x0D96) dim = 4; // GL_MAP1_VERTEX_4 / GL_MAP1_TEXTURE_COORD_4
 
 	ns->curve_control.resize(n_cp * dim);
 	for (int i = 0; i < n_cp; i++) {
@@ -5309,7 +5340,7 @@ void NativeGLUEndCurve(uint32_t nurb)
 	if (n_cp <= 0) return;
 
 	int dim = 3;
-	if (ns->curve_type == 0x0D97 || ns->curve_type == 0x0D99) dim = 4;
+	if (ns->curve_type == 0x0D98 || ns->curve_type == 0x0D96) dim = 4;
 
 	int steps = ns->u_step;
 	if (steps < 2) steps = 2;

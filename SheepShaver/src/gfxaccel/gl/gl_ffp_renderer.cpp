@@ -1949,13 +1949,18 @@ void NativeGLTexCoord3f(GLContext*c,float s,float t,float r){
 }
 
 void NativeGLDrawArrays(GLContext *ctx,uint32_t mode,int32_t first,int32_t count) {
-	if(!ctx||count<=0)return;
+	if(!ctx||first<0||count<=0||count>1048576)return;
 	std::vector<GLVertex> verts((size_t)count);
 	for(int32_t i=0;i<count;i++) gl_fetch_vertex(ctx,first+i,verts[(size_t)i]);
 	gl_draw_vertex_list(ctx,mode,verts);
 }
 void NativeGLDrawElements(GLContext *ctx,uint32_t mode,int32_t count,uint32_t type,uint32_t indices_ptr) {
-	if(!ctx||count<=0||!indices_ptr)return;
+	if(!ctx||count<=0||count>1048576||!indices_ptr)return;
+	const size_t elem_size = (type==GL_UNSIGNED_BYTE) ? 1u : (type==GL_UNSIGNED_SHORT) ? 2u : 4u;
+	const size_t total_bytes = (size_t)count * elem_size;
+	if(indices_ptr < RAMBase || indices_ptr >= RAMBase + RAMSize ||
+	   total_bytes > (size_t)((RAMBase + RAMSize) - indices_ptr))
+		return;
 	std::vector<GLVertex> verts; verts.reserve((size_t)count);
 	for(int32_t i=0;i<count;i++){
 		uint32_t idx=0;

@@ -1732,6 +1732,12 @@ void GlideMetalTexSource(uint32_t start_addr, int even_odd, int small_lod,
 		}
 	}
 	if (!cached) {
+		static const size_t kGlideTexCacheMax = 1024;
+		if (glide_texture_cache.size() >= kGlideTexCacheMax) {
+			if (glide_texture_cache.front().texture)
+				glDeleteTextures(1, &glide_texture_cache.front().texture);
+			glide_texture_cache.erase(glide_texture_cache.begin());
+		}
 		GlideMetalTextureCacheEntry entry = {};
 		entry.address = start_addr;
 		entry.width = w;

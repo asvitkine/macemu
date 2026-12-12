@@ -855,6 +855,11 @@ static void GLRecordCommand(GLContext *ctx, uint32_t sub_opcode,
  */
 static uint32_t gl_dlist_scratch_addr = 0;  // Mac-side scratch for pointer replay
 
+void GLDispatchResetForReboot(void)
+{
+	gl_dlist_scratch_addr = 0;
+}
+
 void GLReplayCommand(GLContext *ctx, const GLCommand &cmd)
 {
 	// Reconstruct args
@@ -880,6 +885,8 @@ void GLReplayCommand(GLContext *ctx, const GLCommand &cmd)
 			extern uint32 Mac_sysalloc(uint32 size);
 			gl_dlist_scratch_addr = Mac_sysalloc(256);  // 256 bytes plenty for any single command
 		}
+		if (!gl_dlist_scratch_addr || ptr_data_size > 256)
+			return;
 
 		for (int b = 0; b < ptr_data_size; b++)
 			WriteMacInt8(gl_dlist_scratch_addr + b, cmd.data[b]);

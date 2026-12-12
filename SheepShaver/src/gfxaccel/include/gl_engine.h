@@ -922,7 +922,7 @@ struct GLAttribStackEntry {
     bool     saved_clip_plane_enabled[6];
 };
 
-#define GL_MAX_ATTRIB_STACK_DEPTH 16
+#define GL_ATTRIB_STACK_CAPACITY 16
 
 // Number of evaluator targets (GL_MAP1_COLOR_4 through GL_MAP1_VERTEX_4 = 9)
 #define GL_EVAL_MAX_TARGETS 9
@@ -1168,7 +1168,7 @@ struct GLContext {
     float    polygon_offset_units;
 
     // ---- Attrib stack ----
-    GLAttribStackEntry attrib_stack[GL_MAX_ATTRIB_STACK_DEPTH];
+    GLAttribStackEntry attrib_stack[GL_ATTRIB_STACK_CAPACITY];
     int      attrib_stack_depth;
 
     // ---- Selection/feedback ----

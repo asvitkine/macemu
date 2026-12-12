@@ -536,7 +536,6 @@ static bool RaveForgetRTTAndFreeResource(uint32_t handle)
 	RaveResourceEntry *entry = RaveResourceGet(handle);
 	if (!entry) return false;
 	if (entry->type == kRaveResourceTexture || entry->type == kRaveResourceBitmap)
-		RaveForgetRTTResourceHandle(handle, entry->generation);
 	return RaveResourceFree(handle);
 }
 
@@ -812,7 +811,6 @@ void RaveUploadGeneratedMips(void *metalTexture, const uint8_t *level0,
 	uint8_t *prevOwned = NULL;      // owned downsampled buffers for levels >= 1
 
 	// One pass break for the whole chain, not one per level (D-R-4).
-	RaveTextureUploadBatchBegin();
 
 	for (uint32_t level = 1; level < mipLevels; level++) {
 		uint32_t dw = (sw > 1) ? sw / 2 : 1;
@@ -1057,6 +1055,17 @@ static void RaveCreateTextureFromImages(uint32_t flags, uint32_t pixelType,
 	uint32_t h        = ReadMacInt32(imagesAddr + 4);
 	uint32_t rowBytes = ReadMacInt32(imagesAddr + 8);
 	uint32_t pixmap   = ReadMacInt32(imagesAddr + 12);
+	if (w == 0 || h == 0 || w > 16384 || h > 16384 || rowBytes == 0 || rowBytes > 65536 || pixmap == 0) {
+		RAVE_LOG("TextureNew: invalid level0 %ux%u rowBytes=%u pixmap=0x%08x", w, h, rowBytes, pixmap);
+		return;
+	}
+	const uint64_t lvl0_bytes = (uint64_t)rowBytes * (uint64_t)h;
+	if (pixmap < RAMBase || pixmap >= RAMBase + RAMSize ||
+		lvl0_bytes > (uint64_t)(RAMBase + RAMSize - pixmap)) {
+		RAVE_LOG("TextureNew: pixmap 0x%08x (%llu bytes) out of guest RAM",
+				 pixmap, (unsigned long long)lvl0_bytes);
+		return;
+	}
 #if QD3D_GRAPHICS_LOGGING_ENABLED
 	if (QD3DResourceTraceSample(createCount)) {
 		QD3D_RESOURCE_LOG("TextureNew count=%llu entry=0x%08x flags=0x%08x pixelType=%u images=0x%08x level0=%ux%u rowBytes=%u pixels=0x%08x",
@@ -1313,6 +1322,17 @@ static void RaveCreateBitmapFromImage(uint32_t pixelType, uint32 imageAddr,
 	uint32_t h        = ReadMacInt32(imageAddr + 4);
 	uint32_t rowBytes = ReadMacInt32(imageAddr + 8);
 	uint32_t pixmap   = ReadMacInt32(imageAddr + 12);
+	if (w == 0 || h == 0 || w > 16384 || h > 16384 || rowBytes == 0 || rowBytes > 65536 || pixmap == 0) {
+		RAVE_LOG("BitmapNew: invalid %ux%u rowBytes=%u pixmap=0x%08x", w, h, rowBytes, pixmap);
+		return;
+	}
+	const uint64_t bmp_bytes = (uint64_t)rowBytes * (uint64_t)h;
+	if (pixmap < RAMBase || pixmap >= RAMBase + RAMSize ||
+		bmp_bytes > (uint64_t)(RAMBase + RAMSize - pixmap)) {
+		RAVE_LOG("BitmapNew: pixmap 0x%08x (%llu bytes) out of guest RAM",
+				 pixmap, (unsigned long long)bmp_bytes);
+		return;
+	}
 #if QD3D_GRAPHICS_LOGGING_ENABLED
 	if (QD3DResourceTraceSample(bitmapCount)) {
 		QD3D_RESOURCE_LOG("BitmapNew count=%llu entry=0x%08x pixelType=%u image=0x%08x size=%ux%u rowBytes=%u pixels=0x%08x",
@@ -1750,7 +1770,6 @@ int32_t NativeEngineAccessTextureEnd(uint32_t textureAddr, uint32_t dirtyRectAdd
 	// Re-upload level 0
 	if (entry->metal_texture) {
 		// Batch level 0 + regenerated chain into one pass break (D-R-4).
-		RaveTextureUploadBatchBegin();
 		RaveUploadMipLevel(entry->metal_texture, 0, w, h, expanded, w * 4);
 		// Regenerate mipmaps if multi-level - CPU downsample from the fresh level 0
 		// (deterministic; the Metal blit path was leaving high-mips black on refresh).
@@ -3421,7 +3440,6 @@ int32_t NativeATITextureUpdate(uint32_t flags, uint32_t pixelType, uint32_t imag
 	// Re-upload to existing Metal texture at level 0
 	if (entry->metal_texture) {
 		// Batch level 0 + regenerated chain into one pass break (D-R-4).
-		RaveTextureUploadBatchBegin();
 		RaveUploadMipLevel(entry->metal_texture, 0, width, height, bgra_data, bgra_row_bytes);
 
 		// Generate mipmaps if texture has mip levels - CPU downsample from the fresh

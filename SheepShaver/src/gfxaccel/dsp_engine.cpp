@@ -91,28 +91,12 @@ typedef int16 (*DSpReplaceGestaltProc)(uint32, uint32, uint32);
  *  mutex - recursive subscribe/unsubscribe would deadlock; matches the
  *  RAVE threat model cited in rave_engine.cpp).
  */
-static int32_t DSpOnAttach(uint32_t /* engine_id */,
-						   const struct DMCModeSnapshot * /* incoming */,
-						   void * /* ctx */)
-{
-	/* No DSp resources yet; always accept the mode transition. */
-	return 0;  /* kGfxAccelResNoErr */
-}
-
-static int32_t DSpOnDetach(uint32_t /* engine_id */,
-						   const struct DMCModeSnapshot * /* outgoing */,
-						   void * /* ctx */)
-{
-	/* No DSp resources to release. */
-	return 0;
-}
-
 static void DSpRegisterResourceHandlers(void)
 {
 	if (dsp_resource_handlers_registered) return;
 	struct GfxResEngineHandlers dsp_handlers;
-	dsp_handlers.attach = DSpOnAttach;
-	dsp_handlers.detach = DSpOnDetach;
+	dsp_handlers.attach = NULL;
+	dsp_handlers.detach = NULL;
 	dsp_handlers.ctx    = NULL;
 	gfxaccel_resources_register_engine(kGfxEngineDSp, &dsp_handlers);
 	dsp_resource_handlers_registered = true;

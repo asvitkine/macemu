@@ -297,16 +297,6 @@ int  MetalCompositorGetScreenSurface(struct GfxAccelScreenSurface *out_surface);
 #endif
 
 /*
- * MetalCompositorUpdateGammaLUT.
- *
- * Upload 768 bytes of Mac-side gamma LUT data (planar: 256 R + 256 G + 256 B)
- * into the compositor's display-ready gamma_lut_buffer MTLBuffer, composing
- * the shared non-fade display policy. No-op if gamma_lut_buffer is nil or
- * lut is NULL.
- */
-void MetalCompositorUpdateGammaLUT(const uint8_t *lut);
-
-/*
  * Present-rect cache for the absolute-cursor letterbox map.
  *
  * The cursor map in video_sdl2.cpp must map the finger/pointer into the same

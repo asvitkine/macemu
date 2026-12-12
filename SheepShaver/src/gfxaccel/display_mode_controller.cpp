@@ -527,51 +527,6 @@ int32_t dmc_create(const struct DMCModeDesc *initial_mode) {
 	return kDMCNoErr;
 }
 
-int32_t dmc_shutdown(void) {
-	DMCReentryScope reentry;
-	if (!reentry.installed) {
-		return kDMCErrReentrantRequest;
-	}
-	DMCLock guard(s_write_mutex);
-	DMC_ASSERT_EMUL_THREAD();
-
-	if (!s_dmc_initialized) {
-		return kDMCErrNotInitialized;
-	}
-	// Fire exit on the current snapshot for every subscriber in
-	// registration order. There is NO incoming snapshot in Quiescent, so
-	// we do not fire enter (reverse enter is conditional on an incoming
-	// snapshot).
-	const DMCModeSnapshot *cur = atomic_load_explicit(&s_current, memory_order_relaxed);
-	if (cur != NULL) {
-		dmc_internal_fire_exit_events(cur);
-	}
-	atomic_store_explicit(&s_current, (const DMCModeSnapshot *)NULL,
-	                      memory_order_release);
-	s_state = kDMCStateQuiescent;
-	s_dmc_initialized = false;
-	s_mode_switch_prepared = false;
-	s_mode_switch_source_state = kDMCStateQuiescent;
-	memset(&s_mode_switch_requested, 0, sizeof(s_mode_switch_requested));
-
-	// Free the outgoing snapshot AND the retirement ring (no readers
-	// remain after shutdown; production callers are quiescent during
-	// shutdown).
-	if (cur != NULL) {
-		free((void *)cur);
-	}
-	for (int i = 0; i < 2; ++i) {
-		if (s_retired[i] != NULL) {
-			free((void *)s_retired[i]);
-			s_retired[i] = NULL;
-		}
-	}
-	// Clear subscriber list on shutdown - a subsequent create+subscribe
-	// sequence starts clean.
-	s_subscribers.clear();
-	return kDMCNoErr;
-}
-
 int32_t dmc_subscribe(const struct DMCSubscriber *sub) {
 	DMCReentryScope reentry;
 	if (!reentry.installed) {

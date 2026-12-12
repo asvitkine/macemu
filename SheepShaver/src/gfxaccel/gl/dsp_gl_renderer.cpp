@@ -134,7 +134,6 @@ bool DSpDoAllocateBackBuffer(uint32_t w, uint32_t h, uint32_t bpp,
 
 	*pbuf = buf;
 	*ptex = (void *)(uintptr_t)tex;
-	gfxaccel_resources_set_buffer_owner(buf, kGfxEngineDSp);
 	QD3D_RESOURCE_LOG("DSpAllocateBackBuffer(GL): "
 			"back=%ux%u@%u row=%u size=%u texture=%u",
 		w, h, bpp, row, size, (unsigned)tex);
@@ -290,7 +289,6 @@ bool DSpAllocAltBufferBacking(DSpAltBufferRecord *rec,
 	if (res == false) {
 		DSP_LOG("DSpAllocAltBufferBacking: DSpAllocateBackBuffer failed "
 				"(%ux%u@%u)", w, h, rec->depth);
-		gfxaccel_resources_heap_note_allocation_released(kHeapEngineDSp);
 		return false;
 	}
 	rec->width = w;

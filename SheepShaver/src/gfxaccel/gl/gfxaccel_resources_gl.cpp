@@ -108,6 +108,3 @@ void gfxaccel_resources_release_overlay_texture(uint32_t engine_id, void *textur
 		}
 	}
 }
-
-void gfxaccel_resources_set_buffer_owner(void *, uint32_t) {}
-void gfxaccel_resources_clear_buffer_owner(void *) {}

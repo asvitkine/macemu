@@ -183,14 +183,6 @@ struct DMCSubscriber {
 int32_t dmc_create(const struct DMCModeDesc *initial_mode);
 
 /*
- * Tear down all controller state. Transitions to Quiescent from any state
- * (T10/T11/T12). Frees every retained snapshot; clears subscriber list.
- *
- * Returns kDMCNoErr on success; kDMCErrNotInitialized if already quiescent.
- */
-int32_t dmc_shutdown(void);
-
-/*
  * Register a subscriber for mode-transition callbacks.
  *
  * The subscriber struct is COPIED into the controller's registration

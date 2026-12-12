@@ -61,11 +61,6 @@ static inline RaveBGRAImageStats RaveBGRAImageAnalyze(const uint8_t *pixels, uin
 	return stats;
 }
 
-static inline bool RaveBGRAImageHasData(const uint8_t *pixels, uint32_t pixelCount)
-{
-	return RaveBGRAImageAnalyze(pixels, pixelCount).nonzero != 0;
-}
-
 /*
  * Some classic QD3D/RAVE clients hand the engine ARGB32 mask textures whose
  * alpha channel carries the image and whose RGB channels are entirely black.
@@ -202,13 +197,6 @@ enum {
 	kRaveHookAccessTextureEnd = 217,  // QAAccessTextureEnd hook
 	kRaveHookAccessBitmap     = 218,  // QAAccessBitmap hook
 	kRaveHookAccessBitmapEnd  = 219,  // QAAccessBitmapEnd hook
-	// Q3Pixmap_Set_Image intercept. Dispatch
-	// sub-opcode only - the activation path (FindLibSymbol hook on the
-	// QuickDraw 3D library fragment) is deferred to a follow-up change.
-	// When activated, the PPC thunk dispatches here with
-	// r3 = pixmapAddr, r4 = srcHostAddr, r5 = byteCount. Tests invoke
-	// NativeHookQ3PixmapSetImage directly (no dispatch round-trip).
-	kRaveHookQ3PixmapSetImage = 220,  // Q3Pixmap_Set_Image intercept (deferred activation)
 	kRaveHookEngineEnable     = 221,  // QAEngineEnable hook
 	kRaveHookEngineDisable    = 222,  // QAEngineDisable hook
 
@@ -620,8 +608,6 @@ extern bool RaveResourceFree(uint32_t handle);
 extern RaveResourceEntry *RaveResourceGet(uint32_t handle);
 // Lookup by Mac address. Returns 1-based handle, or 0 if not found.
 extern uint32_t RaveResourceFindByAddr(uint32_t mac_addr);
-// Remove a render-to-texture handle token from live draw contexts.
-extern void RaveForgetRTTResourceHandle(uint32_t handle, uint32_t generation);
 
 // Deferred texture creation: creates Metal texture from current Mac memory contents.
 // Called at first draw-time use when metal_texture is NULL and pixmap_mac_addr is set.
@@ -663,12 +649,7 @@ extern void *RaveCreateMetalTexture(uint32_t width, uint32_t height, uint32_t mi
                                      const uint8_t *pixelData, uint32_t bytesPerRow);
 extern void RaveUploadMipLevel(void *metalTexture, uint32_t level, uint32_t width, uint32_t height,
                                 const uint8_t *pixelData, uint32_t bytesPerRow);
-/* Bracket a multi-mip upload so the active render pass is broken once for
- * the whole chain instead of once per RaveUploadMipLevel call. Depth-counted;
- * safe to nest. */
-extern void RaveTextureUploadBatchBegin(void);
 extern void RaveTextureUploadBatchEnd(void);
-extern void RaveGenerateMipmaps(void *metalTexture);
 extern void RaveReleaseTexture(void *metalTexture);
 
 /*

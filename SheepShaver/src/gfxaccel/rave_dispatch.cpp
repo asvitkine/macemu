@@ -89,6 +89,7 @@ static struct RaveLogInit {
 #endif
 #endif /* ACCEL_LOGGING_ENABLED */
 
+#if QD3D_GRAPHICS_LOGGING_ENABLED
 // Draw method names (indexed by TQADrawMethodTag 0-34)
 static const char *draw_method_names[] = {
 	"SetFloat",               // 0
@@ -127,29 +128,7 @@ static const char *draw_method_names[] = {
 	"Busy",                   // 33
 	"SwapBuffers"             // 34
 };
-
-// Engine method names (indexed by DDK TQAEngineMethodTag 0-17)
-// Order matches RAVESystem.h TQAEngineMethodTag exactly
-static const char *engine_method_names[] = {
-	"DrawPrivateNew",              // 0 -> sub-opcode 100
-	"DrawPrivateDelete",           // 1 -> sub-opcode 101
-	"CheckDevice",                 // 2 -> sub-opcode 102
-	"Gestalt",                     // 3 -> sub-opcode 103
-	"TextureNew",                  // 4 -> sub-opcode 104
-	"TextureDetach",               // 5 -> sub-opcode 105
-	"TextureDelete",               // 6 -> sub-opcode 106
-	"BitmapNew",                   // 7 -> sub-opcode 107
-	"BitmapDetach",                // 8 -> sub-opcode 108
-	"BitmapDelete",                // 9 -> sub-opcode 109
-	"ColorTableNew",               // 10 -> sub-opcode 110
-	"ColorTableDelete",            // 11 -> sub-opcode 111
-	"TextureBindColorTable",       // 12 -> sub-opcode 112
-	"BitmapBindColorTable",        // 13 -> sub-opcode 113
-	"AccessTexture",               // 14 -> sub-opcode 114
-	"AccessTextureEnd",            // 15 -> sub-opcode 115
-	"AccessBitmap",                // 16 -> sub-opcode 116
-	"AccessBitmapEnd"              // 17 -> sub-opcode 117
-};
+#endif
 
 /*
  *  RaveDispatch - multiplexed dispatch entry point

@@ -804,11 +804,16 @@ uint32_t GlideDispatch(uint32_t r3, uint32_t r4, uint32_t r5,
 		/* Glide 2: ilist contains big-endian integer indices into one contiguous
 		 * GrVertex array.  It is not an array of guest vertex pointers. */
 		const int n = (int)r3;
-		const void *indices = r4 ? Mac2HostAddr(r4) : NULL;
-		const void *vertices = r5 ? Mac2HostAddr(r5) : NULL;
-		if (indices && vertices && n >= 3 && n <= 65536) {
-			GlideMetalDrawPolygonIndexed(n, indices, vertices, 0);
-			GlideMetalMarkContent();
+		if (n >= 3 && n <= 65536 &&
+			r4 >= RAMBase && r4 < RAMBase + RAMSize &&
+			(uint64_t)n * 4u <= (uint64_t)(RAMBase + RAMSize - r4) &&
+			r5 >= RAMBase && r5 < RAMBase + RAMSize) {
+			const void *indices = Mac2HostAddr(r4);
+			const void *vertices = Mac2HostAddr(r5);
+			if (indices && vertices) {
+				GlideMetalDrawPolygonIndexed(n, indices, vertices, 0);
+				GlideMetalMarkContent();
+			}
 		}
 		return 0;
 	}
@@ -1175,19 +1180,24 @@ uint32_t GlideDispatch(uint32_t r3, uint32_t r4, uint32_t r5,
 			return 0;
 		}
 		const uint32_t data_mac = ReadMacInt32(info + 16);
-		const uint8_t *data = data_mac ? Mac2HostAddr(data_mac) : NULL;
+		if (data_mac < RAMBase || data_mac >= RAMBase + RAMSize) return 0;
+		const uint64_t ram_avail = (uint64_t)(RAMBase + RAMSize - data_mac);
+		const uint8_t *data = Mac2HostAddr(data_mac);
 		if (!data) return 0;
 		/* Download each LOD from large->small; data packs levels sequentially. */
 		GlideTexObserveLodRange(small_lod, large_lod);
 		const uint8_t *p = data;
+		uint64_t consumed = 0;
 		const int step = small_lod >= large_lod ? 1 : -1;
 		for (int lod = large_lod;; lod += step) {
 			const uint32_t n = GlideTexLevelSizeBytes(lod, aspect, format);
+			if (n > ram_avail - consumed) break;
 			/* startAddress is the base of the complete mip chain for every
 			 * level, not the address of this individual level. */
 			GlideMetalTexDownloadLevel(start, lod, large_lod,
 									  aspect, format, p, n);
 			p += n;
+			consumed += n;
 			if (lod == small_lod) break;
 		}
 		return 0;
@@ -1211,14 +1221,16 @@ uint32_t GlideDispatch(uint32_t r3, uint32_t r4, uint32_t r5,
 			return 0;
 		}
 		const uint32_t data_mac = r10 ? r10 : r9; /* tolerate swapped */
-		const uint8_t *data = data_mac ? Mac2HostAddr(data_mac) : NULL;
-		if (!data) {
+		if (data_mac < RAMBase || data_mac >= RAMBase + RAMSize) {
 			GlideLog("grTexDownloadMipMapLevel NO DATA start=%08x r9=%08x r10=%08x",
 					  start, r9, r10);
 			return 0;
 		}
 		GlideTexObserveLodRange(this_lod, large_lod);
 		const uint32_t n = GlideTexLevelSizeBytes(this_lod, aspect, format);
+		if (n > (uint64_t)(RAMBase + RAMSize - data_mac)) return 0;
+		const uint8_t *data = Mac2HostAddr(data_mac);
+		if (!data) return 0;
 		/* For partial, still use full level size from start of guest buffer. */
 		GlideMetalTexDownloadLevel(start, this_lod, large_lod, aspect, format, data, n);
 		return 0;
@@ -1334,7 +1346,9 @@ uint32_t GlideDispatch(uint32_t r3, uint32_t r4, uint32_t r5,
 		const uint32_t mode = r3;
 		const uint32_t count = r4;
 		const uint32_t ptrs_mac = r5;
-		if (!count || !ptrs_mac || count > 65536u)
+		if (!count || count > 65536u ||
+			ptrs_mac < RAMBase || ptrs_mac >= RAMBase + RAMSize ||
+			(uint64_t)count * 4u > (uint64_t)(RAMBase + RAMSize - ptrs_mac))
 			return 0;
 		static std::vector<const void *> host_ptrs;
 		host_ptrs.resize(count);
@@ -1351,11 +1365,17 @@ uint32_t GlideDispatch(uint32_t r3, uint32_t r4, uint32_t r5,
 		 *                                  void *vertices, FxU32 stride) */
 		const uint32_t mode = r3;
 		const uint32_t count = r4;
-		const void *verts = r5 ? Mac2HostAddr(r5) : NULL;
+		const uint32_t verts_mac = r5;
 		const uint32_t stride = r6;
-		if (verts && count && count <= 65536u) {
-			GlideMetalDrawVertexArrayContiguous(mode, count, verts, stride);
-			GlideMetalMarkContent();
+		const uint32_t eff_stride = stride ? stride : 64u;
+		if (count && count <= 65536u &&
+			verts_mac >= RAMBase && verts_mac < RAMBase + RAMSize &&
+			(uint64_t)count * (uint64_t)eff_stride <= (uint64_t)(RAMBase + RAMSize - verts_mac)) {
+			const void *verts = Mac2HostAddr(verts_mac);
+			if (verts) {
+				GlideMetalDrawVertexArrayContiguous(mode, count, verts, stride);
+				GlideMetalMarkContent();
+			}
 		}
 		return 0;
 	}

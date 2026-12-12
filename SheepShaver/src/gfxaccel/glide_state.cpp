@@ -1164,12 +1164,13 @@ const uint8_t *GlideStateLfbConvertToBGRA(int *out_w, int *out_h, int *out_pitch
 {
 	if (!g_glide.lfb_guest_ptr || !g_glide.lfb_stride || !g_glide.lfb_height_rows)
 		return NULL;
-	const int w = g_glide.width;
-	const int h = (int)g_glide.lfb_height_rows;
 	const int bpp = g_glide.lfb_bpp > 0 ? g_glide.lfb_bpp : 2;
 	const uint32_t stride = g_glide.lfb_stride;
+	const int max_w = (int)(stride / (uint32_t)bpp);
+	const int w = (g_glide.width > 0 && g_glide.width < max_w) ? g_glide.width : max_w;
+	const int h = (int)g_glide.lfb_height_rows;
 	const uint8_t *src = Mac2HostAddr(g_glide.lfb_guest_ptr);
-	if (!src || w <= 0 || h <= 0)
+	if (!src || w <= 0 || h <= 0 || (uint64_t)stride * (uint64_t)h > (uint64_t)g_glide.lfb_alloc_size)
 		return NULL;
 
 	const int pitch = w * 4;
@@ -1268,7 +1269,7 @@ bool GlideStateLfbWriteRegion(int /*dst_buffer*/, int dst_x, int dst_y,
 							  int src_stride, const void *src_data)
 {
 	if (!src_data || src_w <= 0 || src_h <= 0 || src_stride < 0) return false;
-	if (!g_glide.lfb_guest_ptr && !glide_lfb_ensure_guest(g_glide.lfb_bpp > 0 ? g_glide.lfb_bpp : 2))
+	if (!glide_lfb_ensure_guest(g_glide.lfb_bpp > 0 ? g_glide.lfb_bpp : 2))
 		return false;
 	uint8_t *dst = Mac2HostAddr(g_glide.lfb_guest_ptr);
 	if (!dst) return false;

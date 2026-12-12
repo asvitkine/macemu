@@ -1395,6 +1395,10 @@ static void apply_draw_state(RaveDrawPrivate *priv, bool textured)
 			}
 			if (ext.ActiveTexture)
 				ext.ActiveTexture(GL_TEXTURE0);
+		} else if (ext.multitex && ext.ActiveTexture) {
+			ext.ActiveTexture(GL_TEXTURE1);
+			glDisable(GL_TEXTURE_2D);
+			ext.ActiveTexture(GL_TEXTURE0);
 		}
 	} else {
 		glDisable(GL_TEXTURE_2D);
@@ -3022,12 +3026,6 @@ void RaveReleaseTexture(void *metalTexture)
 	glDeleteTextures(1, &tex);
 }
 
-void RaveForgetRTTResourceHandle(uint32_t /*handle*/, uint32_t /*generation*/)
-{
-	/* OpenGL path does not retain resource handles. */
-}
-
-void RaveTextureUploadBatchBegin(void) {}
 void RaveTextureUploadBatchEnd(void) { if (SharedMetalDevice()) glFlush(); }
 
 /*

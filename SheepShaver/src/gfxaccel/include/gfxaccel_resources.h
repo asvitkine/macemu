@@ -204,38 +204,6 @@ void *gfxaccel_resources_vend_overlay_texture_indexed(uint32_t engine_id,
  */
 void gfxaccel_resources_release_overlay_texture(uint32_t engine_id, void *texture);
 
-/* --- Per-buffer engine-id ownership tagging --- */
-
-/*
- * Tag a resource record with the owning engine id. Used by DSp (and any
- * future engine) to record "this buffer belongs to engine X" so that
- * later arbitration paths (the NQD conflict gate, test harnesses) can
- * query the owner without branching on engine-specific types.
- *
- * buffer: id<MTLBuffer> cast to void* - the same handle returned by
- *   gfxaccel_resources_heap_alloc_buffer.
- * engine_id: one of kGfxEngineNQD/RAVE/GL/DSp (must be < kGfxEngineCount).
- *
- * Silently no-ops if buffer is NULL or engine_id >= kGfxEngineCount.
- * Storage: bounded in-memory map (32 slots; no dynamic alloc after init).
- * Single-threaded (emul-thread-only per the threading /
- * Locking Model). A subsequent call for the same buffer REPLACES the
- * prior tag.
- *
- * NOTE: the compositor NEVER queries this API. Ownership is a property
- * of the resource manager, not of the CompositeLayer POD - the
- * compositor-blindness invariant requires the compositor to see only
- * slot + source handle, never an engine identity.
- */
-void gfxaccel_resources_set_buffer_owner(void *buffer, uint32_t engine_id);
-
-/*
- * Remove a buffer's owner tag. Silent no-op if buffer is NULL or absent
- * from the map. Called from engine release paths before the buffer is
- * dropped so the map does not hold a dangling pointer.
- */
-void gfxaccel_resources_clear_buffer_owner(void *buffer);
-
 #ifdef __cplusplus
 }
 #endif
