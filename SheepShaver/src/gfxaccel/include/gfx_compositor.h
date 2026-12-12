@@ -1,0 +1,70 @@
+/*
+ *  gfx_compositor.h - shared compositor interface
+ *
+ *  (C) 2026 Sierra Burkhart (sierra760)
+ *
+ *  This program is free software; you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License as published by
+ *  the Free Software Foundation; either version 2 of the License, or
+ *  (at your option) any later version.
+ */
+
+#ifndef GFX_COMPOSITOR_H
+#define GFX_COMPOSITOR_H
+
+#include <stdint.h>
+#include "gfx_frame_pacing_policy.h"
+
+enum GfxAccelError {
+	kGfxAccelNoErr                  =     0,
+	kGfxAccelErrInvalidDescriptor   = -4001,
+	kGfxAccelErrStaleGeneration     = -4002,
+	kGfxAccelErrDrawableUnavailable = -4004,
+	kGfxAccelErrPipelineUnavailable = -4005
+};
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+void   *GfxSharedDevice(void);
+int     GfxCompositorInit(int width, int height, int depth, int row_bytes,
+                            int pitch, void *buffer, uint32_t buffer_size);
+void    GfxCompositorUpdatePalette(const uint8_t *pal, int num_colors);
+void    GfxCompositorPresent(void);
+void    GfxCompositorShutdown(void);
+int     GfxCompositorResize(int width, int height, int depth, int row_bytes,
+                              int pitch, void *buffer, uint32_t buffer_size);
+int     GfxCompositorIsInitialized(void);
+int32_t GfxCompositorSubmitOverlay(void *source, uint32_t src_w, uint32_t src_h,
+                                     float dst_x, float dst_y, float dst_w, float dst_h,
+                                     uint32_t generation);
+void    GfxCompositorFlushDeferredPresent(void);
+void    GfxCompositorScreenPublishSuspend(void);
+void    GfxCompositorScreenPublishResume(void);
+void    GfxCompositorScreenPublishBegin(void);
+void    GfxCompositorScreenPublishEnd(void);
+void    GfxCompositorResetForReboot(void);
+void    GfxAccelSetGLAttributes(void);
+void    GfxAccelAspectFitRect(int container_w, int container_h,
+                              int guest_w, int guest_h,
+                              int *out_x, int *out_y, int *out_w, int *out_h);
+
+#if defined(GFXACCEL_USE_OPENGL)
+struct GfxAccelScreenSurface {
+	uint32_t mac_base;
+	void    *host_base;
+	int      width;
+	int      height;
+	int      depth;
+	int      row_bytes;
+};
+
+int GfxCompositorGetScreenSurface(struct GfxAccelScreenSurface *out_surface);
+#endif
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* GFX_COMPOSITOR_H */
