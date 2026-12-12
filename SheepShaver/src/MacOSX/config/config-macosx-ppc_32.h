@@ -17,9 +17,6 @@
 /* Define if using Linux fbdev extension. */
 /* #undef ENABLE_FBDEV_DGA */
 
-/* Define if using GTK. */
-/* #undef ENABLE_GTK */
-
 /* Define if using "mon". */
 /* #undef ENABLE_MON */
 

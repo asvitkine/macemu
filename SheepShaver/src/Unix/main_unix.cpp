@@ -114,7 +114,6 @@
 #include "vm_alloc.h"
 #include "sigsegv.h"
 #include "sigregs.h"
-#include "rpc.h"
 
 #define DEBUG 0
 #include "debug.h"
@@ -137,18 +136,6 @@
 
 #if SDL_PLATFORM_MACOS
 #include "utils_macosx.h"
-#endif
-
-#ifdef ENABLE_GTK
-#include <gtk/gtk.h>
-#include <gdk/gdk.h>
-#if GTK_CHECK_VERSION(3, 14, 0)
-#define ENABLE_GTK3
-#endif
-#if GTK_CHECK_VERSION(3, 22, 0)
-#define ENABLE_GTK_3_22
-#include "color_scheme.h"
-#endif
 #endif
 
 #ifdef ENABLE_XF86_DGA
@@ -262,9 +249,6 @@ static bool emul_thread_fatal = false;		// Flag: MacOS thread crashed, tick thre
 static sigregs sigsegv_regs;				// Register dump when crashed
 static const char *crash_reason = NULL;		// Reason of the crash (SIGSEGV, SIGBUS, SIGILL)
 #endif
-
-static rpc_connection_t *gui_connection = NULL;	// RPC connection to the GUI
-static const char *gui_connection_path = NULL;	// GUI connection identifier
 
 uint32  SheepMem::page_size;				// Size of a native page
 uintptr SheepMem::zero_page = 0;			// Address of ro page filled in with zeros
@@ -766,40 +750,8 @@ static bool init_sdl()
 }
 #endif
 
-#ifdef ENABLE_GTK
-GtkWindow *win;
-
-static void gui_startup (void)
-{
-#ifdef ENABLE_GTK_3_22
-	color_scheme_set(APP_PREFERS_LIGHT);
-#endif
-	if (use_gui && !PrefsEditor())
-		QuitEmulator();
-#ifdef ENABLE_GTK_3_22
-	else
-		color_scheme_disconnect();
-#endif
-}
-
-#ifdef ENABLE_GTK3
-static void gui_activate (GtkApplication *app)
-{
-	g_assert (GTK_IS_APPLICATION (app));
-	win = gtk_application_get_active_window (app);
-	/* Ask the window manager/compositor to present the window. */
-	if (win != NULL)
-		gtk_window_present (win);
-}
-#endif
-#endif
-
 int main(int argc, char **argv)
 {
-#ifdef ENABLE_GTK3
-	GtkApplication *app = NULL;
-	int ret;
-#endif
 	char str[256];
 	bool memory_mapped_from_zero, ram_rom_areas_contiguous;
 	const char *vmdir = NULL;
@@ -842,16 +794,12 @@ int main(int argc, char **argv)
 			usage(argv[0]);
 #ifndef USE_SDL_VIDEO
 		} else if (strcmp(argv[i], "--display") == 0) {
-			i++;
-			if (i < argc)
-				x_display_name = strdup(argv[i]);
-#endif
-		} else if (strcmp(argv[i], "--gui-connection") == 0) {
 			argv[i++] = NULL;
 			if (i < argc) {
-				gui_connection_path = argv[i];
+				x_display_name = strdup(argv[i]);
 				argv[i] = NULL;
 			}
+#endif
 		} else if (strcmp(argv[i], "--config") == 0) {
 			argv[i++] = NULL;
 			if (i < argc) {
@@ -904,14 +852,6 @@ int main(int argc, char **argv)
 			for (int j=i+k; j<argc; j++)
 				argv[j-k] = argv[j];
 			argc -= k;
-		}
-	}
-
-	// Connect to the external GUI
-	if (gui_connection_path) {
-		if ((gui_connection = rpc_init_client(gui_connection_path)) == NULL) {
-			fprintf(stderr, "Failed to initialize RPC client connection to the GUI\n");
-			return 1;
 		}
 	}
 
@@ -976,25 +916,8 @@ int main(int argc, char **argv)
 	// Init system routines
 	SysInit();
 
-#ifdef ENABLE_GTK3
-	if (!gui_connection) {
-		// Init GTK
-		app = gtk_application_new (GetString(STR_APP_ID), G_APPLICATION_FLAGS_NONE);
-		g_set_prgname (GetString(STR_APP_DISPLAY_NAME));
-		g_signal_connect (app, "activate", G_CALLBACK (gui_activate), NULL);
-		g_signal_connect (app, "startup", G_CALLBACK (gui_startup), NULL);
-		g_application_register (G_APPLICATION (app), NULL, NULL);
-		ret = g_application_run (G_APPLICATION (app), argc, argv);
-	}
-#elif defined(ENABLE_GTK)
-	if (!gui_connection) {
-	// Init GTK
-		gtk_set_locale();
-		gtk_init(&argc, &argv);
-		gui_startup();
-	}
-#elif defined(ENABLE_IMGUI)
-	if (!gui_connection && use_gui) {
+#ifdef ENABLE_IMGUI
+	if (use_gui) {
 		if (!PrefsEditor()) {
 			goto quit;
 		}
@@ -1326,12 +1249,6 @@ static void Quit(void)
 	if (x_display)
 		XCloseDisplay(x_display);
 #endif
-
-	// Notify GUI we are about to leave
-	if (gui_connection) {
-		if (rpc_method_invoke(gui_connection, RPC_METHOD_EXIT, RPC_TYPE_INVALID) == RPC_ERROR_NO_ERROR)
-			rpc_method_wait_for_reply(gui_connection, RPC_TYPE_INVALID);
-	}
 
 	exit(0);
 }
@@ -2383,56 +2300,17 @@ void SheepMem::Exit(void)
 
 
 /*
- *  Display alert
- */
-
-#ifdef ENABLE_GTK
-static GCallback dl_destroyed(GtkWidget *dialog)
-{
-	gtk_widget_destroy(dialog);
-	gtk_main_quit();
-	return NULL;
-}
-
-void display_alert(int title_id, int prefix_id, int button_id, const char *text)
-{
-	GtkWidget *dialog = gtk_message_dialog_new(NULL,
-	                                           GTK_DIALOG_MODAL,
-	                                           GTK_MESSAGE_WARNING,
-	                                           GTK_BUTTONS_NONE,
-	                                           GetString(title_id), NULL);
-	gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(dialog), "%s", text);
-	gtk_dialog_add_button(GTK_DIALOG(dialog), GetString(button_id), GTK_RESPONSE_CLOSE);
-	g_signal_connect(dialog, "response", G_CALLBACK(dl_destroyed), NULL);
-	gtk_widget_show(dialog);
-
-	gtk_main();
-}
-#endif
-
-
-/*
  *  Display error alert
  */
 
 void ErrorAlert(const char *text)
 {
-	if (gui_connection) {
-		if (rpc_method_invoke(gui_connection, RPC_METHOD_ERROR_ALERT, RPC_TYPE_STRING, text, RPC_TYPE_INVALID) == RPC_ERROR_NO_ERROR &&
-			rpc_method_wait_for_reply(gui_connection, RPC_TYPE_INVALID) == RPC_ERROR_NO_ERROR)
-			return;
-	}
-#ifdef ENABLE_GTK
-#ifndef USE_SDL_VIDEO
-	if (x_display == NULL) {
-		printf(GetString(STR_SHELL_ERROR_PREFIX), text);
-		return;
-	}
-#endif
-	VideoQuitFullScreen();
-	display_alert(STR_ERROR_ALERT_TITLE, STR_GUI_ERROR_PREFIX, STR_QUIT_BUTTON, text);
-#else
 	printf(GetString(STR_SHELL_ERROR_PREFIX), text);
+#if defined(USE_SDL) && defined(USE_SDL_VIDEO)
+#if SDL_VERSION_ATLEAST(2, 0, 0)
+	VideoQuitFullScreen();
+	SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, GetString(STR_ERROR_ALERT_TITLE), text, NULL);
+#endif
 #endif
 }
 
@@ -2443,21 +2321,11 @@ void ErrorAlert(const char *text)
 
 void WarningAlert(const char *text)
 {
-	if (gui_connection) {
-		if (rpc_method_invoke(gui_connection, RPC_METHOD_WARNING_ALERT, RPC_TYPE_STRING, text, RPC_TYPE_INVALID) == RPC_ERROR_NO_ERROR &&
-			rpc_method_wait_for_reply(gui_connection, RPC_TYPE_INVALID) == RPC_ERROR_NO_ERROR)
-			return;
-	}
-#ifdef ENABLE_GTK
-#ifndef USE_SDL_VIDEO
-	if (x_display == NULL) {
-		printf(GetString(STR_SHELL_WARNING_PREFIX), text);
-		return;
-	}
-#endif
-	display_alert(STR_WARNING_ALERT_TITLE, STR_GUI_WARNING_PREFIX, STR_OK_BUTTON, text);
-#else
 	printf(GetString(STR_SHELL_WARNING_PREFIX), text);
+#if defined(USE_SDL) && defined(USE_SDL_VIDEO)
+#if SDL_VERSION_ATLEAST(2, 0, 0)
+	SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, GetString(STR_WARNING_ALERT_TITLE), text, NULL);
+#endif
 #endif
 }
 

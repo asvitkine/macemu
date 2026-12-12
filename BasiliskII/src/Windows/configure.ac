@@ -31,7 +31,6 @@ AC_ARG_ENABLE(fpe,
 ])
 
 dnl External packages.
-AC_ARG_WITH(gtk,             [  --with-gtk              use GTK user interface [default=yes]], [WANT_GTK=$withval], [WANT_GTK=yes])
 AC_ARG_ENABLE(vosf,         [  --enable-vosf           enable video on SEGV signals [default=no]], [WANT_VOSF=$enableval], [WANT_VOSF=no])
 
 AC_ARG_WITH(bincue,   
@@ -51,7 +50,7 @@ AC_ARG_ENABLE(addressing,
 ])
 
 AC_ARG_WITH(sdl3,            [  --with-sdl3             use SDL 3.x, rather than SDL 2.x [default=no]], [WANT_SDL_VERSION_MAJOR=3], [WANT_SDL_VERSION_MAJOR=2])
-AC_ARG_ENABLE(imgui,         [  --enable-imgui          use Dear ImGui preferences editor (requires SDL2 or SDL3) [default=no]], [WANT_IMGUI=$enableval], [WANT_IMGUI=no])
+AC_ARG_ENABLE(imgui,         [  --enable-imgui          use Dear ImGui preferences editor (requires SDL2 or SDL3) [default=yes]], [WANT_IMGUI=$enableval], [WANT_IMGUI=yes])
 
 dnl Canonical system information.
 AC_CANONICAL_HOST
@@ -81,14 +80,13 @@ AC_PROG_EGREP
 AC_PROG_LN_S
 AC_CHECK_TOOL(WINDRES, windres)
 
-dnl We use Dear ImGui (SDL3 or SDL2) or GTK+ if possible.
+dnl We use Dear ImGui (SDL3 or SDL2) if enabled.
 PREFS_EDITOR_SRCS="../dummy/prefs_editor_dummy.cpp"
 if [[ "x$WANT_IMGUI" = "xyes" ]]; then
   if [[ "$WANT_SDL_VERSION_MAJOR" != "3" -a "$WANT_SDL_VERSION_MAJOR" != "2" ]]; then
     AC_MSG_ERROR([--enable-imgui requires SDL2 or SDL3.])
   fi
-  CXXFLAGS="$CXXFLAGS -std=c++17 -DNOMINMAX"
-  WANT_GTK=no
+  CXXFLAGS="$CXXFLAGS -std=gnu++17 -DNOMINMAX"
   AC_DEFINE(ENABLE_IMGUI, 1, [Define if using Dear ImGui preferences editor.])
   PREFS_EDITOR_SRCS="../SDL/prefs_editor_imgui.cpp ../SDL/imgui_prefs_ui.cpp ../third_party/imgui/imgui.cpp ../third_party/imgui/imgui_draw.cpp ../third_party/imgui/imgui_tables.cpp ../third_party/imgui/imgui_widgets.cpp ../third_party/imgui/misc/cpp/imgui_stdlib.cpp"
   LIBS="$LIBS -lshell32"
@@ -100,13 +98,6 @@ if [[ "x$WANT_IMGUI" = "xyes" ]]; then
   fi
 fi
 AC_SUBST(PREFS_EDITOR_SRCS)
-if [[ "x$WANT_GTK" = "xyes" ]]; then
-  AM_PATH_GTK_2_0(1.3.15, [], [
-    AC_MSG_WARN([Could not find GTK+ 2.0, disabling user interface.])
-    WANT_GTK=no
-  ])
-fi
-AC_SUBST(WANT_GTK)
 
 dnl We use 64-bit file size support if possible.
 AC_SYS_LARGEFILE
@@ -612,7 +603,7 @@ echo Floating-Point emulation core .......... : $FPE_CORE
 echo Assembly optimizations ................. : $ASM_OPTIMIZATIONS
 echo Addressing mode ........................ : $ADDRESSING_MODE
 echo BINCUE support ......................... : $have_bincue
-echo GTK user interface ..................... : $WANT_GTK
+echo Dear ImGui user interface .............. : $WANT_IMGUI
 echo Enable VOSF ............................ : $WANT_VOSF
 echo
 echo "Configuration done. Now type \"make\" (or \"gmake\")."

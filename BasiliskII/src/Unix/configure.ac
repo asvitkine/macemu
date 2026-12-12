@@ -16,8 +16,6 @@ dnl Some systems do not put corefiles in the currect directory, avoid saving
 dnl cores for the configure tests since some are intended to dump core.
 ulimit -c 0
 
-AC_ARG_ENABLE(standalone-gui,[  --enable-standalone-gui enable a standalone GUI prefs editor [default=no]], [WANT_STANDALONE_GUI=$enableval], [WANT_STANDALONE_GUI=no])
-
 dnl Mac OS X GUI.
 AC_ARG_ENABLE(macosx-gui,    [  --enable-macosx-gui     enable Mac OS X GUI [default=no]], [WANT_MACOSX_GUI=$enableval], [WANT_MACOSX_GUI=no])
 
@@ -74,15 +72,7 @@ AC_ARG_ENABLE(addressing,
 
 dnl External packages.
 AC_ARG_WITH(esd,             [  --with-esd              support ESD for sound under Linux/FreeBSD [default=yes]], [WANT_ESD=$withval], [WANT_ESD=yes])
-AC_ARG_WITH(gtk,            [  --with-gtk              use GTK 2 or 3 for user interface [default=any]],
-  [case "$withval" in
-   yes|true|any) WANT_GTK="any";;
-   *3)	   	 WANT_GTK="GTK3";;
-   *2)	   	 WANT_GTK="GTK2";;
-   *)      	 WANT_GTK="no";;
-   esac],
-  [WANT_GTK="any"])
-AC_ARG_ENABLE(imgui,         [  --enable-imgui          use Dear ImGui preferences editor (requires SDL2 or SDL3) [default=no]], [WANT_IMGUI=$enableval], [WANT_IMGUI=no])
+AC_ARG_ENABLE(imgui,         [  --enable-imgui          use Dear ImGui preferences editor (requires SDL2 or SDL3) [default=auto]], [WANT_IMGUI=$enableval], [WANT_IMGUI=auto])
 AC_ARG_WITH(mon,             [  --with-mon              use mon as debugger [default=no]], [WANT_MON=$withval], [WANT_MON=no])
 
 AC_ARG_WITH(bincue,   
@@ -464,21 +454,20 @@ if [[ "x$WANT_XF86_VIDMODE" = "xyes" ]]; then
   ])
 fi
 
-# Check for pkg-config macro, thanks to rdiez
-m4_ifndef([PKG_PROG_PKG_CONFIG], [m4_fatal(
-    [The PKG_PROG_PKG_CONFIG macro is not available. You need to install pkg-config.]
-)])
-PKG_PROG_PKG_CONFIG
-
-dnl We use Dear ImGui (SDL3 or SDL2) or GTK+ if possible.
+dnl We use Dear ImGui (SDL3 or SDL2) if enabled.
 UISRCS=../dummy/prefs_editor_dummy.cpp
+if [[ "x$WANT_IMGUI" = "xauto" ]]; then
+  if [[ "x$WANT_SDL_VIDEO" = "xyes" -a "x$WANT_MACOSX_GUI" != "xyes" -a \( "$WANT_SDL_VERSION_MAJOR" = "3" -o "$WANT_SDL_VERSION_MAJOR" = "2" \) ]]; then
+    WANT_IMGUI=yes
+  else
+    WANT_IMGUI=no
+  fi
+fi
 if [[ "x$WANT_IMGUI" = "xyes" ]]; then
   if [[ "x$WANT_SDL_VIDEO" != "xyes" -o \( "$WANT_SDL_VERSION_MAJOR" != "3" -a "$WANT_SDL_VERSION_MAJOR" != "2" \) ]]; then
     AC_MSG_ERROR([--enable-imgui requires SDL2 or SDL3 video enabled.])
   fi
   CXXFLAGS="$CXXFLAGS -std=c++17"
-  WANT_GTK="no"
-  WANT_STANDALONE_GUI="no"
   AC_DEFINE(ENABLE_IMGUI, 1, [Define if using Dear ImGui preferences editor.])
   UISRCS="../SDL/prefs_editor_imgui.cpp ../SDL/imgui_prefs_ui.cpp ../third_party/imgui/imgui.cpp ../third_party/imgui/imgui_draw.cpp ../third_party/imgui/imgui_tables.cpp ../third_party/imgui/imgui_widgets.cpp ../third_party/imgui/misc/cpp/imgui_stdlib.cpp"
   if [[ "$WANT_SDL_VERSION_MAJOR" = "3" ]]; then
@@ -487,62 +476,6 @@ if [[ "x$WANT_IMGUI" = "xyes" ]]; then
     UISRCS="$UISRCS ../SDL/imgui_backend_sdl2.cpp ../SDL/imgui_file_dialog_sdl2.cpp ../third_party/imgui/backends/imgui_impl_sdl2.cpp ../third_party/imgui/backends/imgui_impl_sdlrenderer2.cpp"
   fi
 fi
-if [[ "$WANT_GTK" = "any" -o "$WANT_GTK" = "GTK3" ]]; then
-  PKG_CHECK_MODULES([GTK3], [gtk+-3.0 >= 3.14.5], [
-    WANT_GTK=GTK3
-    GUI_CFLAGS="$GTK3_CFLAGS"
-    GUI_LIBS="$GTK3_LIBS"
-    # Only add --export-dynamic if not on macOS/Darwin
-    case $host_os in
-      darwin*) ;;  # Skip on macOS
-      *) LDFLAGS="$LDFLAGS -Wl,--export-dynamic" ;;
-    esac
-    AC_CHECK_PROG([ac_cv_gcr], [glib-compile-resources], [yes])
-    if [[ "$ac_cv_gcr" = "yes" ]]; then
-      GCR="glib-compile-resources"
-    else
-      AC_MSG_ERROR([glib-compile-resources not found.])
-    fi
-  ], [
-    if [[ "$WANT_GTK" = "any" ]]; then
-      AC_MSG_WARN([Could not find GTK3 (version >= 3.14.5), falling back to GTK2.])
-      WANT_GTK=GTK2
-    else
-      AC_MSG_WARN([Could not find GTK3 (version >= 3.14.5), disabling user interface.])
-      WANT_GTK=no
-    fi
-  ])
-fi
-if [[ "$WANT_GTK" = "GTK2" ]]; then
-  PKG_CHECK_MODULES([GTK2], [gtk+-2.0 >= 2.6.4], [
-    WANT_GTK=GTK2
-    GUI_CFLAGS="$GTK2_CFLAGS"
-    GUI_LIBS="$GTK2_LIBS"
-  ], [
-    AC_MSG_WARN([Could not find GTK2 (version >= 2.6.4), disabling user interface.])
-    WANT_GTK=no
-  ])
-fi
-if [[ "x$WANT_GTK" != "xno" -a "x$WANT_STANDALONE_GUI" = "xno" ]]; then
-  AC_DEFINE(ENABLE_GTK, 1, [Define if using GTK.])
-  if [[ "$WANT_GTK" = "GTK3" ]]; then
-    UISRCS="prefs_editor_gtk3.cpp g_resource.cpp color_scheme.cpp"
-  else
-    UISRCS="prefs_editor_gtk.cpp"
-  fi
-fi
-AC_SUBST(GUI_CFLAGS)
-AC_SUBST(GUI_LIBS)
-AC_SUBST(GCR)
-
-dnl Build external GUI if requested.
-if [[ "$WANT_STANDALONE_GUI" != "yes" ]]; then
-  WANT_STANDALONE_GUI=no
-fi
-if [[ "$WANT_GTK" = "no" ]]; then
-  WANT_STANDALONE_GUI=no
-fi
-AC_SUBST(STANDALONE_GUI, [$WANT_STANDALONE_GUI])
 
 dnl We use ESD if possible.
 if [[ "x$WANT_ESD" = "xyes" ]]; then
@@ -1989,7 +1922,6 @@ echo XFree86 VidMode support ................ : $WANT_XF86_VIDMODE
 echo fbdev DGA support ...................... : $WANT_FBDEV_DGA
 echo Enable video on SEGV signals ........... : $WANT_VOSF
 echo ESD sound support ...................... : $WANT_ESD
-echo GTK user interface ..................... : $WANT_GTK
 echo Dear ImGui user interface .............. : $WANT_IMGUI
 echo mon debugger support ................... : $WANT_MON
 echo Running m68k code natively ............. : $WANT_NATIVE_M68K

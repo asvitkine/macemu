@@ -35,17 +35,8 @@ AC_ARG_ENABLE(fbdev-dga,    [  --enable-fbdev-dga      use direct frame buffer a
 AC_ARG_ENABLE(xf86-dga,     [  --enable-xf86-dga       use the XFree86 DGA extension [default=yes]], [WANT_XF86_DGA=$enableval], [WANT_XF86_DGA=yes])
 AC_ARG_ENABLE(xf86-vidmode, [  --enable-xf86-vidmode   use the XFree86 VidMode extension [default=yes]], [WANT_XF86_VIDMODE=$enableval], [WANT_XF86_VIDMODE=yes])
 AC_ARG_ENABLE(vosf,         [  --enable-vosf           enable video on SEGV signals [default=no]], [WANT_VOSF=$enableval], [WANT_VOSF=no])
-AC_ARG_ENABLE(standalone-gui,[  --enable-standalone-gui enable a standalone GUI prefs editor [default=no]], [WANT_STANDALONE_GUI=$enableval], [WANT_STANDALONE_GUI=no])
 AC_ARG_WITH(esd,            [  --with-esd              support ESD for sound under Linux/FreeBSD [default=yes]], [WANT_ESD=$withval], [WANT_ESD=yes])
-AC_ARG_WITH(gtk,            [  --with-gtk              use GTK 2 or 3 for user interface [default=any]],
-  [case "$withval" in
-   yes|true|any) WANT_GTK="any";;
-   *3)	   	 WANT_GTK="GTK3";;
-   *2)	   	 WANT_GTK="GTK2";;
-   *)      	 WANT_GTK="no";;
-   esac],
-  [WANT_GTK="any"])
-AC_ARG_ENABLE(imgui,        [  --enable-imgui          use Dear ImGui preferences editor (requires SDL2 or SDL3) [default=no]], [WANT_IMGUI=$enableval], [WANT_IMGUI=no])
+AC_ARG_ENABLE(imgui,        [  --enable-imgui          use Dear ImGui preferences editor (requires SDL2 or SDL3) [default=auto]], [WANT_IMGUI=$enableval], [WANT_IMGUI=auto])
 AC_ARG_WITH(mon,            [  --with-mon              use mon as debugger [default=yes]], [WANT_MON=$withval], [WANT_MON=no])
 AC_ARG_WITH(dgcc,           [  --with-dgcc=COMPILER    use C++ COMPILER to compile synthetic opcodes or 'precompiled'], [DYNGEN_CC=$withval], [DYNGEN_CC=precompiled])
 
@@ -341,21 +332,20 @@ if [[ "x$WANT_XF86_VIDMODE" = "xyes" ]]; then
   ])
 fi
 
-# Check for pkg-config macro, thanks to rdiez
-m4_ifndef([PKG_PROG_PKG_CONFIG], [m4_fatal(
-    [The PKG_PROG_PKG_CONFIG macro is not available. You need to install pkg-config.]
-)])
-PKG_PROG_PKG_CONFIG
-
-dnl We use Dear ImGui (SDL3 or SDL2) or GTK+ if possible.
+dnl We use Dear ImGui (SDL3 or SDL2) if enabled.
 UISRCS=../dummy/prefs_editor_dummy.cpp
+if [[ "x$WANT_IMGUI" = "xauto" ]]; then
+  if [[ "x$WANT_SDL_VIDEO" = "xyes" -a \( "$WANT_SDL_VERSION_MAJOR" = "3" -o "$WANT_SDL_VERSION_MAJOR" = "2" \) ]]; then
+    WANT_IMGUI=yes
+  else
+    WANT_IMGUI=no
+  fi
+fi
 if [[ "x$WANT_IMGUI" = "xyes" ]]; then
   if [[ "x$WANT_SDL_VIDEO" != "xyes" -o \( "$WANT_SDL_VERSION_MAJOR" != "3" -a "$WANT_SDL_VERSION_MAJOR" != "2" \) ]]; then
     AC_MSG_ERROR([--enable-imgui requires SDL2 or SDL3 video enabled.])
   fi
   CXXFLAGS="$CXXFLAGS -std=c++17"
-  WANT_GTK="no"
-  WANT_STANDALONE_GUI="no"
   AC_DEFINE(ENABLE_IMGUI, 1, [Define if using Dear ImGui preferences editor.])
   UISRCS="../SDL/prefs_editor_imgui.cpp ../SDL/imgui_prefs_ui.cpp ../third_party/imgui/imgui.cpp ../third_party/imgui/imgui_draw.cpp ../third_party/imgui/imgui_tables.cpp ../third_party/imgui/imgui_widgets.cpp ../third_party/imgui/misc/cpp/imgui_stdlib.cpp"
   if [[ "$WANT_SDL_VERSION_MAJOR" = "3" ]]; then
@@ -364,58 +354,6 @@ if [[ "x$WANT_IMGUI" = "xyes" ]]; then
     UISRCS="$UISRCS ../SDL/imgui_backend_sdl2.cpp ../SDL/imgui_file_dialog_sdl2.cpp ../third_party/imgui/backends/imgui_impl_sdl2.cpp ../third_party/imgui/backends/imgui_impl_sdlrenderer2.cpp"
   fi
 fi
-if [[ "$WANT_GTK" = "GTK3" -o "$WANT_GTK" = "any" ]]; then
-  PKG_CHECK_MODULES([GTK3], [gtk+-3.0 >= 3.14.5], [
-    WANT_GTK=GTK3
-    GUI_CFLAGS="$GTK3_CFLAGS"
-    GUI_LIBS="$GTK3_LIBS"
-    LDFLAGS="$LDFLAGS -Wl,--export-dynamic"
-    AC_CHECK_PROG([ac_cv_gcr], [glib-compile-resources], [yes])
-    if [[ "$ac_cv_gcr" = "yes" ]]; then
-      GCR="glib-compile-resources"
-    else
-      AC_MSG_ERROR([glib-compile-resources not found.])
-    fi
-  ], [
-    if [[ "$WANT_GTK" = "any" ]]; then
-      AC_MSG_WARN([Could not find GTK3 (version >= 3.14.5), falling back to GTK2.])
-      WANT_GTK=GTK2
-    else
-      AC_MSG_WARN([Could not find GTK3 (version >= 3.14.5), disabling user interface.])
-      WANT_GTK=no
-    fi
-  ])
-fi
-if [[ "$WANT_GTK" = "GTK2" ]]; then
-  PKG_CHECK_MODULES([GTK2], [gtk+-2.0 >= 2.6.4], [
-    WANT_GTK=GTK2
-    GUI_CFLAGS="$GTK2_CFLAGS"
-    GUI_LIBS="$GTK2_LIBS"
-  ], [
-    AC_MSG_WARN([Could not find GTK2 (version >= 2.6.4), disabling user interface.])
-    WANT_GTK=no
-  ])
-fi
-if [[ "x$WANT_GTK" != "xno" -a "x$WANT_STANDALONE_GUI" = "xno" ]]; then
-  AC_DEFINE(ENABLE_GTK, 1, [Define if using GTK.])
-  if [[ "$WANT_GTK" = "GTK3" ]]; then
-    UISRCS="prefs_editor_gtk3.cpp g_resource.cpp color_scheme.cpp"
-  else
-    UISRCS="prefs_editor_gtk.cpp"
-  fi
-fi
-AC_SUBST(GUI_CFLAGS)
-AC_SUBST(GUI_LIBS)
-AC_SUBST(GCR)
-
-dnl Build external GUI if requested.
-if [[ "$WANT_STANDALONE_GUI" != "yes" ]]; then
-  WANT_STANDALONE_GUI=no
-fi
-if [[ "$WANT_GTK" = "no" ]]; then
-  WANT_STANDALONE_GUI=no
-fi
-AC_SUBST(STANDALONE_GUI, [$WANT_STANDALONE_GUI])
 
 dnl We use ESD if possible.
 if [[ "x$WANT_ESD" = "xyes" ]]; then
@@ -708,10 +646,6 @@ darwin*)
   fi
   if [[ "x$ac_cv_framework_Carbon" = "xyes" ]]; then
     EXTFSSRC=../MacOSX/extfs_macosx.cpp
-    if [[ "x$ac_cv_framework_AppKit" = "xyes" -a "x$WANT_GTK" = "xno" -a "x$WANT_IMGUI" = "xno" ]]; then
-      PREFSSRC="../MacOSX/prefs_macosx.mm ../MacOSX/Launcher/VMSettingsController.mm ../MacOSX/Launcher/DiskType.m"
-      CPPFLAGS="$CPPFLAGS -I../MacOSX/Launcher"
-    fi
   fi
   if [[ "x$WANT_ESD" = "xno" -a "x$ac_cv_framework_CoreAudio" = "xyes" -a "x$WANT_SDL_AUDIO" = "xno" ]]; then
     AUDIOSRC="../MacOSX/audio_macosx.cpp ../MacOSX/AudioBackEnd.cpp ../MacOSX/AudioDevice.cpp ../MacOSX/MacOSX_sound_if.cpp"
@@ -1803,7 +1737,6 @@ echo Using PowerPC emulator ........... : $EMULATED_PPC
 echo Enable JIT compiler .............. : $WANT_JIT
 echo Enable video on SEGV signals ..... : $WANT_VOSF
 echo ESD sound support ................ : $WANT_ESD
-echo GTK user interface ............... : $WANT_GTK
 echo Dear ImGui user interface ........ : $WANT_IMGUI
 echo mon debugger support ............. : $WANT_MON
 echo Addressing mode .................. : $WANT_ADDRESSING_MODE

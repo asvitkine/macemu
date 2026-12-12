@@ -32,7 +32,7 @@
 
 #include "main.h"
 
-static inline void _cdecl vwinbug(const char *s, va_list vargs)
+static inline void __cdecl vwinbug(const char *s, va_list vargs)
 {
 	char msg[1024], date[50], hours[50];
 	struct _timeb tstruct;
@@ -47,7 +47,7 @@ static inline void _cdecl vwinbug(const char *s, va_list vargs)
 
 	OutputDebugStringA(msg);
 }
-static inline void _cdecl vwwinbug( const wchar_t *s, va_list vargs)
+static inline void __cdecl vwwinbug( const wchar_t *s, va_list vargs)
 {
 	wchar_t msg[1024], date[50], hours[50];
 	struct _timeb tstruct;
@@ -62,14 +62,14 @@ static inline void _cdecl vwwinbug( const wchar_t *s, va_list vargs)
 
 	OutputDebugStringW(msg);
 }
-static inline void _cdecl winbug( const char *s, ...)
+static inline void __cdecl winbug( const char *s, ...)
 {
 	va_list vargs;
 	va_start(vargs, s);
 	vwinbug(s, vargs);
 	va_end(vargs);
 }
-static inline void _cdecl wwinbug(const wchar_t *s, ...)
+static inline void __cdecl wwinbug(const wchar_t *s, ...)
 {
 	va_list vargs;
 	va_start(vargs, s);
@@ -78,7 +78,7 @@ static inline void _cdecl wwinbug(const wchar_t *s, ...)
 }
 
 #ifdef __cplusplus
-static inline void _cdecl winbug(wchar_t *s, ...)
+static inline void __cdecl winbug(wchar_t *s, ...)
 {
 	va_list vargs;
 	va_start(vargs, s);
