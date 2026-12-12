@@ -235,7 +235,9 @@ int main(int argc, char **argv)
 	if (nextch != ':')
 	    abort();
 
-	fgets(opcstr, 250, tablef);
+	if (!fgets(opcstr, 250, tablef)) {
+	    abort();
+	}
 	getnextch();
 	{
 	    int j;

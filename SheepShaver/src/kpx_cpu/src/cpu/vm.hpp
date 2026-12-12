@@ -215,7 +215,13 @@ static inline uint8 * vm_do_get_real_address(vm_addr_t addr)
 #endif
 	if ((a & ~0x1fff) == 0x68ffe000 || (a & ~0x1fff) == 0x5fffe000) return &gKernelData[a & 0x1fff];
 #endif
-	return (uint8 *)(VMBaseDiff + a);
+	uint8 *p = (uint8 *)(VMBaseDiff + a);
+#if REAL_ADDRESSING && defined(__GNUC__)
+	if (__builtin_constant_p(a)) {
+		__asm__("" : "+r"(p));
+	}
+#endif
+	return p;
 }
 static inline vm_addr_t vm_do_get_virtual_address(uint8 *addr)
 {

@@ -904,8 +904,7 @@ static int16 ether_do_write(uint32 arg)
 #ifdef HAVE_SLIRP
 	if (net_if_type == NET_IF_SLIRP) {
 		const int slirp_input_fd = slirp_input_fds[1];
-		write(slirp_input_fd, &len, sizeof(len));
-		write(slirp_input_fd, packet, len);
+		if (write(slirp_input_fd, &len, sizeof(len)) < 0 || write(slirp_input_fd, packet, len) < 0) {}
 		return noErr;
 	} else
 #endif
@@ -1000,7 +999,7 @@ int slirp_can_output(void)
 
 void slirp_output(const uint8 *packet, int len)
 {
-	write(slirp_output_fd, packet, len);
+	if (write(slirp_output_fd, packet, len) < 0) {}
 }
 
 void *slirp_receive_func(void *arg)
@@ -1019,12 +1018,14 @@ void *slirp_receive_func(void *arg)
 		tv.tv_sec = 0;
 		tv.tv_usec = 0;
 		if (select(slirp_input_fd + 1, &rfds, NULL, NULL, &tv) > 0) {
-			int len;
-			read(slirp_input_fd, &len, sizeof(len));
-			uint8 packet[1516];
-			assert(len <= sizeof(packet));
-			read(slirp_input_fd, packet, len);
-			slirp_input(packet, len);
+			int len = 0;
+			if (read(slirp_input_fd, &len, sizeof(len)) == (ssize_t)sizeof(len)) {
+				uint8 packet[1516];
+				assert(len >= 0 && (size_t)len <= sizeof(packet));
+				if (len >= 0 && read(slirp_input_fd, packet, len) == (ssize_t)len) {
+					slirp_input(packet, len);
+				}
+			}
 		}
 
 		// ... in the output queue

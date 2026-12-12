@@ -36,11 +36,17 @@ typedef unsigned long ioctlsockopt_t;
 # include <iphlpapi.h>
 
 # define USE_FIONBIO 1
+# undef EWOULDBLOCK
 # define EWOULDBLOCK WSAEWOULDBLOCK
+# undef EINPROGRESS
 # define EINPROGRESS WSAEINPROGRESS
+# undef ENOTCONN
 # define ENOTCONN WSAENOTCONN
+# undef EHOSTUNREACH
 # define EHOSTUNREACH WSAEHOSTUNREACH
+# undef ENETUNREACH
 # define ENETUNREACH WSAENETUNREACH
+# undef ECONNREFUSED
 # define ECONNREFUSED WSAECONNREFUSED
 
 /* Basilisk II Router defines those */
@@ -312,8 +318,8 @@ extern int do_echo;
 # define insque_32 insque
 # define remque_32 remque
 #else
- extern inline void insque_32(void *, void *);
- extern inline void remque_32(void *);
+ extern void insque_32(void *, void *);
+ extern void remque_32(void *);
 #endif
 
 #ifndef _WIN32

@@ -55,7 +55,7 @@ void LoadXPRAM(const char* vmdir)
 	int fd;
 	if ((fd = open(xpram_name.c_str(), O_RDONLY)) >= 0)
 	{
-		read(fd, XPRAM, XPRAM_SIZE);
+		if (read(fd, XPRAM, XPRAM_SIZE) < 0) {}
 		close(fd);
 	}
 }
@@ -70,7 +70,7 @@ void SaveXPRAM(void)
 	int fd;
 	if ((fd = open(xpram_name.c_str(), O_WRONLY | O_CREAT, 0666)) >= 0)
 	{
-		write(fd, XPRAM, XPRAM_SIZE);
+		if (write(fd, XPRAM, XPRAM_SIZE) < 0) {}
 		close(fd);
 	}
 	else
@@ -142,7 +142,7 @@ void LoadXPRAM(const char *vmdir)
 	// Load XPRAM from settings file
 	int fd;
 	if ((fd = open(xpram_path, O_RDONLY)) >= 0) {
-		read(fd, XPRAM, XPRAM_SIZE);
+		if (read(fd, XPRAM, XPRAM_SIZE) < 0) {}
 		close(fd);
 	}
 }
@@ -156,7 +156,7 @@ void SaveXPRAM(void)
 {
 	int fd;
 	if ((fd = open(xpram_path, O_WRONLY | O_CREAT, 0666)) >= 0) {
-		write(fd, XPRAM, XPRAM_SIZE);
+		if (write(fd, XPRAM, XPRAM_SIZE) < 0) {}
 		close(fd);
 	}
 }
