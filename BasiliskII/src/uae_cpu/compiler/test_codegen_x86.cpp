@@ -238,14 +238,14 @@ struct SFILE {
 static int mon_sprintf(SFILE *f, const char *format, ...)
 {
     int n = 0;
-    size_t remaining = (size_t)(f->end - f->current);
-    if (remaining > 0) {
-	va_list args;
-	va_start(args, format);
-	vsnprintf(f->current, remaining, format, args);
-	va_end(args);
-	n = (int)strlen(f->current);
-	f->current += n;
+    if (f->current < f->end) {
+        size_t remaining = (size_t)(f->end - f->current);
+        va_list args;
+        va_start(args, format);
+        vsnprintf(f->current, remaining, format, args);
+        va_end(args);
+        n = (int)strlen(f->current);
+        f->current += n;
     }
     return n;
 }
