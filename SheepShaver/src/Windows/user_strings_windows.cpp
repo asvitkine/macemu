@@ -47,13 +47,6 @@ user_string_def platform_strings[] = {
 	{STR_OPEN_WINDOW_ERR, "Cannot open Mac window."},
 	{STR_NO_WIN32_NT_4, "SheepShaver does not run on Windows NT versions less than 4.0"},
 
-	{STR_PREFS_MENU_FILE_GTK, "/_File"},
-	{STR_PREFS_ITEM_START_GTK, "/File/_Start SheepShaver"},
-	{STR_PREFS_ITEM_ZAP_PRAM_GTK, "/File/_Zap PRAM File"},
-	{STR_PREFS_ITEM_SEPL_GTK, "/File/sepl"},
-	{STR_PREFS_ITEM_QUIT_GTK, "/File/_Quit SheepShaver"},
-	{STR_HELP_MENU_GTK, "/_Help"},
-	{STR_HELP_ITEM_ABOUT_GTK, "/Help/_About SheepShaver"},
 
 	{STR_FILE_CTRL, "File"},
 	{STR_BROWSE_TITLE, "Browse file"},

@@ -25,7 +25,6 @@ compstbl.cpp
 comptbl.h
 
 # Generated GLib resource files
-g_resource.cpp
 
 patches/*
 .pc*

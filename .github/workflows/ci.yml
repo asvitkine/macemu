@@ -20,12 +20,12 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y autoconf automake build-essential pkg-config libsdl2-dev libgtk-3-dev
+          sudo apt-get install -y autoconf automake build-essential pkg-config libsdl2-dev
 
       - name: Build BasiliskII
         run: |
           cd BasiliskII/src/Unix
-          ./autogen.sh --enable-sdl-video --enable-sdl-audio --enable-sdl-framework=no
+          ./autogen.sh --enable-sdl-video --enable-sdl-audio --enable-sdl-framework=no --enable-imgui
           make -j"$(nproc)"
 
       - name: Build SheepShaver
@@ -33,7 +33,7 @@ jobs:
           cd SheepShaver
           make links
           cd src/Unix
-          ./autogen.sh --enable-sdl-video --enable-sdl-audio --enable-sdl-framework=no
+          ./autogen.sh --enable-sdl-video --enable-sdl-audio --enable-sdl-framework=no --enable-imgui
           make -j"$(nproc)"
 
   windows:
@@ -65,7 +65,7 @@ jobs:
       - name: Build BasiliskII
         run: |
           cd BasiliskII/src/Windows
-          ../Unix/autogen.sh --without-gtk
+          ../Unix/autogen.sh --enable-imgui
           make -j"$(nproc)"
 
       - name: Build SheepShaver
@@ -73,5 +73,5 @@ jobs:
           cd SheepShaver
           make links
           cd src/Windows
-          ../Unix/autogen.sh --without-gtk
+          ../Unix/autogen.sh --enable-imgui
           make -j"$(nproc)"

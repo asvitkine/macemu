@@ -25,8 +25,6 @@
 /* Define if using DGA with framebuffer device. */
 /* #define ENABLE_FBDEV_DGA 1 */
 
-/* Define if using GTK. */
-/* #undef ENABLE_GTK */
 
 /* Define if using "mon". */
 /* #undef ENABLE_MON */

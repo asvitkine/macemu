@@ -58,7 +58,7 @@ links:
 	       include/extfs.h include/extfs_defs.h include/pict.h \
 	       include/prefs.h include/scsi.h include/serial.h include/prefs_editor.h \
 	       include/serial_defs.h include/sony.h include/sys.h \
-	       include/timer.h include/xpram.h include/color_scheme.h \
+	       include/timer.h include/xpram.h \
 	       include/my_sdl.h \
 	       BeOS/audio_beos.cpp BeOS/extfs_beos.cpp BeOS/scsi_beos.cpp \
 	       BeOS/serial_beos.cpp BeOS/sys_beos.cpp BeOS/timer_beos.cpp \
@@ -67,7 +67,7 @@ links:
                CrossPlatform/video_vosf.h CrossPlatform/video_blit.h CrossPlatform/video_blit.cpp \
 	       Unix/audio_oss_esd.cpp \
 	       Unix/vhd_unix.cpp \
-	       Unix/extfs_unix.cpp Unix/serial_unix.cpp Unix/color_scheme.cpp \
+	       Unix/extfs_unix.cpp Unix/serial_unix.cpp \
 	       Unix/sshpty.h Unix/sshpty.c Unix/strlcpy.h Unix/strlcpy.c \
 	       Unix/sys_unix.cpp Unix/timer_unix.cpp Unix/xpram_unix.cpp Unix/prefs_unix.cpp \
 	       Unix/semaphore.h Unix/posix_sem.cpp Unix/config.sub Unix/config.guess Unix/m4 \
@@ -92,7 +92,7 @@ links:
 	       Windows/util_windows.h Windows/xpram_windows.cpp \
 	       Windows/serial_windows.cpp Windows/router Windows/b2ether \
 	       Windows/ether_windows.h Windows/ether_windows.cpp \
-	       Windows/serial_windows.cpp Windows/prefs_editor_gtk.cpp \
+	       Windows/serial_windows.cpp \
 	       uae_cpu/compiler/codegen_x86.h'; \
 	PREFIX="../"; case $(B2_TOPDIR) in /*) PREFIX="";; esac; \
 	for i in $$list; do \
