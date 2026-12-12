@@ -75,9 +75,9 @@ static void read_counts (void)
 
     file = fopen ("frequent.68k", "r");
     if (file) {
-	if (fscanf (file, "Total: %lu\n", &total) != 1) {
-	    total = 0;
-	}
+        if (fscanf (file, "Total: %lu\n", &total) != 1) {
+            total = 0;
+        }
 	while (fscanf (file, "%lx: %lu %s\n", &opcode, &count, name) == 3) {
 	    opcode_next_clev[nr] = 4;
 	    opcode_last_postfix[nr] = -1;
