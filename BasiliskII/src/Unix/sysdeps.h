@@ -474,7 +474,6 @@ static inline uae_u32 do_byteswap_16(uae_u32 v)
 #define __inline__ inline
 #define CPU_EMU_SIZE 0
 #undef NO_INLINE_MEMORY_ACCESS
-#undef MD_HAVE_MEM_1_FUNCS
 #define ENUMDECL typedef enum
 #define ENUMNAME(name) name
 #define write_log printf

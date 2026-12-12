@@ -134,8 +134,6 @@ static inline void do_put_mem_word(uae_u16 *a, uae_u32 v) {*a = v;}
 #define __inline__ inline
 #define CPU_EMU_SIZE 0
 #undef NO_INLINE_MEMORY_ACCESS
-#undef MD_HAVE_MEM_1_FUNCS
-#undef USE_COMPILER
 #define REGPARAM2
 #define ENUMDECL typedef enum
 #define ENUMNAME(name) name
