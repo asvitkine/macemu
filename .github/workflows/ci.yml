@@ -110,7 +110,7 @@ jobs:
         run: |
           BREW_PREFIX="$(brew --prefix)"
           export CPPFLAGS="-I${BREW_PREFIX}/include"
-          export LDFLAGS="-L${BREW_PREFIX}/lib -Wl,-rpath,/Library/Frameworks"
+          export LDFLAGS="-L${BREW_PREFIX}/lib"
           cd BasiliskII/src/Unix
           ./autogen.sh --enable-sdl-video --enable-sdl-audio --enable-sdl-framework=yes --enable-imgui
           make -j"$(sysctl -n hw.ncpu)"
@@ -119,7 +119,7 @@ jobs:
         run: |
           BREW_PREFIX="$(brew --prefix)"
           export CPPFLAGS="-I${BREW_PREFIX}/include"
-          export LDFLAGS="-L${BREW_PREFIX}/lib -Wl,-rpath,/Library/Frameworks"
+          export LDFLAGS="-L${BREW_PREFIX}/lib"
           cd SheepShaver
           make links
           cd src/Unix
