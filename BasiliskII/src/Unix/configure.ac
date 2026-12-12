@@ -257,11 +257,12 @@ AC_DEFUN([AC_CHECK_SDLFRAMEWORK], [
   AC_CACHE_CHECK([whether compiler supports framework $1],
     ac_Framework, [
     saved_LIBS="$LIBS"
+    saved_CPPFLAGS="$CPPFLAGS"
     LIBS="$LIBS -framework $1"
     if [[ "x$SDL_FRAMEWORK" != "x/System/Library/Frameworks" ]]; then
-      LIBS="$saved_LIBS -F$SDL_FRAMEWORK -framework $1"
+      LIBS="$saved_LIBS -F$SDL_FRAMEWORK -framework $1 -Wl,-rpath,$SDL_FRAMEWORK"
+      CPPFLAGS="$CPPFLAGS -F$SDL_FRAMEWORK"
     fi
-    saved_CPPFLAGS="$CPPFLAGS"
     CPPFLAGS="$CPPFLAGS -I$SDL_FRAMEWORK/$1.framework/Headers"
     AC_TRY_LINK(
       [$2
