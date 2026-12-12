@@ -46,31 +46,67 @@
 
 static int verbose = 2;
 
+#ifndef TEST_INST_ALU
 #define TEST_INST_ALU		1
+#endif
+#ifndef TEST_INST_FPU
 #define TEST_INST_FPU		1
+#endif
+#ifndef TEST_INST_MMX
 #define TEST_INST_MMX		1
+#endif
+#ifndef TEST_INST_SSE
 #define TEST_INST_SSE		1
+#endif
 #if TEST_INST_ALU
+#ifndef TEST_INST_ALU_REG
 #define TEST_INST_ALU_REG	1
+#endif
+#ifndef TEST_INST_ALU_REG_REG
 #define TEST_INST_ALU_REG_REG	1
+#endif
+#ifndef TEST_INST_ALU_CNT_REG
 #define TEST_INST_ALU_CNT_REG	1
+#endif
+#ifndef TEST_INST_ALU_IMM_REG
 #define TEST_INST_ALU_IMM_REG	1
+#endif
+#ifndef TEST_INST_ALU_MEM_REG
 #define TEST_INST_ALU_MEM_REG	1
 #endif
+#endif
 #if TEST_INST_FPU
+#ifndef TEST_INST_FPU_UNARY
 #define TEST_INST_FPU_UNARY	1
+#endif
+#ifndef TEST_INST_FPU_REG
 #define TEST_INST_FPU_REG	1
+#endif
+#ifndef TEST_INST_FPU_MEM
 #define TEST_INST_FPU_MEM	1
 #endif
+#endif
 #if TEST_INST_MMX
+#ifndef TEST_INST_MMX_REG_REG
 #define TEST_INST_MMX_REG_REG	1
+#endif
+#ifndef TEST_INST_MMX_IMM_REG
 #define TEST_INST_MMX_IMM_REG	1
+#endif
+#ifndef TEST_INST_MMX_MEM_REG
 #define TEST_INST_MMX_MEM_REG	1
 #endif
+#endif
 #if TEST_INST_SSE
+#ifndef TEST_INST_SSE_REG
 #define TEST_INST_SSE_REG	1
+#endif
+#ifndef TEST_INST_SSE_REG_REG
 #define TEST_INST_SSE_REG_REG	1
+#endif
+#ifndef TEST_INST_SSE_MEM_REG
 #define TEST_INST_SSE_MEM_REG	1
+#endif
 #endif
 
 #undef abort
@@ -79,7 +115,9 @@ static int verbose = 2;
 	(abort)();							\
 } while (0)
 
+#ifndef X86_TARGET_64BIT
 #define X86_TARGET_64BIT	1
+#endif
 #define X86_FLAT_REGISTERS	0
 #define X86_OPTIMIZE_ALU	1
 #define X86_OPTIMIZE_ROTSHI	1
@@ -165,14 +203,14 @@ static uint32 mon_read_byte(uintptr addr)
 extern "C" {
 #include "disass/dis-asm.h"
 
-int buffer_read_memory(bfd_vma from, bfd_byte *to, unsigned int length, struct disassemble_info *info)
+int buffer_read_memory(bfd_vma from, bfd_byte *to, unsigned int length, struct disassemble_info *)
 {
     while (length--)
 	*to++ = mon_read_byte(from++);
     return 0;
 }
 
-void perror_memory(int status, bfd_vma memaddr, struct disassemble_info *info)
+void perror_memory(int status, bfd_vma, struct disassemble_info *info)
 {
     info->fprintf_func(info->stream, "Unknown error %d\n", status);
 }
@@ -185,7 +223,7 @@ void generic_print_address(bfd_vma addr, struct disassemble_info *info)
 	info->fprintf_func(info->stream, "$%08x", (uint32)addr);
 }
 
-int generic_symbol_at_address(bfd_vma addr, struct disassemble_info *info)
+int generic_symbol_at_address(bfd_vma, struct disassemble_info *)
 {
     return 0;
 }
@@ -194,28 +232,34 @@ int generic_symbol_at_address(bfd_vma addr, struct disassemble_info *info)
 struct SFILE {
     char *buffer;
     char *current;
+    char *end;
 };
 
 static int mon_sprintf(SFILE *f, const char *format, ...)
 {
-    int n;
-    va_list args;
-    va_start(args, format);
-    vsprintf(f->current, format, args);
-    f->current += n = strlen(f->current);
-    va_end(args);
+    int n = 0;
+    size_t remaining = (size_t)(f->end - f->current);
+    if (remaining > 0) {
+	va_list args;
+	va_start(args, format);
+	vsnprintf(f->current, remaining, format, args);
+	va_end(args);
+	n = (int)strlen(f->current);
+	f->current += n;
+    }
     return n;
 }
 
-static int disass_x86(char *buf, uintptr adr)
+static int disass_x86(char *buf, uintptr adr, size_t buf_size = 1024)
 {
     disassemble_info info;
     SFILE sfile;
     sfile.buffer = buf;
     sfile.current = buf;
+    sfile.end = buf + buf_size;
     INIT_DISASSEMBLE_INFO(info, (FILE *)&sfile, (fprintf_ftype)mon_sprintf);
     info.mach = X86_TARGET_64BIT ? bfd_mach_x86_64 : bfd_mach_i386_i386;
-    info.disassembler_options = "suffix";
+    info.disassembler_options = const_cast<char *>("suffix");
     return print_insn_i386(adr, &info);
 }
 
@@ -502,13 +546,13 @@ static unsigned long parse_imm(char *nptr, char **endptr, int base = 0)
     errno = 0;
 #if X86_TARGET_64BIT
     if (sizeof(unsigned long) != 8) {
-	unsigned long long val = strtoull(nptr, endptr, 0);
+	unsigned long long val = strtoull(nptr, endptr, base);
 	if (errno == 0)
 	    return val;
 	abort();
     }
 #endif
-    unsigned long val = strtoul(nptr, endptr, 0);
+    unsigned long val = strtoul(nptr, endptr, base);
     if (errno == 0)
 	return val;
     abort();
@@ -763,7 +807,7 @@ static bool check_imm_reg(insn_t *ii, const char *name, uint32 v, int d, int mod
 
     if (imm != v) {
 	fprintf(stderr, "ERROR: instruction expected 0x%08x as immediate, got ", v);
-	if (imm == -1)
+	if (imm == (uint32)-1)
 	    fprintf(stderr, "nothing\n");
 	else
 	    fprintf(stderr, "0x%08x\n", imm);
@@ -813,6 +857,7 @@ static bool do_check_mem(insn_t *ii, uint32 D, int B, int I, int S, int Mpos)
     return true;
 }
 
+#if TEST_INST_FPU_MEM
 static bool check_mem(insn_t *ii, const char *name, uint32 D, int B, int I, int S)
 {
     if (strcasecmp(ii->name, name) != 0) {
@@ -827,6 +872,7 @@ static bool check_mem(insn_t *ii, const char *name, uint32 D, int B, int I, int 
 
     return do_check_mem(ii, D, B, I, S, 0);
 }
+#endif
 
 static bool check_mem_reg(insn_t *ii, const char *name, uint32 D, int B, int I, int S, int R, int Rpos = 1)
 {
@@ -853,11 +899,6 @@ static bool check_mem_reg(insn_t *ii, const char *name, uint32 D, int B, int I, 
     return true;
 }
 
-static inline bool check_reg_mem(insn_t *ii, const char *name, uint32 D, int B, int I, int S, int R)
-{
-    return check_mem_reg(ii, name, D, B, I, S, R, 0);
-}
-
 static void show_instruction(const char *buffer, const uint8 *bytes)
 {
     if (verbose > 1) {
@@ -876,13 +917,13 @@ static void show_status(unsigned long n_tests)
   const unsigned long N_STEPS = 100000;
   static const char cursors[] = { '-', '\\', '|', '/' };
   if ((n_tests % N_STEPS) == 0) {
-    printf(" %c (%d)\r", cursors[(n_tests/N_STEPS)%sizeof(cursors)], n_tests);
+    printf(" %c (%lu)\r", cursors[(n_tests/N_STEPS)%sizeof(cursors)], n_tests);
     fflush(stdout);
   }
 #else
   const unsigned long N_STEPS = 1000000;
   if ((n_tests % N_STEPS) == 0)
-    printf(" ... %d\n", n_tests);
+    printf(" ... %lu\n", n_tests);
 #endif
 }
 
@@ -890,8 +931,9 @@ int main(void)
 {
     static char buffer[1024];
     static uint8 block[MAX_INSNS * MAX_INSN_LENGTH];
-    static char *insns[MAX_INSNS];
+    static const char *insns[MAX_INSNS];
     static int modes[MAX_INSNS];
+    (void)modes;
     n_all_tests = n_all_failures = 0;
 
 #if TEST_INST_ALU_REG
@@ -1769,6 +1811,7 @@ int main(void)
     n_all_failures += n_failures;
 #endif
 
+#if TEST_INST_MMX_IMM_REG
     static const uint8 imm8_table[] = {
 	0x00, 0x01, 0x02, 0x03,
 	0x06, 0x07, 0x08, 0x09,
@@ -1778,7 +1821,6 @@ int main(void)
     };
     const int n_imm8_tab_count = sizeof(imm8_table)/sizeof(imm8_table[0]);
 
-#if TEST_INST_MMX_IMM_REG
     printf("Testing imm,reg forms\n");
     n_tests = n_failures = 0;
     for (int j = 0; j < n_imm8_tab_count; j++) {
@@ -2251,4 +2293,5 @@ int main(void)
 
     printf("\n");
     printf("All %ld tests run, %ld failures\n", n_all_tests, n_all_failures);
+    return n_all_failures ? 1 : 0;
 }
