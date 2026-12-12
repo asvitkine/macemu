@@ -36,7 +36,6 @@
 // mangling (same pattern as gfxaccel_resources.cpp).
 extern "C" void gfxaccel_resources_heap_mm_init(void);
 extern "C" void gfxaccel_resources_heap_mm_shutdown(void);
-extern "C" void *gfxaccel_resources_heap_mm_get(uint32_t heap_id);
 extern "C" void *gfxaccel_resources_heap_mm_alloc_buffer(uint32_t heap_id,
 														  uint32_t length,
 														  uint32_t options);
@@ -153,16 +152,6 @@ extern "C" void gfxaccel_resources_heap_shutdown(void)
 // ---------------------------------------------------------------------------
 // Public API - Heap access + sub-allocation
 // ---------------------------------------------------------------------------
-
-extern "C" void *gfxaccel_resources_heap_get(uint32_t heap_id)
-{
-	if (heap_id >= kHeapCount) {
-		fprintf(stderr, "[gfxaccel-heap] heap_get: heap_id=%u out of range "
-						"(max=%u)\n", (unsigned)heap_id, (unsigned)kHeapCount);
-		return NULL;
-	}
-	return gfxaccel_resources_heap_mm_get(heap_id);
-}
 
 extern "C" void *gfxaccel_resources_heap_alloc_buffer(uint32_t heap_id,
 													   uint32_t length,

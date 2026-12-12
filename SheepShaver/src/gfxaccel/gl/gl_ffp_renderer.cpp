@@ -48,17 +48,6 @@ static bool s_frame_committed=false;
 
 /* Latest offscreen readback cache for the NQD/GL bridge.  It follows the
  * lifetime of the single compositor-facing GL drawable, not an AGL context. */
-struct GLMetalOffscreenCache {
-	bool valid;
-	uint32_t baseaddr;
-	uint32_t rowbytes;
-	uint32_t width;
-	uint32_t height;
-	uint32_t bpp;
-	std::vector<uint8_t> pixels; /* tightly packed BGRA host copy */
-};
-static GLMetalOffscreenCache s_off_latest;
-
 /* Cache of the host GL state GLMetalApplyState() last pushed, so a run of
  * same-state immediate-mode draws (Diablo II's OpenGL menu emits ~150
  * glBegin/glEnd sprite quads per frame, nearly all sharing blend/depth/alpha/
@@ -538,9 +527,6 @@ static void GLMetalReleaseOverlayTextures(bool clear_drawable)
 		}
 	}
 	s_cur=0;s_ow=s_oh=0;s_wr=0;s_frame_active=false;s_frame_committed=false;
-	s_off_latest.valid=false;
-	s_off_latest.baseaddr=s_off_latest.rowbytes=0;
-	s_off_latest.width=s_off_latest.height=0;
 	GLMetalInvalidateStateCache(s_state_owner);
 	if(clear_drawable){
 		s_dl=s_dt=s_dw=s_dh=0;
@@ -597,9 +583,6 @@ extern "C" void gl_overlay_present(void){
 }
 extern "C" int gl_has_active_overlay(void){
 	return s_dw>0&&s_dh>0;
-}
-extern "C" int gl_get_overlay_dims(uint32_t*w,uint32_t*h){
-	if(w)*w=s_ow?s_ow:(uint32_t)s_dw;if(h)*h=s_oh?s_oh:(uint32_t)s_dh;return gl_has_active_overlay();
 }
 extern "C" void gl_release_overlay_for_detach(void){
 	GLMetalReleaseOverlayTextures(false);
@@ -1602,111 +1585,19 @@ uint8_t* GLMetalReadFramebufferRect(GLContext*ctx,int x,int y,int w,int h,int*ou
 	if(bytes>(size_t)std::numeric_limits<int>::max())return NULL;
 	uint8_t*p=(uint8_t*)std::malloc(bytes);
 	if(!p)return NULL;
+	GLint prev_align=4, prev_row_len=0;
+	glGetIntegerv(GL_PACK_ALIGNMENT,&prev_align);
+	glGetIntegerv(GL_PACK_ROW_LENGTH,&prev_row_len);
+	glPixelStorei(GL_PACK_ALIGNMENT,1);
+	glPixelStorei(GL_PACK_ROW_LENGTH,0);
+	if(gfx_gl_ext().fbo && s_fbo) glReadBuffer(GL_COLOR_ATTACHMENT0);
 	glReadPixels(x,y,w,h,GL_BGRA,GL_UNSIGNED_BYTE,p);
+	glPixelStorei(GL_PACK_ROW_LENGTH,prev_row_len);
+	glPixelStorei(GL_PACK_ALIGNMENT,prev_align);
 	if(out_len)*out_len=(int)bytes;
 	return p;
 }
 
-static void GLMetalCaptureOffscreen(void)
-{
-	if(!s_cur||!s_ow||!s_oh||!SharedMetalDevice())return;
-	GfxGLExt &ext=gfx_gl_ext();
-	const bool keep_draw_target_bound=s_frame_active;
-	if(keep_draw_target_bound) GLMetalResolveSamples(s_state_owner);
-	if(ext.fbo&&s_fbo) ext.BindFramebuffer(GL_READ_FRAMEBUFFER,s_fbo);
-	s_off_latest.pixels.resize((size_t)s_ow*s_oh*4);
-	glReadPixels(0,0,(GLsizei)s_ow,(GLsizei)s_oh,GL_BGRA,GL_UNSIGNED_BYTE,vec_data(s_off_latest.pixels));
-	if(ext.fbo){
-		if(!keep_draw_target_bound)
-			ext.BindFramebuffer(GL_FRAMEBUFFER,0);
-		else if(s_state_owner && s_state_owner->metal) {
-			GLMetalState *ms = static_cast<GLMetalState *>(s_state_owner->metal);
-			if(ms->sampleFramebuffer)
-				ext.BindFramebuffer(GL_DRAW_FRAMEBUFFER,ms->sampleFramebuffer);
-		}
-	}
-	s_off_latest.valid=true;
-	s_off_latest.width=s_ow; s_off_latest.height=s_oh; s_off_latest.bpp=4;
-	s_off_latest.rowbytes=s_ow*4;
-}
-
-static uint64_t GLMetalCompositeOffscreenToGuest(uint32_t dstBase,uint32_t dstRowBytes,uint32_t dstDepthBits,
-												int32_t dx,int32_t dy,int32_t dw,int32_t dh)
-{
-	if(!s_off_latest.valid || s_off_latest.pixels.empty() || !dstBase || !dstRowBytes) return 0;
-	uint8_t *dst = Mac2HostAddr(dstBase);
-	if(!dst) return 0;
-	int bpp = (dstDepthBits<=8)?1:(dstDepthBits<=16)?2:4;
-	int32_t sw=(int32_t)s_off_latest.width,sh=(int32_t)s_off_latest.height;
-	if(dw<=0) dw=sw; if(dh<=0) dh=sh;
-	if(dx<0){
-		dw+=dx; dx=0;
-	} if(dy<0){
-		dh+=dy; dy=0;
-	}
-	if(dx>=sw||dy>=sh||dw<=0||dh<=0) return 0;
-	if(dx+dw>sw) dw=sw-dx; if(dy+dh>sh) dh=sh-dy;
-	if((uint64_t)(dx+dw)*(uint64_t)bpp>(uint64_t)dstRowBytes) return 0;
-	const uint64_t guestBegin=(uint64_t)dstBase+(uint64_t)dy*dstRowBytes+(uint64_t)dx*bpp;
-	const uint64_t guestSpan=(uint64_t)(dh-1)*dstRowBytes+(uint64_t)dw*bpp;
-	const uint64_t ramBegin=(uint64_t)RAMBase,ramEnd=ramBegin+(uint64_t)RAMSize;
-	if(guestBegin<ramBegin||guestBegin>=ramEnd||guestSpan>ramEnd-guestBegin)return 0;
-	uint64_t written=0;
-	for(int32_t y=0;y<dh;y++){
-		const uint8_t *srow = vec_data(s_off_latest.pixels) + (size_t)(dy+y)*s_off_latest.rowbytes + (size_t)dx*4;
-		uint8_t *drow = dst + (size_t)(dy+y)*(size_t)dstRowBytes + (size_t)dx*(size_t)bpp;
-		for(int32_t x=0;x<dw;x++){
-			uint8_t B=srow[x*4+0],G=srow[x*4+1],R=srow[x*4+2],A=srow[x*4+3];
-			if(A==0) continue; /* transparent: leave guest pixel */
-			if(bpp==4){
-				/* Guest BE ARGB */
-				drow[x*4+0]=A; drow[x*4+1]=R; drow[x*4+2]=G; drow[x*4+3]=B;
-			}
-			else if(bpp==2){
-				uint16_t p=(uint16_t)(0x8000|((R>>3)<<10)|((G>>3)<<5)|(B>>3));
-				drow[x*2]=(uint8_t)(p>>8); drow[x*2+1]=(uint8_t)p;
-			}
-			else {
-				drow[x]=(uint8_t)((R*30+G*59+B*11)/100);
-			}
-			written++;
-		}
-	}
-	return written;
-}
-
-extern "C" uint64_t GLCompositeLatestOffscreenToGuestSurfaceUsingLatestExtentDirtyRect(
-  uint32_t dstBase,uint32_t dstRowBytes,uint32_t dstDepthBits,
-  int32_t dirtyX,int32_t dirtyY,int32_t dirtyW,int32_t dirtyH)
-{
-	GLMetalCaptureOffscreen();
-	return GLMetalCompositeOffscreenToGuest(dstBase,dstRowBytes,dstDepthBits,dirtyX,dirtyY,dirtyW,dirtyH);
-}
-extern "C" uint64_t GLCompositeLatestOffscreenToGuestSurfaceUsingLatestExtentIfNotSuppressed(
-  uint32_t dstBase,uint32_t dstRowBytes,uint32_t dstDepthBits)
-{
-	GLMetalCaptureOffscreen();
-	return GLMetalCompositeOffscreenToGuest(dstBase,dstRowBytes,dstDepthBits,0,0,(int32_t)s_off_latest.width,(int32_t)s_off_latest.height);
-}
-extern "C" bool NQDReadMainDevicePixMapForGLBridge(uint32_t *base,int32_t *rb,int32_t *l,int32_t *t,int32_t *r,uint32_t *ps)
-{
-	/* MainDevice gdPMap chain - same lowmem as NQD OpColor path */
-	uint32 gdevH = ReadMacInt32(0x8A4);
-	if(!gdevH) return false;
-	uint32 gdev = ReadMacInt32(gdevH);
-	if(!gdev) return false;
-	uint32 pmH = ReadMacInt32(gdev + 0x16);
-	if(!pmH) return false;
-	uint32 pm = ReadMacInt32(pmH);
-	if(!pm) return false;
-	if(base) *base = ReadMacInt32(pm + 0);
-	if(rb) *rb = (int32_t)(ReadMacInt16(pm + 4) & 0x7FFF);
-	if(t) *t = (int16)ReadMacInt16(pm + 6);
-	if(l) *l = (int16)ReadMacInt16(pm + 8);
-	if(r) *r = (int16)ReadMacInt16(pm + 12);
-	if(ps) *ps = (uint32_t)ReadMacInt16(pm + 32); /* real PixMap pixelSize */
-	return base && *base != 0;
-}
 /* Vertex/color IM helpers unique to metal renderer */
 static void PushVertex(GLContext*ctx,float x,float y,float z,float w){
 	if(!ctx||!ctx->in_begin)return;
@@ -2154,14 +2045,23 @@ void NativeGLReadPixels(GLContext*ctx,int32_t x,int32_t y,int32_t w,int32_t h,ui
 	GfxGLExt &ext = gfx_gl_ext();
 	const bool was_active = s_frame_active;
 	if(was_active) GLMetalResolveSamples(ctx);
-	if(ext.fbo && s_fbo) ext.BindFramebuffer(GL_READ_FRAMEBUFFER, s_fbo);
+	if(ext.fbo && s_fbo) {
+		ext.BindFramebuffer(GL_READ_FRAMEBUFFER, s_fbo);
+		glReadBuffer(GL_COLOR_ATTACHMENT0);
+	}
 	std::vector<uint8_t> host(total_bytes);
-	GLint prev_align = 4;
+	GLint prev_align = 4, prev_row_len = 0;
 	glGetIntegerv(GL_PACK_ALIGNMENT, &prev_align);
+	glGetIntegerv(GL_PACK_ROW_LENGTH, &prev_row_len);
 	glPixelStorei(GL_PACK_ALIGNMENT, 1);
+	glPixelStorei(GL_PACK_ROW_LENGTH, 0);
 	glReadPixels(x,y,w,h,glfmt,gltype,vec_data(host));
+	glPixelStorei(GL_PACK_ROW_LENGTH, prev_row_len);
 	glPixelStorei(GL_PACK_ALIGNMENT, prev_align);
-	if(ext.fbo && !was_active) ext.BindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+	if(ext.fbo && !was_active) {
+		ext.BindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+		glReadBuffer(GL_BACK);
+	}
 	/* Pack into guest memory big-endian friendly byte stream */
 	for(size_t i=0;i<host.size();i++) WriteMacInt8(pixels+(uint32_t)i,host[i]);
 }

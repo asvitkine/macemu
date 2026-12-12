@@ -478,13 +478,6 @@ extern void GLMetalUploadTexture(GLContext *ctx, GLTextureObject *texObj, int le
 extern void GLMetalUploadSubTexture(GLContext *ctx, GLTextureObject *texObj, int level,
 									int xoff, int yoff, int w, int h,
 									const uint8_t *data, int bytesPerRow);
-extern void GLMetalUpload3DTexture(GLContext *ctx, GLTextureObject *texObj, int level,
-								   int width, int height, int depth,
-								   const uint8_t *data, int dataLen);
-extern void GLMetalUploadSubTexture3D(GLContext *ctx, GLTextureObject *texObj, int level,
-									  int xoff, int yoff, int zoff,
-									  int w, int h, int d,
-									  const uint8_t *data, int bytesPerRow, int bytesPerImage);
 extern void GLMetalDestroyTexture(GLTextureObject *texObj);
 
 
@@ -4197,49 +4190,6 @@ static void FlushSelectionHit(GLContext *ctx)
 	ctx->selection_buffer_offset += recordSize;
 	ctx->selection_hit_count++;
 	ctx->selection_hit_flag = false;
-}
-
-// Called during GL_SELECT mode when a primitive is rasterized.
-// Records a hit with z_min/z_max derived from the vertex Z values.
-static void SelectionRecordHit(GLContext *ctx, float z_min, float z_max)
-{
-	// Convert floating-point Z [0,1] to GLuint range [0, 0xFFFFFFFF]
-	uint32_t iz_min = (uint32_t)(z_min * 4294967295.0f);
-	uint32_t iz_max = (uint32_t)(z_max * 4294967295.0f);
-
-	if (!ctx->selection_hit_flag) {
-		ctx->selection_hit_flag = true;
-		ctx->selection_hit_z_min = iz_min;
-		ctx->selection_hit_z_max = iz_max;
-	} else {
-		if (iz_min < ctx->selection_hit_z_min) ctx->selection_hit_z_min = iz_min;
-		if (iz_max > ctx->selection_hit_z_max) ctx->selection_hit_z_max = iz_max;
-	}
-}
-
-// Called from NativeGLEnd when in GL_SELECT mode.
-// Scans all vertices in im_vertices to find Z range, then records a hit.
-// All primitives are considered hits (no clip-volume culling - conservative approach).
-void GLSelectionRecordPrimitive(GLContext *ctx)
-{
-	if (ctx->im_vertices.empty()) return;
-
-	// Transform vertices through modelview-projection to get clip-space Z
-	// For simplicity, use the raw vertex Z as a normalized depth estimate.
-	// A full implementation would multiply by the MVP matrix, but games
-	// that use selection mode typically set up the pick matrix such that
-	// Z is already in [0,1] or we can approximate with the object-space Z.
-	float z_min = 1.0f, z_max = 0.0f;
-	for (size_t i = 0; i < ctx->im_vertices.size(); i++) {
-		float z = ctx->im_vertices[i].position[2];
-		// Clamp to [0,1] for the GLuint conversion
-		if (z < 0.0f) z = 0.0f;
-		if (z > 1.0f) z = 1.0f;
-		if (z < z_min) z_min = z;
-		if (z > z_max) z_max = z;
-	}
-
-	SelectionRecordHit(ctx, z_min, z_max);
 }
 
 uint32_t NativeGLRenderMode(GLContext *ctx, uint32_t mode)

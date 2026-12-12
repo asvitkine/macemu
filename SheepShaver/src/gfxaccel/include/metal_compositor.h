@@ -195,10 +195,6 @@ void MetalCompositorPresent(void);
  */
 #if defined(GFXACCEL_USE_OPENGL)
 void MetalCompositorPresentWithoutVBL(void);
-void MetalCompositorPresentAdopted(void);
-int MetalCompositorAdoptFrame(unsigned int readframebuffer, int width, int height);
-int MetalCompositorReadFrame(uint8_t *pixels, int rowbytes);
-int MetalCompositorSetGamma(const uint8_t *table);
 #endif
 
 /*
@@ -245,17 +241,6 @@ int MetalCompositorResize(int width, int height, int depth, int row_bytes,
 int MetalCompositorIsInitialized(void);
 
 /*
- * MetalCompositorCurrentMode.
- *
- * Report the width/height/depth the compositor is currently configured for
- * (what is on screen right now). Any of the out-pointers may be NULL. Returns 1
- * if the compositor is initialized (values written), 0 otherwise (untouched).
- *
- * Used by video_sdl2.cpp to distinguish a depth-only switch (same resolution ->
- * lightweight MetalCompositorResize) from a resolution switch (full reopen).
- */
-int MetalCompositorCurrentMode(int *out_width, int *out_height, int *out_depth);
-/*
  * MetalCompositorSubmitFrame.
  *
  * Shared validation:
@@ -287,51 +272,7 @@ int32_t MetalCompositorSubmitFrame(const struct FrameDescriptor *desc);
  */
 int32_t MetalCompositorSync3DFramePacingForEngine(int32_t engine_id);
 
-/*
- * Retained VBL timestamp setter.
- *
- * Called from the VBL callback for API continuity with the older
- * SubmitFrame-present path. Production SubmitFrame does not present, and the
- * stored value is currently unused.
- */
-void MetalCompositorSubmitFrame_SetTargetTimestamp(double target_ts);
-
-/*
- * rave-overlay-flicker-black fix (2026-04-16): overlay cache API.
- *
- * SubmitFrame caches the most recent kLayerSlotOverlay CompositeLayer
- * (and retains its source MTLTexture) so that MetalCompositorPresent can
- * keep composing the last-known overlay between SubmitFrame calls --
- * e.g. during Nanosaur's QADrawContextDelete -> QADrawContextNew interval
- * where RAVE emits no RenderEnd for ~20 log lines.  Without the cache
- * those interval frames present 2D-framebuffer-only (black for full-3D apps)
- * producing a visible flicker to black.
- *
- * MetalCompositorSubmitFrame_AcquireCachedOverlay copies the cached
- * CompositeLayer into *out_layer and returns a retained MTLTexture
- * reference in *out_tex_retained; the caller MUST release via
- * MetalCompositorSubmitFrame_ReleaseCachedOverlay after the frame is
- * committed.  Returns 1 if a cached overlay is available, 0 otherwise.
- *
- * MetalCompositorSubmitFrame_EncodeCachedOverlay encodes the supplied
- * CompositeLayer into an existing MTLRenderCommandEncoder using the
- * SubmitFrame module's display-gamma premultiplied overlay PSO when possible
- * -- used by Present after drawing the 2D framebuffer underlay.
- *
- * MetalCompositorSubmitFrame_ClearCachedOverlay invalidates the cache
- * (called on mode-exit / compositor shutdown).
- */
-int  MetalCompositorSubmitFrame_AcquireCachedOverlay(struct CompositeLayer *out_layer,
-                                                     void **out_tex_retained);
-void MetalCompositorSubmitFrame_ReleaseCachedOverlay(void *tex_retained);
-void MetalCompositorSubmitFrame_EncodeCachedOverlay(void *render_encoder,
-                                                    const struct CompositeLayer *layer,
-                                                    void *display_gamma_lut);
 void MetalCompositorSubmitFrame_ClearCachedOverlay(void);
-
-/* Legacy cache reset retained for the Metal implementation. Desktop GL has no
- * framebuffer-layer cache and implements this as a no-op. */
-void MetalCompositorSubmitFrame_ClearCachedFramebuffer(void);
 
 /* GL only: flush a Present deferred while a RAVE/Glide FBO pass owned the
  * shared GL context. Metal implements this as a no-op. */
@@ -354,28 +295,6 @@ struct GfxAccelScreenSurface {
 /* Query the canonical guest-visible screen selected by DSp/video mode state. */
 int  MetalCompositorGetScreenSurface(struct GfxAccelScreenSurface *out_surface);
 #endif
-
-
-/*
- * MetalCompositorGetLayer.
- *
- * Returns the compositor's CAMetalLayer as void* (bridge-cast in the
- * caller). Used by gfxaccel_handle_background_enter to set drawableSize
- * to CGSizeZero and by gfxaccel_handle_foreground_enter to restore it.
- * Returns NULL if the compositor is not initialized.
- */
-void *MetalCompositorGetLayer(void);
-
-/*
- * MetalCompositorPaletteLatch.
- *
- * VBL-latched dirty swap: atomically promotes the back palette buffer to
- * front only when MetalCompositorUpdatePalette has published new data. Must
- * be called from the VBL callback BEFORE any command encoding for the frame
- * begins. The compositor reads s_palette_front_idx once at encode start and
- * binds that buffer.
- */
-void MetalCompositorPaletteLatch(void);
 
 /*
  * MetalCompositorUpdateGammaLUT.
@@ -404,7 +323,6 @@ void MetalCompositorUpdateGammaLUT(const uint8_t *lut);
  * rect from any thread (size 0 before the first refresh - caller should fall
  * back to an identity map).
  */
-void MetalCompositorRefreshPresentRect(void);
 void MetalCompositorGetPresentRect(int *out_x, int *out_y, int *out_w, int *out_h);
 
 

@@ -566,11 +566,9 @@ uint32_t GlideStateChromaValue(void) { return g_glide.chroma_value; }
 uint32_t GlideStateChromaRangeMin(void) { return g_glide.chroma_range_min; }
 uint32_t GlideStateChromaRangeMax(void) { return g_glide.chroma_range_max; }
 int GlideStateChromaRangeMode(void) { return g_glide.chroma_range_mode; }
-int GlideStateChromaRangeMatch(void) { return g_glide.chroma_range_match; }
 uint32_t GlideStateTexChromaRangeMin(void) { return g_glide.tex_chroma_range_min; }
 uint32_t GlideStateTexChromaRangeMax(void) { return g_glide.tex_chroma_range_max; }
 int GlideStateTexChromaMode(void) { return g_glide.tex_chroma_mode; }
-int GlideStateTexChromaRangeMatch(void) { return g_glide.tex_chroma_range_match; }
 int GlideStateFogMode(void) { return g_glide.fog_mode; }
 uint32_t GlideStateFogColor(void) { return g_glide.fog_color; }
 int GlideStateAlphaControlsLighting(void) { return g_glide.alpha_controls_lighting; }
@@ -591,7 +589,6 @@ int GlideStateViewportWidth(void) { return g_glide.viewport_width; }
 int GlideStateViewportHeight(void) { return g_glide.viewport_height; }
 float GlideStateDepthRangeNear(void) { return g_glide.depth_range_near; }
 float GlideStateDepthRangeFar(void) { return g_glide.depth_range_far; }
-int GlideStateRenderBuffer(void) { return g_glide.render_buffer; }
 float GlideStateTexLodBias(void) { return g_glide.tex_lod_bias; }
 int GlideStateTexMipMapMode(void) { return g_glide.tex_mipmap_mode; }
 uint32_t GlideStatePresentationOwnerBefore(void)
@@ -737,13 +734,6 @@ void GlideStateSetTexSourceEx(uint32_t startAddress, int evenOdd,
 	g_glide.tex_aspect_log2 = aspect_log2;
 	g_glide.tex_format = format;
 }
-
-uint32_t GlideStateTexStart(void) { return g_glide.tex_start_address; }
-int GlideStateTexFormat(void) { return g_glide.tex_format; }
-int GlideStateTexEvenOdd(void) { return g_glide.tex_even_odd; }
-int GlideStateTexSmallLod(void) { return g_glide.tex_small_lod; }
-int GlideStateTexLargeLod(void) { return g_glide.tex_large_lod; }
-int GlideStateTexAspectLog2(void) { return g_glide.tex_aspect_log2; }
 
 uint32_t GlideStateTexMinAddress(int /*tmu*/) { return kTmuBase; }
 uint32_t GlideStateTexMaxAddress(int /*tmu*/) { return kTmuBase + kTmuSize - 1; }

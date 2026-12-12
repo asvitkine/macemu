@@ -181,71 +181,13 @@ void gfxaccel_resources_register_engine(uint32_t engine_id,
  */
 void gfxaccel_resources_unregister_engine(uint32_t engine_id);
 
-/* --- Framebuffer MTLBuffer --- */
-
-/*
- * Vend the shared framebuffer MTLBuffer that wraps emulated Mac RAM.
- *
- * Created via [device newBufferWithBytesNoCopy:host_base length:length
- *                                       options:MTLResourceStorageModeShared
- *                                   deallocator:nil] - byte-identical to
- * metal_compositor.mm:279-282 so the zero-copy path is preserved by
- * construction (RES-05).
- *
- * Cached: repeated calls with the same (host_base, length) return the
- * same MTLBuffer handle. A call with different args releases the prior
- * buffer and creates a new one wrapping the new backing.
- *
- * Page-alignment guard: host_base MUST be page-aligned
- * (vm_page_size-aligned), matching the vm_allocate allocator used for
- * `the_buffer`. If misaligned, the function returns NULL and logs an
- * error (iOS 17 16K-page devices fail the Metal
- * validation assertion otherwise).
- *
- * Returns id<MTLBuffer> as void* on success; NULL if
- *   - gfxaccel_resources_init() has not been called yet, or
- *   - host_base is not page-aligned, or
- *   - SharedMetalDevice() returned nil, or
- *   - newBufferWithBytesNoCopy returned nil.
- *
- * Caller must NOT release the returned handle - it is owned by this
- * module. Lifetime ends at gfxaccel_resources_shutdown() or the next
- * call that invalidates the cache.
- */
-void *gfxaccel_resources_get_framebuffer_buffer(void *host_base, uint32_t length);
-
 /* --- Per-engine overlay texture fleet --- */
-
-/*
- * Vend an overlay MTLTexture for the named engine.
- *
- * Per-engine: each engine may own two overlay textures for ping-pong
- * presentation. No global refcount. Same-resolution call returns the cached
- * texture at index 0 (recycle path); different-resolution call releases the
- * prior pair and allocates a new index-0 texture. Different engines get
- * different textures even at the same dimensions (no implicit sharing; the
- * refcount model goes away by construction).
- *
- * Texture is created with usage = RenderTarget | ShaderRead and
- * storageMode = Private (compute/render target; no CPU readback path).
- *
- * Returns id<MTLTexture> as void* on success; NULL if
- *   - engine_id >= kGfxEngineCount, or
- *   - gfxaccel_resources_init() has not been called yet, or
- *   - newTextureWithDescriptor returned nil.
- */
-void *gfxaccel_resources_vend_overlay_texture(uint32_t engine_id,
-                                              uint32_t width,
-                                              uint32_t height,
-                                              uint32_t pixel_format);
 
 /*
  * Vend one texture from an engine's two-texture overlay pair.
  *
  * texture_index must be 0 or 1. Both indices for an engine share dimensions
  * and pixel format; a different size/format releases the existing pair.
- * Existing single-texture callers should keep using
- * gfxaccel_resources_vend_overlay_texture(), which is equivalent to index 0.
  */
 void *gfxaccel_resources_vend_overlay_texture_indexed(uint32_t engine_id,
                                                       uint32_t texture_index,

@@ -107,12 +107,6 @@ void gfxaccel_resources_heap_shutdown(void);
 /* --- Heap access + sub-allocation --- */
 
 /*
- * Return the MTLHeap for the given heap_id as void*. Lazy-creates the
- * heap on first call. Returns NULL if heap creation fails.
- */
-void *gfxaccel_resources_heap_get(uint32_t heap_id);
-
-/*
  * Sub-allocate a buffer from the named heap. Returns id<MTLBuffer> as
  * void*. On failure (heap exhausted after eviction), returns NULL.
  * options: MTLResourceOptions (e.g. MTLResourceStorageModeShared).

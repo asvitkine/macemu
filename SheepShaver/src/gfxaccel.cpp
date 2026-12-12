@@ -602,16 +602,21 @@ bool NQD_bltmask_hook(uint32 arg)
 		!NQDMetalAddrInBuffer(ReadMacInt32(arg + acclDestBaseAddr)))
 		return NQD_decline_with_flush(arg);
 
-	// Validate mask data: check that mask region address is non-zero
+	// Validate mask data: check that mask region address is in guest RAM
 	uint32 mask_rgn_addr = ReadMacInt32(arg + 0x128);
-	if (mask_rgn_addr == 0) {
-		D(bug("  bltmask_hook: null mask region at 0x128, declining\n"));
+	if (mask_rgn_addr == 0 ||
+		!NQDMetalAddrInBuffer(mask_rgn_addr) ||
+		mask_rgn_addr > 0xFFFFFFFFu - 10u ||
+		!NQDMetalAddrInBuffer(mask_rgn_addr + 9)) {
+		D(bug("  bltmask_hook: invalid mask region at 0x%08x, declining\n", mask_rgn_addr));
 		return NQD_decline_with_flush(arg);
 	}
 
 	// Try reading the region header to validate
 	uint16 rgnSize = ReadMacInt16(mask_rgn_addr);
-	if (rgnSize < 10) {
+	if (rgnSize < 10 ||
+		mask_rgn_addr > 0xFFFFFFFFu - rgnSize ||
+		!NQDMetalAddrInBuffer(mask_rgn_addr + rgnSize - 1)) {
 		D(bug("  bltmask_hook: invalid rgnSize %u at 0x%08x, declining\n", rgnSize, mask_rgn_addr));
 		return NQD_decline_with_flush(arg);
 	}
@@ -655,16 +660,21 @@ bool NQD_fillmask_hook(uint32 arg)
 	if (!NQDMetalAddrInBuffer(ReadMacInt32(arg + acclDestBaseAddr)))
 		return NQD_decline_with_flush(arg);
 
-	// Validate mask data: check that mask region address is non-zero
+	// Validate mask data: check that mask region address is in guest RAM
 	uint32 mask_rgn_addr = ReadMacInt32(arg + 0x128);
-	if (mask_rgn_addr == 0) {
-		D(bug("  fillmask_hook: null mask region at 0x128, declining\n"));
+	if (mask_rgn_addr == 0 ||
+		!NQDMetalAddrInBuffer(mask_rgn_addr) ||
+		mask_rgn_addr > 0xFFFFFFFFu - 10u ||
+		!NQDMetalAddrInBuffer(mask_rgn_addr + 9)) {
+		D(bug("  fillmask_hook: invalid mask region at 0x%08x, declining\n", mask_rgn_addr));
 		return NQD_decline_with_flush(arg);
 	}
 
 	// Try reading the region header to validate
 	uint16 rgnSize = ReadMacInt16(mask_rgn_addr);
-	if (rgnSize < 10) {
+	if (rgnSize < 10 ||
+		mask_rgn_addr > 0xFFFFFFFFu - rgnSize ||
+		!NQDMetalAddrInBuffer(mask_rgn_addr + rgnSize - 1)) {
 		D(bug("  fillmask_hook: invalid rgnSize %u at 0x%08x, declining\n", rgnSize, mask_rgn_addr));
 		return NQD_decline_with_flush(arg);
 	}

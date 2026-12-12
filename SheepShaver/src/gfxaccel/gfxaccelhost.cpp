@@ -10,11 +10,6 @@ uint32_t GuestTickCount(void)
 	return ReadMacInt32(0x016a);
 }
 
-void GfxAccelHostBeginFrame(GLContext *ctx)
-{
-	GLMetalBeginFrame(ctx);
-}
-
 void GfxAccelHostBitmap(GLContext *ctx, int width, int height, const uint8_t *bgra_data, int data_len)
 {
 	GLMetalBitmap(ctx, width, height, bgra_data, data_len);
@@ -38,11 +33,6 @@ void GfxAccelHostDrawPixels(GLContext *ctx, int width, int height, const uint8_t
 void GfxAccelHostEndFrame(GLContext *ctx)
 {
 	GLMetalEndFrame(ctx);
-}
-
-void GfxAccelHostFlushImmediateMode(GLContext *ctx)
-{
-	GLMetalFlushImmediateMode(ctx);
 }
 
 void GfxAccelHostInit(GLContext *ctx)

@@ -8,13 +8,11 @@ struct GLTextureObject;
 
 uint32_t GuestTickCount(void);
 
-void GfxAccelHostBeginFrame(GLContext *ctx);
 void GfxAccelHostBitmap(GLContext *ctx, int width, int height, const uint8_t *bgra_data, int data_len);
 void GfxAccelHostClear(GLContext *ctx, uint32_t mask);
 void GfxAccelHostDestroyTexture(GLTextureObject *texObj);
 void GfxAccelHostDrawPixels(GLContext *ctx, int width, int height, const uint8_t *bgra_data, int data_len);
 void GfxAccelHostEndFrame(GLContext *ctx);
-void GfxAccelHostFlushImmediateMode(GLContext *ctx);
 void GfxAccelHostInit(GLContext *ctx);
 uint8_t * GfxAccelHostReadFramebufferRect(GLContext *ctx, int x, int y, int width, int height, int *out_len);
 void GfxAccelHostRelease(GLContext *ctx);

@@ -1165,7 +1165,7 @@ void driver_base::init()
 	}
     if (!use_vosf) {
 		free(the_buffer_copy);
-		vm_release(the_buffer, the_buffer_size);
+		vm_release_framebuffer(the_buffer, the_buffer_size);
 		the_host_buffer = NULL;
 	}
 #endif

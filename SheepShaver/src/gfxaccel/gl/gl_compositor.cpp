@@ -85,8 +85,6 @@ static int s_palette_5bit_lut_bpp = 0;
  * returning to the QuickDraw desktop when a game exits) preserves it instead
  * of wiping the desktop to a grayscale ramp - the "black and white on exit". */
 static bool s_palette_is_placeholder = true;
-static GLuint s_gamma_texture = 0;
-static GLuint s_gamma_program = 0;
 static atomic_uint64 s_present_origin = 0;
 static atomic_uint64 s_present_size = 0;
 #if QD3D_GRAPHICS_LOGGING_ENABLED
@@ -168,7 +166,6 @@ void *GfxGLGetProcAddress(const char *name)
 	return (void *)SDL_GL_GetProcAddress(name);
 }
 
-#if !defined(GFXACCEL_USE_SDLGPU)
 void GfxGLExtLoad(GfxGLExt &e)
 {
 	e.GenFramebuffers = (PFNGLGENFRAMEBUFFERSPROC)GfxGLGetProcAddress("glGenFramebuffers");
@@ -240,17 +237,12 @@ void GfxGLExtLoad(GfxGLExt &e)
 	e.fbo = e.GenFramebuffers && e.BindFramebuffer && e.FramebufferTexture2D &&
 	        e.GenRenderbuffers && e.BindRenderbuffer && e.RenderbufferStorage &&
 	        e.FramebufferRenderbuffer && e.CheckFramebufferStatus && e.DeleteFramebuffers;
-	e.GenPrograms = (GFXPFNGLGENPROGRAMSPROC)GfxGLGetProcAddress("glGenProgramsARB");
-	e.DeletePrograms = (GFXPFNGLDELETEPROGRAMSPROC)GfxGLGetProcAddress("glDeleteProgramsARB");
-	e.BindProgram = (GFXPFNGLBINDPROGRAMPROC)GfxGLGetProcAddress("glBindProgramARB");
-	e.ProgramString = (GFXPFNGLPROGRAMSTRINGPROC)GfxGLGetProcAddress("glProgramStringARB");
 	e.WindowPos2i = (GFXPFNGLWINDOWPOS2IPROC)GfxGLGetProcAddress("glWindowPos2i");
 	if (!e.WindowPos2i)
 		e.WindowPos2i = (GFXPFNGLWINDOWPOS2IPROC)GfxGLGetProcAddress("glWindowPos2iARB");
 	e.multitex = e.ActiveTexture != NULL &&
 	             (e.MultiTexCoord2f != NULL || e.MultiTexCoord4f != NULL);
 }
-#endif
 
 static void MetalCompositorDestroyTextures(void);
 
@@ -272,6 +264,10 @@ bool GLCompositorDeviceInit(void)
 		if (s_gl_device_window && HostGLMakeCurrent())
 			MetalCompositorDestroyTextures();
 		HostGLDestroyContext();
+		s_screen_write_fbo = 0;
+		s_fb_tex = 0;
+		s_fb_tex_width = 0;
+		s_fb_tex_height = 0;
 	}
 
 	s_gl_device_window = window;
@@ -314,13 +310,12 @@ void GLCompositorDeviceShutdown(void)
 {
 	if (HostGLHasContext())
 		HostGLDestroyContext();
+	s_screen_write_fbo = 0;
+	s_fb_tex = 0;
+	s_fb_tex_width = 0;
+	s_fb_tex_height = 0;
 	s_gl_device_window = NULL;
 	s_ready = false;
-}
-
-bool GLCompositorDeviceIsReady(void)
-{
-	return s_ready && HostGLHasContext();
 }
 
 void GLCompositorDeviceSwap(void)
@@ -339,11 +334,6 @@ void GLCompositorDeviceGetDrawableSize(int *out_w, int *out_h)
 	assert(out_w != NULL);
 	assert(out_h != NULL);
 	HostGLDrawableSize(out_w, out_h);
-}
-
-void MetalValidation_InstallErrorHandler(void * /*cmdBufPtr*/)
-{
-	/* no-op on OpenGL */
 }
 
 extern "C" void vbl_source_sdl_tick(double target_ts);
@@ -494,11 +484,6 @@ static void MetalCompositorDestroyTextures(void)
 		s_screen_write_fbo = 0;
 	}
 	if (s_fb_tex) { glDeleteTextures(1, &s_fb_tex); s_fb_tex = 0; }
-	if (s_gamma_texture) { glDeleteTextures(1, &s_gamma_texture); s_gamma_texture = 0; }
-	if (s_gamma_program && ext.DeletePrograms) {
-		ext.DeletePrograms(1, &s_gamma_program);
-		s_gamma_program = 0;
-	}
 	s_fb_tex_width = 0;
 	s_fb_tex_height = 0;
 }
@@ -637,7 +622,6 @@ static bool upload_guest_screen_to_texture(void)
 	MetalCompositorEnsureFrameBufferTexture();
 	glEnable(GL_TEXTURE_2D);
 	glBindTexture(GL_TEXTURE_2D, s_fb_tex);
-#if !defined(GFXACCEL_USE_SDLGPU)
 	if (compositor_bits_per_pixel == 32) {
 		glPixelStorei(GL_UNPACK_ROW_LENGTH,
 					  compositor_row_bytes / COMPOSITORGUESTPIXELBYTES);
@@ -647,7 +631,6 @@ static bool upload_guest_screen_to_texture(void)
 		glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
 		return true;
 	}
-#endif
 	static std::vector<uint8_t> rgba;
 	const GuestScreenRect screen = {
 		0, 0, compositor_pixel_width, compositor_pixel_height
@@ -1107,11 +1090,6 @@ void *SharedMetalDevice(void)
 	return (void *)&s_device_sentinel;
 }
 
-void *SharedMetalCommandQueue(void)
-{
-	return SharedMetalDevice();
-}
-
 int MetalCompositorInit(int width, int height, int depth, int row_bytes,
 						int pitch, void *buffer, uint32_t buffer_size)
 {
@@ -1253,7 +1231,6 @@ void MetalCompositorPresent_(bool presentvbltick = true, bool upload = true)
 	 * native dispatch which submitted the frame. */
 	if (presentvbltick)
 		vbl_source_sdl_tick(0.0);
-	MetalCompositorPaletteLatch();
 
 	if (!SharedMetalDevice()) {
 		s_present_deferred = true;
@@ -1296,23 +1273,7 @@ void MetalCompositorPresent_(bool presentvbltick = true, bool upload = true)
 	glDisable(GL_BLEND);
 	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
 	glColor4f(1.f, 1.f, 1.f, 1.f);
-#if !defined(GFXACCEL_USE_SDLGPU)
-	GfxGLExt &gamma_ext = gfx_gl_ext();
-	if (s_gamma_texture) {
-		gamma_ext.ActiveTexture(GL_TEXTURE1);
-		glBindTexture(GL_TEXTURE_1D, s_gamma_texture);
-		gamma_ext.ActiveTexture(GL_TEXTURE0);
-		glEnable(GL_FRAGMENT_PROGRAM_ARB);
-		gamma_ext.BindProgram(GL_FRAGMENT_PROGRAM_ARB, s_gamma_program);
-	}
 	draw_textured_quad();
-	if (s_gamma_texture) {
-		gamma_ext.BindProgram(GL_FRAGMENT_PROGRAM_ARB, 0);
-		glDisable(GL_FRAGMENT_PROGRAM_ARB);
-	}
-#else
-	draw_textured_quad();
-#endif
 	GLCompositorDeviceSwap();
 
 	/* Cache present rect in window coords for host cursor / input helpers. */
@@ -1342,7 +1303,6 @@ void MetalCompositorShutdown(void)
 	if (s_init) {
 		if (SharedMetalDevice()) {
 			MetalCompositorSubmitFrame_ClearCachedOverlay();
-			MetalCompositorSubmitFrame_ClearCachedFramebuffer();
 			MetalCompositorDestroyTextures();
 		}
 		vbl_source_shutdown();
@@ -1370,7 +1330,6 @@ int MetalCompositorResize(int width, int height, int depth, int row_bytes,
 	}
 
 	MetalCompositorSubmitFrame_ClearCachedOverlay();
-	MetalCompositorSubmitFrame_ClearCachedFramebuffer();
 	compositor_pixel_width = width;
 	compositor_pixel_height = height;
 	compositor_depth = depth;
@@ -1401,16 +1360,6 @@ int MetalCompositorGetGuestSurface(uint32_t *out_mac_base, uint32_t *out_byte_si
 	*out_mac_base = Host2MacAddr((uint8 *)compositor_buffer);
 	*out_byte_size = compositor_buffer_size;
 	return 0;
-}
-
-int MetalCompositorCurrentMode(int *out_width, int *out_height, int *out_depth)
-{
-	if (!s_init)
-		return 0;
-	if (out_width)  *out_width  = compositor_pixel_width;
-	if (out_height) *out_height = compositor_pixel_height;
-	if (out_depth)  *out_depth  = compositor_depth;
-	return 1;
 }
 
 int32_t MetalCompositorSubmitFrame(const struct FrameDescriptor *desc)
@@ -1476,140 +1425,12 @@ void MetalCompositorPresentWithoutVBL(void)
 	MetalCompositorPresent_(false);
 }
 
-void MetalCompositorPresentAdopted(void)
-{
-	MetalCompositorPresent_(false, false);
-}
-
-int MetalCompositorAdoptFrame(unsigned int readframebuffer, int width, int height)
-{
-	if (!s_init || !SharedMetalDevice())
-		return 0;
-	GfxGLExt &ext = gfx_gl_ext();
-	if (!ext.BlitFramebuffer || width != compositor_pixel_width || height != compositor_pixel_height)
-		return 0;
-	ScopedGLScreenTransfer screen_transfer;
-	MetalCompositorEnsureFrameBufferTexture();
-	if (!bind_screen_write_target())
-		return 0;
-	ext.BindFramebuffer(GL_READ_FRAMEBUFFER, readframebuffer);
-	glReadBuffer(GL_COLOR_ATTACHMENT0);
-	glDisable(GL_SCISSOR_TEST);
-	ext.BlitFramebuffer(0, 0, width, height, 0, height, width, 0, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-	unbind_screen_write_target();
-	return 1;
-}
-
-int MetalCompositorSetGamma(const uint8_t *table)
-{
-	static const char program[] =
-		"!!ARBfp1.0\n"
-		"PARAM scale = { 0.99609375, 0.001953125, 0, 0 };\n"
-		"TEMP color, lookup, red, green, blue;\n"
-		"TEX color, fragment.texcoord[0], texture[0], 2D;\n"
-		"MAD lookup, color, scale.xxxx, scale.yyyy;\n"
-		"TEX red, lookup.xxxx, texture[1], 1D;\n"
-		"TEX green, lookup.yyyy, texture[1], 1D;\n"
-		"TEX blue, lookup.zzzz, texture[1], 1D;\n"
-		"MOV result.color.x, red.x;\n"
-		"MOV result.color.y, green.y;\n"
-		"MOV result.color.z, blue.z;\n"
-		"MOV result.color.w, color.w;\n"
-		"END\n";
-	uint8_t texels[256 * 4];
-	GLint errorposition;
-	int index;
-	if (!table) {
-		if (s_gamma_texture && SharedMetalDevice()) {
-			glDeleteTextures(1, &s_gamma_texture);
-			s_gamma_texture = 0;
-		}
-		return 1;
-	}
-	if (!s_init || !SharedMetalDevice())
-		return 0;
-	GfxGLExt &ext = gfx_gl_ext();
-	if (!ext.GenPrograms || !ext.BindProgram || !ext.ProgramString || !ext.ActiveTexture)
-		return 0;
-	ScopedGLScreenTransfer screen_transfer;
-	if (!s_gamma_program) {
-		ext.GenPrograms(1, &s_gamma_program);
-		ext.BindProgram(GL_FRAGMENT_PROGRAM_ARB, s_gamma_program);
-		ext.ProgramString(GL_FRAGMENT_PROGRAM_ARB, GL_PROGRAM_FORMAT_ASCII_ARB, (GLsizei)(sizeof(program) - 1), program);
-		glGetIntegerv(GL_PROGRAM_ERROR_POSITION_ARB, &errorposition);
-		ext.BindProgram(GL_FRAGMENT_PROGRAM_ARB, 0);
-		if (errorposition != -1) {
-			if (ext.DeletePrograms)
-				ext.DeletePrograms(1, &s_gamma_program);
-			s_gamma_program = 0;
-			return 0;
-		}
-	}
-	for (index = 0; index < 256; index++) {
-		texels[index * 4] = table[index];
-		texels[index * 4 + 1] = table[256 + index];
-		texels[index * 4 + 2] = table[512 + index];
-		texels[index * 4 + 3] = 255;
-	}
-	if (!s_gamma_texture) {
-		glGenTextures(1, &s_gamma_texture);
-		glBindTexture(GL_TEXTURE_1D, s_gamma_texture);
-		glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-		glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-		glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-	}
-	glBindTexture(GL_TEXTURE_1D, s_gamma_texture);
-	glTexImage1D(GL_TEXTURE_1D, 0, GL_RGBA8, 256, 0, GL_RGBA, GL_UNSIGNED_BYTE, texels);
-	return 1;
-}
-
-int MetalCompositorReadFrame(uint8_t *pixels, int rowbytes)
-{
-	if (!s_init || !s_fb_tex || !pixels || !SharedMetalDevice())
-		return 0;
-	ScopedGLScreenTransfer screen_transfer;
-	glBindTexture(GL_TEXTURE_2D, s_fb_tex);
-	glPixelStorei(GL_PACK_ALIGNMENT, 4);
-	glPixelStorei(GL_PACK_ROW_LENGTH, rowbytes / COMPOSITORGUESTPIXELBYTES);
-	glGetTexImage(GL_TEXTURE_2D, 0, GL_BGRA, COMPOSITORGUESTPIXELTYPE, pixels);
-	glPixelStorei(GL_PACK_ROW_LENGTH, 0);
-	return 1;
-}
-
 int32_t MetalCompositorSync3DFramePacingForEngine(int32_t engine_id)
 {
 	return vbl_source_sync_3d_pacing_for_engine(engine_id);
 }
 
-void MetalCompositorSubmitFrame_SetTargetTimestamp(double /*ts*/)
-{
-}
-
-int MetalCompositorSubmitFrame_AcquireCachedOverlay(struct CompositeLayer *out_layer,
-													void **out_tex_retained)
-{
-	if (out_layer) std::memset(out_layer, 0, sizeof(*out_layer));
-	if (out_tex_retained) *out_tex_retained = NULL;
-	return 0;
-}
-
-void MetalCompositorSubmitFrame_ReleaseCachedOverlay(void * /*tex_retained*/)
-{
-	/* OpenGL textures are not refcounted here. */
-}
-
-void MetalCompositorSubmitFrame_EncodeCachedOverlay(void * /*render_encoder*/,
-													const struct CompositeLayer *layer,
-													void * /*display_gamma_lut*/)
-{
-	(void)layer;
-}
-
 void MetalCompositorSubmitFrame_ClearCachedOverlay(void)
-{
-}
-
-void MetalCompositorSubmitFrame_ClearCachedFramebuffer(void)
 {
 }
 
@@ -1626,11 +1447,6 @@ extern "C" void MetalCompositorFlushDeferredPresent(void)
 	MetalCompositorPresent();
 }
 
-void *MetalCompositorGetLayer(void)
-{
-	return s_init ? (void *)(uintptr_t)1 : NULL;
-}
-
 int MetalCompositorGetScreenSurface(GfxAccelScreenSurface *out_surface)
 {
 	if (!out_surface || !s_init || !compositor_buffer)
@@ -1645,38 +1461,8 @@ int MetalCompositorGetScreenSurface(GfxAccelScreenSurface *out_surface)
 	return out_surface->mac_base != 0 ? 1 : 0;
 }
 
-void MetalCompositorPaletteLatch(void)
-{
-	/* Palette storage is immediate on desktop; gamma is applied via MetalCompositorSetGamma. */
-}
-
 void MetalCompositorUpdateGammaLUT(const uint8_t * /*lut*/)
 {
-}
-
-void MetalCompositorRefreshPresentRect(void)
-{
-	int window_w = 0, window_h = 0;
-	HostGLWindowSize(&window_w, &window_h);
-	int drawable_w = 0, drawable_h = 0;
-	HostGLDrawableSize(&drawable_w, &drawable_h);
-	int x = 0, y = 0, w = drawable_w, h = drawable_h;
-	if (!video_get_framebuffer_drawable_rect(&x, &y, &w, &h)) {
-		x = y = 0;
-		w = drawable_w;
-		h = drawable_h;
-	}
-	if (drawable_w > 0 && drawable_h > 0) {
-		x = (int)round_to_long((double)x * window_w / drawable_w);
-		y = (int)round_to_long((double)y * window_h / drawable_h);
-		w = (int)round_to_long((double)w * window_w / drawable_w);
-		h = (int)round_to_long((double)h * window_h / drawable_h);
-	}
-	atomic_store_explicit(&s_present_origin,
-		((uint64_t)(uint32_t)x << 32) | (uint32_t)y,
-		memory_order_relaxed);
-	atomic_store_explicit(&s_present_size,
-		((uint64_t)(uint32_t)w << 32) | (uint32_t)h, memory_order_relaxed);
 }
 
 void MetalCompositorGetPresentRect(int *out_x, int *out_y, int *out_w, int *out_h)
@@ -1688,8 +1474,3 @@ void MetalCompositorGetPresentRect(int *out_x, int *out_y, int *out_w, int *out_
 	if (out_w) *out_w = (int)(uint32_t)(s >> 32);
 	if (out_h) *out_h = (int)(uint32_t)(s & 0xffffffffu);
 }
-
-/* Internal helpers used by Metal submitframe module - provide stubs. */
-extern "C" int MetalCompositorSubmitFrame_BindPresentationContext(
-	void *, void *, void *) { return 0; }
-extern "C" void MetalCompositorSubmitFrame_UnbindPresentationContext(void) {}

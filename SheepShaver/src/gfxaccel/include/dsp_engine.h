@@ -556,7 +556,6 @@ extern "C" {
  *    flag. Used by tests and by future DMC integration checks.
  */
 extern void DSpInit(void);
-extern bool DSpIsRegistered(void);
 
 /*
  *  DSpInstallHooks - CFM symbol-table patcher.

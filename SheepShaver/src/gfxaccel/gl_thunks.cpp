@@ -557,14 +557,10 @@ static void InitFuncSignatures()
 	SIG(GL_SUB_RASTER_POS4F, 4, 0x0F);
 	// raster_pos4d(x, y, z, w)
 	SIG(GL_SUB_RASTER_POS4D, 4, 0x0F);
-	// convolution_parameterf(target, pname, params) -- target=int, pname=int, params=float
-	SIG(GL_SUB_CONVOLUTION_PARAMETERF, 3, 0x04);
 
 	// Extension functions with floats:
 	// blend_color_EXT(r, g, b, a) -- 4 floats
 	SIG(GL_SUB_BLEND_COLOR_EXT, 4, 0x0F);
-	// blend_color (GL 1.2)(r, g, b, a)
-	SIG(GL_SUB_BLEND_COLOR_1_2, 4, 0x0F);
 	// secondary_color3f_EXT(r, g, b)
 	SIG(GL_SUB_SECONDARY_COLOR3F_EXT, 3, 0x07);
 	// secondary_color3d_EXT(r, g, b)

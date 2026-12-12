@@ -354,12 +354,9 @@ int  GlideMetalWinOpen(int width, int height, int origin_upper_left);
 void GlideMetalWinClose(void);
 void GlideMetalBufferClear(uint32_t color, uint32_t alpha, uint32_t depth);
 void GlideMetalBufferSwap(int swap_interval);
-/* Submit overlay mailbox; do_present=0 defers Present to VideoVBL. */
-void GlideMetalPublishOverlay(int do_present);
 void GlideMetalDrawPoint(const void *a);
 void GlideMetalDrawLine(const void *a, const void *b);
 void GlideMetalDrawTriangle(const void *a, const void *b, const void *c);
-void GlideMetalDrawPolygon(int nverts, const void *const *ptrs);
 void GlideMetalDrawPolygonIndexed(int nverts, const void *indices,
                                   const void *verts, uint32_t stride);
 void GlideMetalDrawPolygonContiguous(int nverts, const void *verts, uint32_t stride);

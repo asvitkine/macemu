@@ -91,33 +91,6 @@ void     vbl_source_shutdown(void);
  */
 uint64_t vbl_source_get_cadence_usec(void);
 
-/*
- * Monotonically increasing tick count, incremented per VBL callback.
- * Returns 0 before first VBL fires.
- */
-uint64_t vbl_source_get_tick_count(void);
-
-/*
- * Returns non-zero if CAMetalDisplayLink is active (iOS 17+).
- * When true, callers must NOT call [layer nextDrawable] - drawables
- * are delivered via the VBL callback instead.
- */
-int      vbl_source_uses_metal_display_link(void);
-
-/*
- * Pause/resume the display link (for background/suspend).
- * paused != 0 pauses; paused == 0 resumes.
- */
-void     vbl_source_set_paused(int paused);
-
-/*
- * Returns nonzero while the calling thread is inside the VBL primary/
- * secondary callback chain (same-thread nesting query; see
- * gfxaccel_threading_policy.h). Used by synchronous lifecycle drains to
- * defer to the in-flight tick's own drain instead of nesting.
- */
-int      vbl_source_in_callback_chain(void);
-
 /* --- 3D deadline pacing --- */
 
 /*
@@ -129,12 +102,6 @@ int      vbl_source_in_callback_chain(void);
  * kGfxAccelErrVBLNotInitialized if VBL source is not up.
  */
 int32_t  vbl_source_sync_3d_pacing_for_engine(int32_t engine_id);
-
-/*
- * Legacy wrapper kept for staged caller migration. New engine code should call
- * vbl_source_sync_3d_pacing_for_engine() with a GfxFramePacingEngine value.
- */
-int32_t  vbl_source_sync_3d_pacing(void);
 
 /*
  * Record a VBL tick for deadline pacing. Called internally from the VBL

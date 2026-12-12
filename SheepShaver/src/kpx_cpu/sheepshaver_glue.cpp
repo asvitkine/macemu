@@ -651,7 +651,8 @@ uint32 sheepshaver_cpu::execute_macos_code(uint32 tvect, int nargs, uint32 const
 	uint32 toc = ReadMacInt32(tvect + 4);		// Get TOC pointer
 
 	// Save PowerPC registers
-	uint32 regs[8];
+	assert(nargs >= 0 && nargs <= 8);
+	uint32 regs[9];
 	regs[0] = gpr(2);
 	for (int i = 0; i < nargs; i++)
 		regs[i + 1] = gpr(i + 3);

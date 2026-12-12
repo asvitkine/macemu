@@ -358,12 +358,6 @@ extern "C" int rave_has_active_overlay(void)
 {
 	return s_overlay_tex != 0 || s_dst_w > 0;
 }
-extern "C" int rave_get_overlay_dims(uint32_t *outW, uint32_t *outH)
-{
-	if (outW) *outW = s_ow ? s_ow : (uint32_t)s_dst_w;
-	if (outH) *outH = s_oh ? s_oh : (uint32_t)s_dst_h;
-	return (s_dst_w > 0 && s_dst_h > 0) ? 1 : 0;
-}
 extern "C" void rave_release_overlay_for_detach(void)
 {
 	flush_draw_batch();
@@ -3018,16 +3012,6 @@ void RaveUploadMipLevel(void *metalTexture, uint32_t level, uint32_t width, uint
 	glBindTexture(GL_TEXTURE_2D, tex);
 	glTexImage2D(GL_TEXTURE_2D, (GLint)level, GL_RGBA8, (GLsizei)width, (GLsizei)height, 0,
 				 GL_BGRA, GL_UNSIGNED_BYTE, data);
-}
-
-void RaveGenerateMipmaps(void *metalTexture)
-{
-	if (!metalTexture || !SharedMetalDevice()) return;
-	invalidate_external_gl_state();
-	glBindTexture(GL_TEXTURE_2D, (GLuint)(uintptr_t)metalTexture);
-	GfxGLExt &ext = gfx_gl_ext();
-	if (ext.GenerateMipmap)
-		ext.GenerateMipmap(GL_TEXTURE_2D);
 }
 
 void RaveReleaseTexture(void *metalTexture)

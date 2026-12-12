@@ -748,15 +748,30 @@ void GlideMetalFinish(void)
 		glFinish();
 }
 
+static int32_t glide_on_dmc_detach(uint32_t /*engine_id*/,
+								   const struct DMCModeSnapshot * /*outgoing*/,
+								   void * /*ctx*/)
+{
+	GlideReleaseTextureCache();
+	GlideReleaseOverlay();
+	glide_is_in_frame = false;
+	return kGfxAccelResNoErr;
+}
+
 int GlideMetalInit(void)
 {
 	glide_is_ready = SharedMetalDevice() != NULL;
+	if (glide_is_ready) {
+		const struct GfxResEngineHandlers h = { NULL, glide_on_dmc_detach, NULL };
+		gfxaccel_resources_register_engine(kGfxEngineGlide, &h);
+	}
 	QD3D_INIT_LOG("GlideMetalInit: ready=%d", glide_is_ready ? 1 : 0);
 	return glide_is_ready ? 0 : -1;
 }
 
 void GlideMetalShutdown(void)
 {
+	gfxaccel_resources_unregister_engine(kGfxEngineGlide);
 	if (SharedMetalDevice())
 		GlideReleaseTextureCache();
 	else {
@@ -1162,20 +1177,6 @@ void GlideMetalDrawTriangle(const void *a, const void *b, const void *c)
 	glide_has_context = true;
 }
 
-void GlideMetalDrawPolygon(int nverts, const void *const *ptrs)
-{
-	if (!ptrs || nverts < 3) return;
-	if (!GlideBindDrawFBO()) return;
-	GlideMetalApplyState();
-	glBegin(GL_TRIANGLE_FAN);
-	for (int i = 0; i < nverts; i++) {
-		if (ptrs[i])
-			GlideEmitVertex((const uint8_t *)ptrs[i]);
-	}
-	glEnd();
-	glide_has_context = true;
-}
-
 void GlideMetalDrawPolygonIndexed(int nverts, const void *indices,
 								  const void *verts, uint32_t stride)
 {
@@ -1310,11 +1311,6 @@ static void GlideSubitOverlay(int do_present)
 	(void)MetalCompositorSubmitFrame(&desc);
 	if (do_present)
 		MetalCompositorPresentWithoutVBL();
-}
-
-void GlideMetalPublishOverlay(int do_present)
-{
-	GlideSubitOverlay(do_present ? 1 : 0);
 }
 
 void GlideMetalBufferSwap(int swap_interval)

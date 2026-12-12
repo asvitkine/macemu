@@ -99,11 +99,6 @@ uint64_t vbl_source_get_cadence_usec(void)
 	return atomic_load_explicit(&s_cadence_usec, memory_order_seq_cst);
 }
 
-uint64_t vbl_source_get_tick_count(void)
-{
-	return atomic_load_explicit(&s_tick_count, memory_order_seq_cst);
-}
-
 void vbl_source_signal_3d_pacing(void)
 {
 	/* A VBL signal anchors the live cadence grid. It must not also advance

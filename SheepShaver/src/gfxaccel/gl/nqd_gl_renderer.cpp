@@ -870,14 +870,14 @@ static bool nqd_decode_region(uint32 rgn_addr, int rect_left, int rect_top,
 							  bool pixel_mask_columns,
 							  uint8 *out_mask, size_t mask_size)
 {
-	if (rgn_addr == 0) {
-		NQD_ERR("nqd_decode_region: null region address");
+	if (rgn_addr == 0 || !nqd_range_in_buffer((uint64)rgn_addr, 10)) {
+		NQD_ERR("nqd_decode_region: invalid region address 0x%08x", rgn_addr);
 		return false;
 	}
 
 	uint16 rgnSize = (uint16)ReadMacInt16(rgn_addr);
-	if (rgnSize < 10) {
-		NQD_ERR("nqd_decode_region: invalid rgnSize %u (< 10)", rgnSize);
+	if (rgnSize < 10 || !nqd_range_in_buffer((uint64)rgn_addr, (uint64)rgnSize)) {
+		NQD_ERR("nqd_decode_region: invalid rgnSize %u at 0x%08x", rgnSize, rgn_addr);
 		return false;
 	}
 
@@ -1160,20 +1160,48 @@ void NQDMetalFillMask(uint32 p)
 		return;
 	}
 
-	/* Pattern modes 8-15: solid pen through the mask. Per pixel at >=8bpp,
-	 * per packed byte (low pen byte, Metal parity) below 8bpp. */
+	/* Pattern modes 8-15: boolean pen ops through the mask. Per pixel at >=8bpp,
+	 * per packed byte (low pen byte) below 8bpp. */
+	const uint32 bool_mode = (mode >= 8 && mode <= 15) ? (mode - 8) : 0;
+	const uint32 pix_mask = (bpp == 1) ? 0xFFu : (bpp == 2) ? 0xFFFFu : 0xFFFFFFFFu;
 	for (int y = 0; y < h; y++) {
 		const uint8 *m = vec_data(mask) + (size_t)y * mask_stride;
 		uint8 *d = dst + (size_t)y * drb;
 		if (pixel_cols) {
 			for (int x = 0; x < w; x++) {
 				if (!m[x]) continue;
-				nqd_write_pix(d + x * bpp, bpp, pen);
+				uint32 res = pen;
+				if (bool_mode != 0) {
+					uint32 dp = nqd_read_pix(d + x * bpp, bpp);
+					switch (bool_mode) {
+					case 1: res = pen | dp; break;           /* patOr */
+					case 2: res = pen ^ dp; break;           /* patXor */
+					case 3: res = dp & ~pen; break;          /* patBic */
+					case 4: res = ~pen; break;               /* notPatCopy */
+					case 5: res = (~pen) | dp; break;        /* notPatOr */
+					case 6: res = (~pen) ^ dp; break;        /* notPatXor */
+					case 7: res = dp & pen; break;           /* notPatBic */
+					default: break;
+					}
+					res &= pix_mask;
+				}
+				nqd_write_pix(d + x * bpp, bpp, res);
 			}
 		} else {
+			const uint8 pb = (uint8)(pen & 0xff);
 			for (int x = 0; x < dst_width_bytes; x++) {
 				if (!m[x]) continue;
-				d[x] = (uint8)(pen & 0xff);
+				switch (bool_mode) {
+				case 0: d[x] = pb; break;
+				case 1: d[x] = (uint8)(pb | d[x]); break;
+				case 2: d[x] = (uint8)(pb ^ d[x]); break;
+				case 3: d[x] = (uint8)(d[x] & ~pb); break;
+				case 4: d[x] = (uint8)~pb; break;
+				case 5: d[x] = (uint8)((uint8)(~pb) | d[x]); break;
+				case 6: d[x] = (uint8)((uint8)(~pb) ^ d[x]); break;
+				case 7: d[x] = (uint8)(d[x] & pb); break;
+				default: d[x] = pb; break;
+				}
 			}
 		}
 	}

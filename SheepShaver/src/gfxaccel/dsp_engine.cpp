@@ -37,16 +37,6 @@
 #include "gfxaccel_resources_heap.h"
 #include "display_mode_controller.h"   /* DMCOwner enum + dmc_set_active_owner signature */
 
-#include "atomic.h"                     /* atomic_uint32 bg/fg pending flag */
-
-/* Threading note: DSpOnBackground / DSpOnForeground below run from the
- * UIKit lifecycle hook and only flip an atomic. In the current iOS build the
- * hook and emulation share the main==emul thread, so the atomic is primarily
- * a re-entry deferral gate: the context table walk, resource release and
- * guest Display Manager state transition run later from
- * DSpHandleBackgroundFromEmulThread /
- * DSpHandleForegroundFromEmulThread (in dsp_draw_context.cpp), not inside the
- * notification callback. */
 #if ACCEL_LOGGING_ENABLED
 #ifdef __APPLE__
 os_log_t dsp_log = OS_LOG_DEFAULT;
@@ -212,11 +202,6 @@ static void DSpRegisterGestaltVersion(void)
 }
 
 /* --- Public lifecycle --- */
-
-bool DSpIsRegistered(void)
-{
-	return dsp_registered;
-}
 
 void DSpInit(void)
 {

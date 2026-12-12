@@ -56,14 +56,11 @@ extern "C" void gfxaccel_resources_mm_shutdown_metal_state(void)
 	std::memset(s_overlays, 0, sizeof(s_overlays));
 }
 
-void *gfxaccel_resources_get_framebuffer_buffer(void *host_base, uint32_t /*length*/)
-{
-	return host_base;
-}
-
 static GLuint make_tex(uint32_t w, uint32_t h)
 {
 	if (!SharedMetalDevice()) return 0;
+	GLint prev_tex = 0;
+	glGetIntegerv(GL_TEXTURE_BINDING_2D, &prev_tex);
 	GLuint tex = 0;
 	glGenTextures(1, &tex);
 	glBindTexture(GL_TEXTURE_2D, tex);
@@ -73,14 +70,8 @@ static GLuint make_tex(uint32_t w, uint32_t h)
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, (GLsizei)w, (GLsizei)h, 0,
 				 GL_BGRA, GL_UNSIGNED_BYTE, NULL);
+	glBindTexture(GL_TEXTURE_2D, (GLuint)prev_tex);
 	return tex;
-}
-
-void *gfxaccel_resources_vend_overlay_texture(uint32_t engine_id,
-											  uint32_t width, uint32_t height,
-											  uint32_t pixel_format)
-{
-	return gfxaccel_resources_vend_overlay_texture_indexed(engine_id, 0, width, height, pixel_format);
 }
 
 void *gfxaccel_resources_vend_overlay_texture_indexed(uint32_t engine_id,

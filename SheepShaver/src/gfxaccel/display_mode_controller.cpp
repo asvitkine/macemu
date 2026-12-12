@@ -903,75 +903,6 @@ int32_t dmc_set_active_owner(uint32_t owner) {
 	return kDMCNoErr;
 }
 
-int32_t dmc_request_blanking(const uint8_t rgba[4]) {
-	DMCReentryScope reentry;
-	if (!reentry.installed) {
-		return kDMCErrReentrantRequest;
-	}
-	DMCLock guard(s_write_mutex);
-	DMC_ASSERT_EMUL_THREAD();
-
-	if (!s_dmc_initialized) {
-		return kDMCErrNotInitialized;
-	}
-	if (s_state == kDMCStateBlanking) {
-		return kDMCErrBlankingAlreadyActive;
-	}
-	if (s_state == kDMCStateTransitioning) {
-		return kDMCErrTransitionInProgress;
-	}
-
-	const DMCModeSnapshot *outgoing = atomic_load_explicit(&s_current, memory_order_relaxed);
-
-	DMCModeSnapshot *incoming = dmc_clone_snapshot_with_owner(outgoing,
-															  s_next_generation,
-															  (uint32_t)kDMCOwnerBlanking,
-															  rgba);
-	if (incoming == NULL) {
-		return kDMCErrOutOfMemory;
-	}
-	s_next_generation++;
-	atomic_store_explicit(&s_current, incoming, memory_order_release);
-	s_state = kDMCStateBlanking;
-
-	/* Blanking changes visible policy, not framebuffer identity. Preserve all
-	 * engine allocations so a fade cannot invalidate the frame it is fading. */
-	dmc_retire_snapshot(outgoing, incoming->generation);
-	return kDMCNoErr;
-}
-
-int32_t dmc_end_blanking(void) {
-	DMCReentryScope reentry;
-	if (!reentry.installed) {
-		return kDMCErrReentrantRequest;
-	}
-	DMCLock guard(s_write_mutex);
-	DMC_ASSERT_EMUL_THREAD();
-
-	if (!s_dmc_initialized) {
-		return kDMCErrNotInitialized;
-	}
-	if (s_state != kDMCStateBlanking) {
-		return kDMCErrNotBlanking;
-	}
-
-	const DMCModeSnapshot *outgoing = atomic_load_explicit(&s_current, memory_order_relaxed);
-
-	DMCModeSnapshot *incoming = dmc_clone_snapshot_with_owner(outgoing,
-															  s_next_generation,
-															  (uint32_t)kDMCOwnerQuickDraw,
-															  NULL);
-	if (incoming == NULL) {
-		return kDMCErrOutOfMemory;
-	}
-	s_next_generation++;
-	atomic_store_explicit(&s_current, incoming, memory_order_release);
-	s_state = kDMCStateQuickDrawOwner;
-
-	dmc_retire_snapshot(outgoing, incoming->generation);
-	return kDMCNoErr;
-}
-
 // palette_gen / gamma_gen bump requires ALLOCATING A FRESH SNAPSHOT under
 // the immutability invariant. The published snapshot is NEVER
 // mutated in place. snapshot.generation is bumped on every mutation
@@ -1106,12 +1037,6 @@ int32_t dmc_record_driver_gamma_change(const uint8_t *lut) {
 	atomic_store_explicit(&s_current, fresh, memory_order_release);
 	dmc_retire_snapshot(old, fresh->generation);
 	return apply_now ? kDMCNoErr : kDMCDriverGammaDeferred;
-}
-
-// Legacy API: bump gamma_gen without changing LUT data. Delegates to
-// dmc_record_gamma_change_with_lut(NULL) for backward compatibility.
-int32_t dmc_record_gamma_change(void) {
-	return dmc_record_gamma_change_with_lut(NULL);
 }
 
 // Assign the snapshot's blanking color WITHOUT

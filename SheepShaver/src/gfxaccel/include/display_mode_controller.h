@@ -293,29 +293,6 @@ int32_t dmc_request_mode_switch(const struct DMCModeDesc *new_mode);
 int32_t dmc_set_active_owner(uint32_t owner);
 
 /*
- * Enter Blanking mode with the given RGBA solid color. Transition T8.
- *
- * Foundation for M2 DSpContext_FadeGamma and DSpSetBlankingColor + app
- * suspend. In Blanking, no engine is rendering; the compositor draws
- * the blanking color every frame.
- *
- * Returns kDMCNoErr on success;
- *         kDMCErrNotInitialized if called before dmc_create();
- *         kDMCErrBlankingAlreadyActive if already in Blanking state;
- *         kDMCErrTransitionInProgress if called mid-switch.
- */
-int32_t dmc_request_blanking(const uint8_t rgba[4]);
-
-/*
- * Exit Blanking mode. Transition T9 (-> QuickDrawOwner).
- *
- * Returns kDMCNoErr on success;
- *         kDMCErrNotInitialized if called before dmc_create();
- *         kDMCErrNotBlanking if called from non-Blanking state.
- */
-int32_t dmc_end_blanking(void);
-
-/*
  * Bump the palette_gen counter on the current snapshot. Called from
  * video_sdl2.cpp set_palette() and video.cpp set_palette() seams.
  * Compositor reads the new CLUT next frame.
@@ -328,15 +305,6 @@ int32_t dmc_end_blanking(void);
  *         kDMCErrNotInitialized if called before dmc_create().
  */
 int32_t dmc_record_palette_change(void);
-
-/*
- * Bump the gamma_gen counter on the current snapshot. Called from
- * video.cpp set_gamma() seam.
- *
- * Returns kDMCNoErr on success;
- *         kDMCErrNotInitialized if called before dmc_create().
- */
-int32_t dmc_record_gamma_change(void);
 
 /*
  * Record a gamma ramp change with LUT data. The lut parameter

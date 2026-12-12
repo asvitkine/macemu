@@ -29,14 +29,8 @@
  * (the documented use case). */
 #define DSP_MAX_ALT_BUFFERS 16
 
-#ifdef __OBJC__
-#import <Metal/Metal.h>
-typedef id<MTLBuffer> DSpAltBacking;
-typedef id<MTLTexture> DSpAltTexture;
-#else
 typedef void* DSpAltBacking;
 typedef void* DSpAltTexture;
-#endif /* __OBJC__ */
 
 struct DSpAltBufferRecord {
 	bool                  in_use;
@@ -81,7 +75,5 @@ void DSpResetAltBufferTable(void);
  * 8 -> R8Uint (indexed, CLUT unpack), 16 -> R16Uint (xRGB1555), 32 ->
  * BGRA8Unorm. Anything else is normalized to 32 at New time. */
 uint32_t DSpAltBytesPerPixel(uint32_t depth);
-
-void* DSpAltBufferRecordGetBackingContents(DSpAltBufferRecord* prec);
 
 #endif /* DSP_ALT_BUFFER_H */

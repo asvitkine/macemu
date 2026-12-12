@@ -49,11 +49,6 @@ extern "C" void gfxaccel_resources_heap_mm_shutdown(void)
 		s_off[i] = 0;
 	}
 }
-extern "C" void *gfxaccel_resources_heap_mm_get(uint32_t heap_id)
-{
-	if (heap_id >= kHeapCount) return NULL;
-	return (void *)(uintptr_t)(heap_id + 1);
-}
 extern "C" void *gfxaccel_resources_heap_mm_alloc_buffer(uint32_t heap_id, uint32_t length, uint32_t)
 {
 	if (heap_id >= kHeapCount || !length) return NULL;
@@ -64,7 +59,6 @@ extern "C" void *gfxaccel_resources_heap_mm_alloc_buffer(uint32_t heap_id, uint3
 	s_off[heap_id] += length;
 	return p;
 }
-extern "C" void gfxaccel_resources_heap_mm_lru_purge(void) {}
 extern "C" uint64_t gfxaccel_resources_heap_mm_reset(uint32_t heap_id)
 {
 	if (heap_id >= kHeapCount || s_live[heap_id]) return 0;

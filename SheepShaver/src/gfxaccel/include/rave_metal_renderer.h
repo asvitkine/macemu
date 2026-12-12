@@ -32,7 +32,6 @@ extern void RaveCreateMetalOverlay(int32_t left, int32_t top, int32_t width, int
 extern "C" {
 #endif
 int  rave_has_active_overlay(void);
-int  rave_get_overlay_dims(uint32_t *outW, uint32_t *outH);
 void rave_release_overlay_for_detach(void);
 #ifdef __cplusplus
 }

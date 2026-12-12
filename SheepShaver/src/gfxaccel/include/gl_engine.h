@@ -1388,13 +1388,6 @@ extern void GLMetalUploadTexture(GLContext *ctx, GLTextureObject *texObj, int le
 extern void GLMetalUploadSubTexture(GLContext *ctx, GLTextureObject *texObj, int level,
                                     int xoff, int yoff, int w, int h,
                                     const uint8_t *data, int bytesPerRow);
-extern void GLMetalUpload3DTexture(GLContext *ctx, GLTextureObject *texObj, int level,
-                                   int width, int height, int depth,
-                                   const uint8_t *data, int dataLen);
-extern void GLMetalUploadSubTexture3D(GLContext *ctx, GLTextureObject *texObj, int level,
-                                      int xoff, int yoff, int zoff,
-                                      int w, int h, int d,
-                                      const uint8_t *data, int bytesPerRow, int bytesPerImage);
 extern void GLMetalDestroyTexture(GLTextureObject *texObj);
 extern void GLMetalDrawPixels(GLContext *ctx, int width, int height, const uint8_t *bgra_data, int data_len);
 extern void GLMetalBitmap(GLContext *ctx, int width, int height, const uint8_t *bgra_data, int data_len);
@@ -1423,25 +1416,7 @@ void gl_overlay_bind(int32_t left, int32_t top, int32_t width, int32_t height);
 void gl_overlay_unbind(void);
 void gl_overlay_present(void);
 int  gl_has_active_overlay(void);
-int  gl_get_overlay_dims(uint32_t *outW, uint32_t *outH);
 void gl_release_overlay_for_detach(void);
-int  GLContextGetOffscreenDrawable(GLContext *ctx,
-                                   uint32_t *outW,
-                                   uint32_t *outH,
-                                   uint32_t *outRowbytes,
-                                   uint32_t *outBaseaddr);
-uint64_t GLCompositeLatestOffscreenToGuestSurfaceUsingLatestExtentDirtyRect(
-	uint32_t dstBaseaddr,
-	uint32_t dstRowbytes,
-	uint32_t dstDepthBits,
-	int32_t dirtyX,
-	int32_t dirtyY,
-	int32_t dirtyWidth,
-	int32_t dirtyHeight);
-uint64_t GLCompositeLatestOffscreenToGuestSurfaceUsingLatestExtentIfNotSuppressed(
-	uint32_t dstBaseaddr,
-	uint32_t dstRowbytes,
-	uint32_t dstDepthBits);
 #ifdef __cplusplus
 }
 #endif

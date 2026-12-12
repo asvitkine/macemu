@@ -1616,6 +1616,23 @@ int16 VideoDoDriverIO(uint32 spaceID, uint32 commandID, uint32 commandContents, 
 			}
 			delete private_data;
 
+#if defined(ENABLE_GFXACCEL)
+			/* Clear cached InterfaceLib TVECTs so a guest soft reboot
+			 * re-resolves them against the fresh CFM session. */
+			guest_dm_set_display_mode = 0;
+			guest_set_entries = 0;
+			guest_new_cwindow = 0;
+			guest_dispose_window = 0;
+			guest_new_rgn = 0;
+			guest_rect_rgn = 0;
+			guest_paint_one = 0;
+			guest_dispose_rgn = 0;
+			guest_hide_cursor = 0;
+			guest_show_cursor = 0;
+			s_screen_publish_cm_depth = 0;
+			s_screen_publish_cm_enabled = true;
+#endif
+
 			iocic_tvect = FindLibSymbol("\021DriverServicesLib", "\023IOCommandIsComplete");
 			D(bug("IOCommandIsComplete TVECT at %08lx\n", iocic_tvect));
 			if (iocic_tvect == 0) {

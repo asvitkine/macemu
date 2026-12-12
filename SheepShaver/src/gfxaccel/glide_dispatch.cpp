@@ -296,7 +296,7 @@ static uint32_t ensure(uint32_t &slot, const char *text)
 static uint32_t handle_grGetString(uint32_t pname)
 {
 	/* Return a Mac pointer to a static C string in SheepMem once allocated. */
-	static uint32_t s_vendor = 0, s_renderer = 0, s_version = 0, s_ext = 0;
+	static uint32_t s_vendor = 0, s_hardware = 0, s_renderer = 0, s_version = 0, s_ext = 0;
 	/* Official grGetString tokens are 0xa0-0xa4. */
 	switch (pname) {
 	case GR_EXTENSION:
@@ -314,7 +314,7 @@ static uint32_t handle_grGetString(uint32_t pname)
 		 */
 		return ensure(s_ext, " SURFACE DEVICE CHROMARANGE TEXCHROMA ");
 	case GR_HARDWARE:
-		return ensure(s_renderer, "Voodoo 3");
+		return ensure(s_hardware, "Voodoo 3");
 	case GR_RENDERER:
 		return ensure(s_renderer, "Glide");
 	case GR_VENDOR:
@@ -996,12 +996,6 @@ uint32_t GlideDispatch(uint32_t r3, uint32_t r4, uint32_t r5,
 	case kGlide_grConstantColorValue:
 		GlideStateSetConstantColor(r3);
 		return 0;
-	case kGlide_grConstantColorValue4: {
-		/* void grConstantColorValue4(float a, float r, float g, float b) */
-		GlideStateSetConstantColor4((float)f2, (float)f3,
-								(float)f4, (float)f1);
-		return 0;
-	}
 	case kGlide_grCullMode:
 		GlideStateSetCull((int)r3);
 		return 0;
@@ -1161,8 +1155,6 @@ uint32_t GlideDispatch(uint32_t r3, uint32_t r4, uint32_t r5,
 		GlideStateSetTexLodBias((float)f1);
 		return 0;
 	}
-	case kGlide_grTexLodTable:
-		return 0;
 	case kGlide_grTexMipMapMode:
 		GlideStateSetTexMipMapMode((int)r4);
 		return 0;

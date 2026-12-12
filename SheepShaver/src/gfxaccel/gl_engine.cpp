@@ -1107,37 +1107,6 @@ static GLContext *GLContextFromHandle(uint32_t mac_handle, int *out_idx = NULL)
 	return gl_contexts[idx];
 }
 
-extern "C" int GLContextGetOffscreenDrawable(GLContext *context,
-											 uint32_t *outW,
-											 uint32_t *outH,
-											 uint32_t *outRowbytes,
-											 uint32_t *outBaseaddr)
-{
-	if (context == NULL) return 0;
-
-	for (int i = 0; i < GL_MAX_CONTEXTS; i++) {
-		if (gl_contexts[i] != context) continue;
-
-		const AGLContextState &state = agl_ctx_state[i];
-		if (!GLShouldReadbackOffscreenDrawable(
-				state.agl_offscreen,
-				state.agl_offscreen_width,
-				state.agl_offscreen_height,
-				state.agl_offscreen_rowbytes,
-				state.agl_offscreen_baseaddr)) {
-			return 0;
-		}
-
-		if (outW) *outW = state.agl_offscreen_width;
-		if (outH) *outH = state.agl_offscreen_height;
-		if (outRowbytes) *outRowbytes = state.agl_offscreen_rowbytes;
-		if (outBaseaddr) *outBaseaddr = state.agl_offscreen_baseaddr;
-		return 1;
-	}
-
-	return 0;
-}
-
 
 /*
  *  NativeAGLSetCurrentContext(r3=ctx)
@@ -3174,6 +3143,7 @@ void GLResetForReboot(void)
 	renderer_info_handle = 0;
 	memset(agl_error_strings, 0, sizeof(agl_error_strings));
 	agl_device_handle = 0;
+	gl_overlay_unbind();
 	GLStateResetForReboot();
 	GLUResetForReboot();
 }
@@ -3377,6 +3347,14 @@ static uint32_t glu_error_string_mac = 0;
 
 static void GLUResetForReboot(void)
 {
+	for (int i = 0; i < GLU_MAX_QUADRICS; ++i) {
+		glu_quadrics[i] = GLUQuadricState();
+		glu_quadric_mac_handles[i] = 0;
+	}
+	for (int i = 0; i < GLU_MAX_TESS; ++i) {
+		glu_tess[i] = GLUTessState();
+		glu_tess_mac_handles[i] = 0;
+	}
 	for (int i = 0; i < GLU_MAX_NURBS; ++i) {
 		glu_nurbs[i] = GLUNurbsState();
 		glu_nurbs_mac_handles[i] = 0;

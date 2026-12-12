@@ -1495,11 +1495,6 @@ static inline uint32_t DSpAlignedRowBytes(uint32_t w, uint32_t bpp)
 	return (row_bytes + 255) & ~255u;
 }
 
-static inline uint32_t DSpBackBufferSize(uint32_t w, uint32_t h, uint32_t bpp)
-{
-	return DSpAlignedRowBytes(w, bpp) * h;
-}
-
 static inline void DSpPixMapFormatForDepth(uint32_t bpp,
 											uint16_t *pixelType,
 											uint16_t *pixelSize,
