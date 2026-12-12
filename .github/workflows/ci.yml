@@ -75,3 +75,40 @@ jobs:
           cd src/Windows
           ../Unix/autogen.sh --enable-imgui
           make -j"$(nproc)"
+
+  macos:
+    name: macOS (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+          - arch: x86_64
+            runner: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: brew install autoconf automake pkg-config sdl2 mpfr gmp
+
+      - name: Build BasiliskII
+        run: |
+          BREW_PREFIX="$(brew --prefix)"
+          export CPPFLAGS="-I${BREW_PREFIX}/include"
+          export LDFLAGS="-L${BREW_PREFIX}/lib"
+          cd BasiliskII/src/Unix
+          ./autogen.sh --enable-sdl-video --enable-sdl-audio --enable-sdl-framework=no --enable-imgui
+          make -j"$(sysctl -n hw.ncpu)"
+
+      - name: Build SheepShaver
+        run: |
+          BREW_PREFIX="$(brew --prefix)"
+          export CPPFLAGS="-I${BREW_PREFIX}/include"
+          export LDFLAGS="-L${BREW_PREFIX}/lib"
+          cd SheepShaver
+          make links
+          cd src/Unix
+          ./autogen.sh --enable-sdl-video --enable-sdl-audio --enable-sdl-framework=no --enable-imgui
+          make -j"$(sysctl -n hw.ncpu)"
