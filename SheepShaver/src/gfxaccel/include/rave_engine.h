@@ -623,44 +623,6 @@ extern uint32_t RaveResourceFindByAddr(uint32_t mac_addr);
 // Remove a render-to-texture handle token from live draw contexts.
 extern void RaveForgetRTTResourceHandle(uint32_t handle, uint32_t generation);
 
-// Lookup a RAVE texture entry whose
-// pixmap_mac_addr matches `pixmapAddr`. Returns NULL if no match
-// (most common case - not every Q3Pixmap is tracked by a RAVE texture).
-// O(n) over rave_resource_table[0..RAVE_MAX_RESOURCES-1]; n is bounded
-// small (512) so this is cheap enough to run from the Q3Pixmap_Set_Image
-// intercept callback. Thread-safety: callers must hold the same
-// invariant as the existing RaveResource* API (single-threaded RAVE
-// dispatch).
-extern RaveResourceEntry *RaveFindTextureByPixmapAddr(uint32_t pixmapAddr);
-
-// Q3Pixmap_Set_Image intercept callback.
-// When the emulated game writes sprite pixels through Q3Pixmap_Set_Image,
-// the FindLibSymbol-based hook (deferred activation) calls this function
-// to synchronously copy the pixels into
-// the RAVE engine's cpu_pixel_data buffer before the Mac heap region
-// gets freed / recycled.
-//
-// Arguments:
-//   pixmapAddr  - Mac address of the target pixmap storage (the buffer
-//                 the game will later free). We look this up against
-//                 every RAVE texture's captured pixmap_mac_addr.
-//   srcHostAddr - Mac address of the source pixel data (the caller-side
-//                 buffer containing the real PICT-decoded pixels). Copied
-//                 into cpu_pixel_data via Host2Mac_memcpy.
-//   byteCount   - Number of bytes to copy (bounded by the receiving
-//                 entry's cpu_pixel_data_size).
-//
-// If no RAVE texture is tracking `pixmapAddr`, returns silently (the
-// write is unrelated to any RAVE-managed texture - common case). If a
-// match is found and the entry has a valid cpu_pixel_data allocation,
-// copies min(byteCount, cpu_pixel_data_size) bytes and sets
-// cpu_pixel_data_is_authoritative = true. Tests call this directly from
-// the harness (no PPC dispatch round-trip) to simulate what the
-// activation-path hook would do on a live Bugdom binary.
-extern void NativeHookQ3PixmapSetImage(uint32_t pixmapAddr,
-                                        uint32_t srcHostAddr,
-                                        uint32_t byteCount);
-
 // Deferred texture creation: creates Metal texture from current Mac memory contents.
 // Called at first draw-time use when metal_texture is NULL and pixmap_mac_addr is set.
 extern void RaveRealizeDeferredTexture(RaveResourceEntry *entry);

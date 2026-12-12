@@ -1583,6 +1583,7 @@ void GLMetalBitmap(GLContext*ctx,int width,int height,const uint8_t*bits,int dat
 	if(!s_frame_active)return;
 	GLMetalApplyState(ctx);
 	glRasterPos3f(ctx->raster_pos[0],ctx->raster_pos[1],ctx->raster_pos[2]);
+	glPixelZoom(1.0f,1.0f);
 	glDrawPixels(width,height,GL_BGRA,GL_UNSIGNED_BYTE,bits);
 }
 uint8_t* GLMetalReadFramebufferRect(GLContext*ctx,int x,int y,int w,int h,int*out_len){
@@ -1611,10 +1612,19 @@ static void GLMetalCaptureOffscreen(void)
 	if(!s_cur||!s_ow||!s_oh||!SharedMetalDevice())return;
 	GfxGLExt &ext=gfx_gl_ext();
 	const bool keep_draw_target_bound=s_frame_active;
-	if(ext.fbo&&s_fbo) ext.BindFramebuffer(GL_FRAMEBUFFER,s_fbo);
+	if(keep_draw_target_bound) GLMetalResolveSamples(s_state_owner);
+	if(ext.fbo&&s_fbo) ext.BindFramebuffer(GL_READ_FRAMEBUFFER,s_fbo);
 	s_off_latest.pixels.resize((size_t)s_ow*s_oh*4);
 	glReadPixels(0,0,(GLsizei)s_ow,(GLsizei)s_oh,GL_BGRA,GL_UNSIGNED_BYTE,vec_data(s_off_latest.pixels));
-	if(ext.fbo&&!keep_draw_target_bound)ext.BindFramebuffer(GL_FRAMEBUFFER,0);
+	if(ext.fbo){
+		if(!keep_draw_target_bound)
+			ext.BindFramebuffer(GL_FRAMEBUFFER,0);
+		else if(s_state_owner && s_state_owner->metal) {
+			GLMetalState *ms = static_cast<GLMetalState *>(s_state_owner->metal);
+			if(ms->sampleFramebuffer)
+				ext.BindFramebuffer(GL_DRAW_FRAMEBUFFER,ms->sampleFramebuffer);
+		}
+	}
 	s_off_latest.valid=true;
 	s_off_latest.width=s_ow; s_off_latest.height=s_oh; s_off_latest.bpp=4;
 	s_off_latest.rowbytes=s_ow*4;
@@ -2138,12 +2148,20 @@ void NativeGLReadPixels(GLContext*ctx,int32_t x,int32_t y,int32_t w,int32_t h,ui
 	else if(format==0x1907) { glfmt=GL_RGB; bpp=3; }
 	else if(format==0x1909) { glfmt=GL_LUMINANCE; bpp=1; }
 	const size_t total_bytes = (size_t)w * (size_t)h * (size_t)bpp;
+	if(pixels < RAMBase || pixels >= RAMBase + RAMSize ||
+	   total_bytes > (size_t)((RAMBase + RAMSize) - pixels))
+		return;
+	GfxGLExt &ext = gfx_gl_ext();
+	const bool was_active = s_frame_active;
+	if(was_active) GLMetalResolveSamples(ctx);
+	if(ext.fbo && s_fbo) ext.BindFramebuffer(GL_READ_FRAMEBUFFER, s_fbo);
 	std::vector<uint8_t> host(total_bytes);
 	GLint prev_align = 4;
 	glGetIntegerv(GL_PACK_ALIGNMENT, &prev_align);
 	glPixelStorei(GL_PACK_ALIGNMENT, 1);
 	glReadPixels(x,y,w,h,glfmt,gltype,vec_data(host));
 	glPixelStorei(GL_PACK_ALIGNMENT, prev_align);
+	if(ext.fbo && !was_active) ext.BindFramebuffer(GL_READ_FRAMEBUFFER, 0);
 	/* Pack into guest memory big-endian friendly byte stream */
 	for(size_t i=0;i<host.size();i++) WriteMacInt8(pixels+(uint32_t)i,host[i]);
 }

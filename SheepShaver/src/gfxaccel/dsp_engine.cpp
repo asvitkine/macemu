@@ -382,6 +382,18 @@ int32_t DSpShutdownHandler(void)
 	return kDSpNoErr;
 }
 
+void DSpEngineResetForReboot(void)
+{
+	vbl_source_unregister_secondary_callback(DSpVBLServiceCallback);
+	vbl_source_unregister_secondary_callback(DSpVBLGammaFadeCallback);
+	vbl_source_unregister_secondary_callback(DSpVBLClutLatchCallback);
+	vbl_source_unregister_secondary_callback(DSpVBLReleaseCallback);
+	dsp_registered = false;
+	dsp_startup_refcount = 0;
+	dsp_gestalt_registered = false;
+	dsp_gestalt_old_callback_slot = 0;
+}
+
 uint32_t DSpGetVersionHandler(uint32_t outVersionAddr)
 {
 	/*

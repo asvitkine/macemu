@@ -84,9 +84,10 @@ extern "C" int32_t DSpContext_GetFlattenedSizeHandler(uint32_t ctxRef,
 extern "C" int32_t DSpContext_FlattenHandler(uint32_t ctxRef,
 											 uint32_t outFlatContext)
 {
-	if (outFlatContext == 0) {
-		DSP_LOG("Flatten: NULL outFlatContext (ctxRef=%u) -> "
-				"kDSpInvalidAttributesErr", ctxRef);
+	if (outFlatContext == 0 ||
+	    !DSpGuestRAMContains(outFlatContext, DSP_FLAT_SIZE, RAMBase, RAMSize)) {
+		DSP_LOG("Flatten: invalid outFlatContext=0x%08x (ctxRef=%u) -> "
+				"kDSpInvalidAttributesErr", outFlatContext, ctxRef);
 		return kDSpInvalidAttributesErr;
 	}
 	DSpContextPrivate *ctx = DSpGetContext(ctxRef);
@@ -134,8 +135,10 @@ extern "C" int32_t DSpContext_FlattenHandler(uint32_t ctxRef,
 extern "C" int32_t DSpContext_RestoreHandler(uint32_t inFlatContext,
 											 uint32_t outRestoredContext)
 {
-	if (inFlatContext == 0 || outRestoredContext == 0) {
-		DSP_LOG("Restore: NULL inFlatContext=0x%08x or outRestoredContext=0x%08x"
+	if (inFlatContext == 0 || outRestoredContext == 0 ||
+	    !DSpGuestRAMContains(inFlatContext, DSP_FLAT_SIZE, RAMBase, RAMSize) ||
+	    !DSpGuestRAMContains(outRestoredContext, 4u, RAMBase, RAMSize)) {
+		DSP_LOG("Restore: invalid inFlatContext=0x%08x or outRestoredContext=0x%08x"
 				" -> kDSpInvalidAttributesErr", inFlatContext, outRestoredContext);
 		return kDSpInvalidAttributesErr;
 	}

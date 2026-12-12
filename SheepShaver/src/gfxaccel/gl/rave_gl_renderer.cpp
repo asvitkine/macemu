@@ -48,15 +48,8 @@
 #include <cstring>
 #include <vector>
 
-#if USE_SDL3
-#include <SDL3/SDL_opengl.h>
-#elif USE_SDL2
-#include <SDL2/SDL_opengl.h>
-#else
 #include <SDL_opengl.h>
-#endif
 
-#include "gfx_log.h"
 #ifndef RAVE_LOG
 #define RAVE_LOG(...) GFX_DEBUG_EMIT("[rave-gl] ", __VA_ARGS__)
 #endif
@@ -205,6 +198,7 @@ static void load_rave_screen_projection(uint32_t w, uint32_t h)
 }
 
 static void flush_draw_batch(void);
+static void discard_draw_batch(void);
 
 /* Resource uploads bind texture objects outside the draw-state path. Mark that
  * disturbance here so an otherwise valid cache hit can perform no GL calls. */
@@ -423,6 +417,34 @@ void RaveReleaseMetalResources(RaveDrawPrivate *priv)
 	priv->metal = NULL;
 }
 
+void RaveReleaseMetalResourcesForReboot(RaveDrawPrivate *priv)
+{
+	if (!priv || !priv->metal) return;
+	discard_draw_batch();
+	RaveMetalState *ms = priv->metal;
+	if (s_active_render_pass == ms)
+		s_active_render_pass = NULL;
+	if (s_draw_state_owner == ms)
+		s_draw_state_owner = NULL;
+	if (SharedMetalDevice()) {
+		GfxGLExt &ext = gfx_gl_ext();
+		if (ext.fbo) {
+			if (ms->fbo) ext.DeleteFramebuffers(1, &ms->fbo);
+			if (ms->depth_rb) ext.DeleteRenderbuffers(1, &ms->depth_rb);
+		}
+	}
+	delete ms;
+	priv->metal = NULL;
+}
+
+void RaveResetRendererForReboot(void)
+{
+	discard_draw_batch();
+	s_active_render_pass = NULL;
+	s_draw_state_owner = NULL;
+	rave_release_overlay_for_detach();
+}
+
 static bool bind_overlay_fbo(RaveMetalState *ms, uint32_t w, uint32_t h)
 {
 	assert(ms != NULL);
@@ -465,6 +487,8 @@ static bool bind_overlay_fbo(RaveMetalState *ms, uint32_t w, uint32_t h)
 							(unsigned)ms->depth_rb, w, h);
 			RAVE_LOG("FBO incomplete 0x%x", (unsigned)st);
 			ext.BindFramebuffer(GL_FRAMEBUFFER, 0);
+			if (ms->fbo) { ext.DeleteFramebuffers(1, &ms->fbo); ms->fbo = 0; }
+			if (ms->depth_rb) { ext.DeleteRenderbuffers(1, &ms->depth_rb); ms->depth_rb = 0; }
 			return false;
 		}
 	}
@@ -1492,6 +1516,12 @@ static RaveDrawPrivate *s_draw_batch_owner = NULL;
 static bool s_draw_batch_textured = false;
 static int s_draw_batch_texture_op = 0;
 static uint32_t s_draw_batch_texture = 0;
+
+static void discard_draw_batch(void)
+{
+	s_draw_batch.clear();
+	s_draw_batch_owner = NULL;
+}
 
 static void flush_draw_batch(void)
 {

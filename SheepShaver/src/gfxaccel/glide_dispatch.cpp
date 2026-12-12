@@ -516,8 +516,8 @@ uint32_t GlideDispatch(uint32_t r3, uint32_t r4, uint32_t r5,
 		 subop == kGlide_grSstWinOpen || subop == kGlide_grSstWinClose ||
 		 (subop >= 200 && subop < 230));
 
-	const bool log_this = true;/*hot ? (++s_hot_n <= 16 || (s_hot_n % 10000u) == 0)
-							  : always_log;*/
+	const bool log_this = hot ? (++s_hot_n <= 16 || (s_hot_n % 10000u) == 0)
+							  : always_log;
 	if (hot && log_this)
 		GlideLog("GlideENTER #%llu subop=%u HOT#%u r3=%08x (win=%d)",
 				  (unsigned long long)s_call_n, subop, s_hot_n, r3,
@@ -816,9 +816,13 @@ uint32_t GlideDispatch(uint32_t r3, uint32_t r4, uint32_t r5,
 	case kGlide_grDrawPolygonVertexList: {
 		/* void grDrawPolygonVertexList(int nverts, const GrVertex vlist[]); */
 		const int n = (int)r3;
-		const void *v = r4 ? Mac2HostAddr(r4) : NULL;
-		if (v && n >= 3)
-			GlideMetalDrawPolygonContiguous(n, v, 0);
+		const uint32_t byte_stride = 64u;
+		if (r4 >= RAMBase && r4 < RAMBase + RAMSize && n >= 3 && n <= 65536 &&
+			(uint64_t)n * (uint64_t)byte_stride <= (uint64_t)(RAMBase + RAMSize - r4)) {
+			const void *v = Mac2HostAddr(r4);
+			if (v)
+				GlideMetalDrawPolygonContiguous(n, v, 0);
+		}
 		GlideMetalMarkContent();
 		return 0;
 	}
@@ -1584,16 +1588,12 @@ uint32_t GlideDispatch(uint32_t r3, uint32_t r4, uint32_t r5,
 		 */
 		uint32_t buf = r3;
 		uint32_t size = r4 ? r4 : 16;
-		if (buf && size >= 1) {
+		if (buf >= RAMBase && buf < RAMBase + RAMSize && size >= 4 &&
+			(uint64_t)size <= (uint64_t)(RAMBase + RAMSize - buf)) {
 			/* Word0: board type GR_SSTTYPE_VOODOO=0 or Voodoo2=3 */
 			WriteMacInt32(buf + 0, 3); /* Voodoo2-class */
-			/*if (size >= 8)*/
+			if (size >= 8)
 				WriteMacInt32(buf + 4, (int32_t)(GlideStateFbMem() / (1024 * 1024)));
-			/*if (size >= 12)
-				WriteMacInt32(buf + 8, 1);*/ /* nTMU */
-			/*if (size >= 16)
-				WriteMacInt32(buf + 12, (int32_t)(GlideStateTmuMem() / (1024 * 1024)));
-			*/
 			ret = 1;
 		} else {
 			ret = 0;

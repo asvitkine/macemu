@@ -416,9 +416,6 @@ extern int32_t  DSpContext_FadeGammaHandler(uint32_t ctxRef,
 extern int32_t  DSpContext_SetVBLProcHandler(uint32_t ctxRef,
                                              uint32_t procPtr,
                                              uint32_t refCon);
-extern int32_t  DSpContext_GetVBLProcHandler(uint32_t ctxRef,
-                                             uint32_t procOutAddr,
-                                             uint32_t refConOutAddr);
 
 /*
  *  Canonical DSpProcessEvent
@@ -473,53 +470,6 @@ extern void     DSpVBLGammaFadeCallback(void *ctx, void *drawable, double ts);
  */
 extern void     DSpVBLServiceCallback(void *ctx, void *drawable, double ts);
 
-/*
- *  Background/foreground emul-thread drain. Declared here so it can be
- *  registered in the same VBL secondary-callback chain without touching
- *  headers again.
- */
-extern void     DSpVBLBackgroundForegroundDrain(void);
-
-/*
- *  Pending-lifecycle bitmask bits carried in the dsp_engine.cpp atomic and
- *  returned by DSpExchangeBgFgPending. Accumulated with fetch_or so a
- *  foreground event cannot erase an undrained background event.
- */
-enum {
-	kDSpPendingBackground = 1u << 0,
-	kDSpPendingForeground = 1u << 1
-};
-
-/*
- *  Synchronous lifecycle drain. Runs the background/foreground drain plus
- *  the VBL release-FIFO drain immediately on the calling (main==emul)
- *  thread. Called from the UIKit lifecycle hooks (dsp_engine.cpp) because
- *  gfxaccel_handle_background_enter pauses the VBL source before invoking
- *  them - the VBL drain chain cannot run while backgrounded. No-ops
- *  (leaving the pending bits set for the in-flight tick's own drain) when
- *  called from inside the VBL callback chain.
- */
-extern void     DSpDrainLifecycleSync(void);
-
-/*
- *  Emul-thread handler bodies invoked from the VBL
- *  drain. Exported so test-harness code (and the draw-context drain
- *  dispatcher) can invoke them directly. Both iterate the DSp context
- *  table on the emul thread - callers MUST NOT invoke from the main
- *  thread; use the NotificationCenter / gfxaccel_set_dsp_*_hook path for
- *  external triggers.
- */
-extern void     DSpHandleBackgroundFromEmulThread(void);
-extern void     DSpHandleForegroundFromEmulThread(void);
-
-/*
- *  Atomic bridge. Implementation lives in
- *  dsp_engine.cpp so the atomic_uint32 flag is owned by the engine
- *  lifecycle module; dsp_draw_context.mm calls this from the drain paths
- *  to read + clear the pending state in one acquire-ordered exchange.
- *  Returns a kDSpPending* bitmask (0 = none pending).
- */
-extern uint32_t DSpExchangeBgFgPending(void);
 
 #ifdef __cplusplus
 }

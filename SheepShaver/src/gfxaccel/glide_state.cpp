@@ -1277,27 +1277,41 @@ bool GlideStateLfbWriteRegion(int /*dst_buffer*/, int dst_x, int dst_y,
 							  int /*src_format*/, int src_w, int src_h,
 							  int src_stride, const void *src_data)
 {
-	if (!src_data || src_w <= 0 || src_h <= 0) return false;
+	if (!src_data || src_w <= 0 || src_h <= 0 || src_stride < 0) return false;
 	if (!g_glide.lfb_guest_ptr && !glide_lfb_ensure_guest(g_glide.lfb_bpp > 0 ? g_glide.lfb_bpp : 2))
 		return false;
 	uint8_t *dst = Mac2HostAddr(g_glide.lfb_guest_ptr);
 	if (!dst) return false;
 	const int bpp = g_glide.lfb_bpp > 0 ? g_glide.lfb_bpp : 2;
 	const int dst_stride = (int)g_glide.lfb_stride;
-	const int max_w = g_glide.width > 0 ? g_glide.width : (dst_stride / bpp);
+	const int stride_w = dst_stride / bpp;
+	const int max_w = (g_glide.width > 0 && g_glide.width < stride_w) ? g_glide.width : stride_w;
 	const int max_h = (int)g_glide.lfb_height_rows;
-	if (dst_x < 0) { src_w += dst_x; src_data = (const uint8_t *)src_data - dst_x * bpp; dst_x = 0; }
-	if (dst_y < 0) { src_h += dst_y; src_data = (const uint8_t *)src_data - dst_y * src_stride; dst_y = 0; }
+	if (src_stride == 0) {
+		if ((int64_t)src_w * bpp > INT32_MAX) return false;
+		src_stride = src_w * bpp;
+	}
+	if (dst_x < 0) {
+		if (dst_x <= -src_w) return true;
+		src_w += dst_x;
+		src_data = (const uint8_t *)src_data - (int64_t)dst_x * bpp;
+		dst_x = 0;
+	}
+	if (dst_y < 0) {
+		if (dst_y <= -src_h) return true;
+		src_h += dst_y;
+		src_data = (const uint8_t *)src_data - (int64_t)dst_y * src_stride;
+		dst_y = 0;
+	}
+	if (src_w <= 0 || src_h <= 0 || dst_x >= max_w || dst_y >= max_h) return true;
+	if ((int64_t)dst_x + src_w > max_w) src_w = max_w - dst_x;
+	if ((int64_t)dst_y + src_h > max_h) src_h = max_h - dst_y;
 	if (src_w <= 0 || src_h <= 0) return true;
-	if (dst_x + src_w > max_w) src_w = max_w - dst_x;
-	if (dst_y + src_h > max_h) src_h = max_h - dst_y;
-	if (src_w <= 0 || src_h <= 0) return true;
-	if (src_stride <= 0) src_stride = src_w * bpp;
 	const uint8_t *s = (const uint8_t *)src_data;
-	const int row_bytes = src_w * bpp;
+	const size_t row_bytes = (size_t)src_w * (size_t)bpp;
 	for (int y = 0; y < src_h; y++) {
-		uint8_t *drow = dst + (size_t)(dst_y + y) * (size_t)dst_stride + (size_t)dst_x * bpp;
-		memcpy(drow, s + (size_t)y * (size_t)src_stride, (size_t)row_bytes);
+		uint8_t *drow = dst + (size_t)(dst_y + y) * (size_t)dst_stride + (size_t)dst_x * (size_t)bpp;
+		memcpy(drow, s + (size_t)y * (size_t)src_stride, row_bytes);
 	}
 	return true;
 }
@@ -1305,25 +1319,46 @@ bool GlideStateLfbWriteRegion(int /*dst_buffer*/, int dst_x, int dst_y,
 bool GlideStateLfbReadRegion(int /*src_buffer*/, int src_x, int src_y,
 							 int src_w, int src_h, int dst_stride, void *dst_data)
 {
-	if (!dst_data || src_w <= 0 || src_h <= 0) return false;
+	if (!dst_data || src_w <= 0 || src_h <= 0 || dst_stride < 0) return false;
 	if (!g_glide.lfb_guest_ptr) return false;
 	const uint8_t *src = Mac2HostAddr(g_glide.lfb_guest_ptr);
 	if (!src) return false;
 	const int bpp = g_glide.lfb_bpp > 0 ? g_glide.lfb_bpp : 2;
 	const int src_stride = (int)g_glide.lfb_stride;
-	const int max_w = g_glide.width > 0 ? g_glide.width : (src_stride / bpp);
+	const int stride_w = src_stride / bpp;
+	const int max_w = (g_glide.width > 0 && g_glide.width < stride_w) ? g_glide.width : stride_w;
 	const int max_h = (int)g_glide.lfb_height_rows;
-	if (src_x < 0) { src_w += src_x; src_x = 0; }
-	if (src_y < 0) { src_h += src_y; src_y = 0; }
+	if (src_x < 0) {
+		if (src_x <= -src_w) return true;
+		src_w += src_x;
+		src_x = 0;
+	}
+	if (src_y < 0) {
+		if (src_y <= -src_h) return true;
+		src_h += src_y;
+		src_y = 0;
+	}
+	if (src_w <= 0 || src_h <= 0 || src_x >= max_w || src_y >= max_h) return true;
+	if ((int64_t)src_x + src_w > max_w) src_w = max_w - src_x;
+	if ((int64_t)src_y + src_h > max_h) src_h = max_h - src_y;
 	if (src_w <= 0 || src_h <= 0) return true;
-	if (src_x + src_w > max_w) src_w = max_w - src_x;
-	if (src_y + src_h > max_h) src_h = max_h - src_y;
-	if (dst_stride <= 0) dst_stride = src_w * bpp;
+	if (dst_stride == 0) dst_stride = src_w * bpp;
 	uint8_t *d = (uint8_t *)dst_data;
-	const int row_bytes = src_w * bpp;
+	const size_t row_bytes = (size_t)src_w * (size_t)bpp;
 	for (int y = 0; y < src_h; y++) {
-		const uint8_t *srow = src + (size_t)(src_y + y) * (size_t)src_stride + (size_t)src_x * bpp;
-		memcpy(d + (size_t)y * (size_t)dst_stride, srow, (size_t)row_bytes);
+		const uint8_t *srow = src + (size_t)(src_y + y) * (size_t)src_stride + (size_t)src_x * (size_t)bpp;
+		memcpy(d + (size_t)y * (size_t)dst_stride, srow, row_bytes);
 	}
 	return true;
+}
+
+void GlideStateResetForReboot(void)
+{
+	/* Guest heap is wiped on soft reboot; drop guest LFB pointer without Mac_sysfree. */
+	g_glide.lfb_guest_ptr = 0;
+	g_glide.lfb_alloc_size = 0;
+	g_glide.window_open = false;
+	g_glide.presentation_owner_valid = false;
+	GlideStateResetDefaults();
+	GlideStateSetInited(false);
 }

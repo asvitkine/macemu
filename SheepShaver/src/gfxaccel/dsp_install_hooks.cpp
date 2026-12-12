@@ -280,12 +280,14 @@ void DSpInstallHooks(void)
 }
 
 extern void DSpResetPixelStagingPoolForReboot(void);
+extern void DSpEngineResetForReboot(void);
 
 void DSpResetForReboot(void)
 { 
 	DSP_LOG("DSpResetForReboot: hooksInstalled=%d", dsp_hooks_installed);
 	dsp_hooks_installed   = false;
 	dsp_hooks_in_progress = false;
+	DSpEngineResetForReboot();
 	DSpResetPixelStagingPoolForReboot();
 }
 

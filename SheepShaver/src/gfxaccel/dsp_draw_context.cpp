@@ -1475,127 +1475,6 @@ extern "C" int32_t DSpContext_GetBackBufferHandler(uint32_t ctxRef,
 }
 
 
-/* --- DSpContext_SwapBuffersHandler --- */
-
-static uint32_t DSpMaxFrameRatePacingVBLs(uint32_t maxFrameRate,
-										  uint64_t cadenceUsec)
-{
-	if (maxFrameRate == 0) return 1;
-
-	if (cadenceUsec == 0) {
-		cadenceUsec = GFX_FRAME_PACING_DEFAULT_USEC;
-	} else {
-		cadenceUsec = GfxFramePacingClampCadenceUsec(cadenceUsec);
-	}
-
-	uint64_t refreshHz = (1000000ULL + cadenceUsec / 2u) / cadenceUsec;
-	if (refreshHz == 0) refreshHz = 1;
-	if ((uint64_t)maxFrameRate >= refreshHz) return 1;
-
-	uint64_t vbls = (refreshHz + (uint64_t)maxFrameRate - 1u) /
-					(uint64_t)maxFrameRate;
-	if (vbls == 0) return 1;
-	if (vbls > UINT32_MAX) return UINT32_MAX;
-	return (uint32_t)vbls;
-}
-
-void DSpSyncSwapFramePacing(uint32_t ctxRef, uint32_t maxFrameRate)
-{
-	uint64_t cadenceUsec = vbl_source_get_cadence_usec();
-	uint32_t pacingVBLs = DSpMaxFrameRatePacingVBLs(maxFrameRate,
-													cadenceUsec);
-	if (maxFrameRate != 0 && pacingVBLs > 1) {
-		DSP_VLOG("SwapBuffers: ctx=%u maxFrameRate=%u cadence=%llu "
-				 "-> pacing %u VBLs",
-				 ctxRef, maxFrameRate,
-				 (unsigned long long)cadenceUsec, pacingVBLs);
-	}
-
-	for (uint32_t i = 0; i < pacingVBLs; i++) {
-		int32_t rc =
-			vbl_source_sync_3d_pacing_for_engine(kGfxFramePacingEngineDSp);
-		if (rc != kGfxAccelNoErr) {
-			DSP_LOG("SwapBuffers: frame pacing sync failed rc=%d "
-					"(ctx=%u, pass=%u/%u)",
-					rc, ctxRef, i + 1u, pacingVBLs);
-			break;
-		}
-	}
-}
-
-
-/* Pre-swap busyProc gate. DrawSprocket 1.7 defines DSpCallbackProcPtr as
- * Boolean (*)(DSpContextReference inContext, void *inRefCon), shared by
- * SwapBuffers and SetVBLProc. The callback returns false when its checks are
- * complete and true while it is still busy. If busyProcAddr is 0 the caller
- * skipped the gate - proceed immediately. Poll cadence is 0.5 ms with a
- * 2-VBL total budget (~33 ms at 60 Hz) so an infinite-loop PPC busyProc
- * cannot hang the emul thread. */
-bool DSpPollBusyProc(uint32_t ctxRef, uint32_t busyProcAddr,
-							uint32_t userRefCon)
-{
-	if (busyProcAddr == 0) return true;
-
-	uint64_t cadence = vbl_source_get_cadence_usec();
-	if (cadence == 0) cadence = 16667;    /* fallback 60 Hz */
-	uint64_t timeout_usec = cadence * 2;  /* 2-VBL cap */
-	uint64_t elapsed = 0;
-	const uint32_t poll_step_usec = 500;  /* 0.5 ms */
-
-	/* busyProc is a 32-bit TVECT address (PDF p.39: "an
-	 * application-supplied callback function"). call_macos2 is used
-	 * directly because the platform CallMacOS2 macro widens 32-bit guest
-	 * values through uintptr before narrowing them back to uint32 here.
-	 * Classic Boolean is an 8-bit value, so only the low byte matters. */
-	while (elapsed < timeout_usec) {
-		uint32 rv = call_macos2(busyProcAddr, ctxRef, userRefCon);
-		if ((rv & 0xff) == 0) {
-			return true;   /* busyProc signalled "checks complete" */
-		}
-		usleep(poll_step_usec);
-		elapsed += poll_step_usec;
-	}
-	DSP_LOG("DSpPollBusyProc: 2-VBL timeout (busyProcAddr=0x%08x "
-			"userRefCon=0x%08x elapsed=%llu)",
-			busyProcAddr, userRefCon, (unsigned long long)elapsed);
-	return false;
-}
-
-int32_t DSpRevalidateSwapContext(uint32_t ctxRef,
-										DSpContextPrivate *expected,
-										uint32_t entry_state,
-										DSpContextPrivate **outCtx,
-										const char *site)
-{
-	DSpContextPrivate *fresh = DSpGetContext(ctxRef);
-	if (fresh == NULL || fresh != expected) {
-		DSP_LOG("SwapBuffers: ctxRef=%u was released/replaced during %s",
-				ctxRef, site);
-		return kDSpInvalidContextErr;
-	}
-	/* Re-entry guard, not a state mandate: reject only when the state
-	 * CHANGED across the re-entry window (guest busyProc / frame-pacing
-	 * runloop pump). A context that ENTERED the swap non-Active (e.g.
-	 * Paused by a background transition) swapped fine pre-revalidation and
-	 * still must - classic apps expect SwapBuffers to succeed unless
-	 * something is critically wrong. */
-	if (fresh->state != entry_state) {
-		DSP_LOG("SwapBuffers: ctxRef=%u state changed during %s "
-				"(entry=%u now=%u)",
-				ctxRef, site, entry_state, fresh->state);
-		return kDSpInvalidContextErr;
-	}
-	if (fresh->back_texture == NULL || fresh->back_buffer == NULL) {
-		DSP_LOG("SwapBuffers: ctxRef=%u lost back-buffer during %s",
-				ctxRef, site);
-		return kDSpInternalErr;
-	}
-	if (outCtx != NULL) {
-		*outCtx = fresh;
-	}
-	return kDSpNoErr;
-}
-
 
 /* --------------------------------------------------------------------- *
  *  Local helpers                                                        *
@@ -4061,6 +3940,29 @@ static DSpPixelStagingPoolBlock
 
 void DSpResetPixelStagingPoolForReboot(void)
 {
+	/* Drop all live DSp contexts and alt buffers on soft reboot without
+	 * invoking guest traps or Mac_sysfree on pre-reboot guest heap pointers. */
+	for (int i = 0; i < DSP_MAX_CONTEXTS; i++) {
+		DSpContextPrivate *ctx = dsp_context_table[i];
+		if (ctx != NULL) {
+			DSpContextPrivateReleaseBackBuffer(ctx);
+			delete ctx;
+			dsp_context_table[i] = NULL;
+		}
+	}
+	uint32_t tail = atomic_load_explicit(&dsp_release_tail, memory_order_relaxed);
+	uint32_t head = atomic_load_explicit(&dsp_release_head, memory_order_acquire);
+	while (tail != head) {
+		DSpReleaseEntry *entry = &dsp_release_queue[tail];
+		DSpContextPrivateReleaseBackBufferVariables(&entry->back_texture, &entry->back_buffer);
+		if (entry->ctx_to_free != NULL) {
+			delete entry->ctx_to_free;
+			entry->ctx_to_free = NULL;
+		}
+		tail = (tail + 1) % DSP_RELEASE_QUEUE_CAPACITY;
+	}
+	atomic_store_explicit(&dsp_release_tail, tail, memory_order_release);
+	DSpResetAltBufferTable();
 	memset(s_dsp_pixel_staging_pool, 0, sizeof(s_dsp_pixel_staging_pool));
 }
 

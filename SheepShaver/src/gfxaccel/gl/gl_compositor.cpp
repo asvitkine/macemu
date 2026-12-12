@@ -1500,7 +1500,6 @@ int MetalCompositorAdoptFrame(unsigned int readframebuffer, int width, int heigh
 	return 1;
 }
 
-#if !defined(GFXACCEL_USE_SDLGPU)
 int MetalCompositorSetGamma(const uint8_t *table)
 {
 	static const char program[] =
@@ -1576,19 +1575,6 @@ int MetalCompositorReadFrame(uint8_t *pixels, int rowbytes)
 	glPixelStorei(GL_PACK_ROW_LENGTH, 0);
 	return 1;
 }
-#else
-int MetalCompositorSetGamma(const uint8_t *table)
-{
-	return table == NULL;
-}
-
-int MetalCompositorReadFrame(uint8_t *pixels, int rowbytes)
-{
-	(void)pixels;
-	(void)rowbytes;
-	return 0;
-}
-#endif
 
 int32_t MetalCompositorSync3DFramePacingForEngine(int32_t engine_id)
 {

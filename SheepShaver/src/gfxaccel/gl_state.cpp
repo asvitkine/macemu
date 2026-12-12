@@ -2813,10 +2813,14 @@ static uint8_t *ConvertPixelsToBGRA8(uint32_t mac_pixels, int width, int height,
 									  int32_t textureLevel = 0,
 									  bool updateTextureLegacyState = false)
 {
-	int dstBytes = width * height * 4;
+	if (width <= 0 || height <= 0 || width > 16384 || height > 16384) {
+		*outLen = 0;
+		return NULL;
+	}
+	const size_t dstBytes = (size_t)width * (size_t)height * 4u;
 	uint8_t *dst = (uint8_t *)malloc(dstBytes);
 	if (!dst) { *outLen = 0; return NULL; }
-	*outLen = dstBytes;
+	*outLen = (int)dstBytes;
 
 	int srcBpp = GLPixelSourceBytesPerPixel(format, type);
 	const bool legacyUnsignedShortEligible =
@@ -3618,10 +3622,12 @@ void NativeGLRasterPos4sv(GLContext *ctx, uint32_t p) { gl_raster_pos4f(ctx, (fl
 void NativeGLBitmap(GLContext *ctx, int32_t width, int32_t height, float xorig, float yorig,
 					float xmove, float ymove, uint32_t bitmap_ptr)
 {
+	if (!ctx) return;
 	// Render the bitmap if we have valid data and raster position
-	if (bitmap_ptr != 0 && ctx->raster_pos_valid && width > 0 && height > 0) {
+	if (bitmap_ptr != 0 && ctx->raster_pos_valid &&
+	    width > 0 && height > 0 && width <= 16384 && height <= 16384) {
 		// Unpack 1-bit bitmap to BGRA8: bit=1 -> current_color, bit=0 -> transparent
-		int dstBytes = width * height * 4;
+		const size_t dstBytes = (size_t)width * (size_t)height * 4u;
 		uint8_t *bgra = (uint8_t *)malloc(dstBytes);
 		if (bgra) {
 			// Current color as BGRA8
@@ -3631,18 +3637,18 @@ void NativeGLBitmap(GLContext *ctx, int32_t width, int32_t height, float xorig, 
 			uint8_t ca = (uint8_t)(ctx->current_color[3] * 255.0f);
 
 			// Row stride for 1-bit-per-pixel with unpack_alignment
-			int bytesPerRow = (width + 7) / 8;  // ceil(width / 8)
+			size_t bytesPerRow = ((size_t)width + 7u) / 8u;  // ceil(width / 8)
 			int alignment = ctx->pixel_store.unpack_alignment;
 			if (alignment > 1)
-				bytesPerRow = ((bytesPerRow + alignment - 1) / alignment) * alignment;
+				bytesPerRow = ((bytesPerRow + (size_t)alignment - 1u) / (size_t)alignment) * (size_t)alignment;
 
 			for (int y = 0; y < height; y++) {
-				uint32_t rowAddr = bitmap_ptr + y * bytesPerRow;
+				uint32_t rowAddr = bitmap_ptr + (uint32_t)((size_t)y * bytesPerRow);
 				for (int x = 0; x < width; x++) {
 					int byteIndex = x / 8;
 					int bitIndex = 7 - (x % 8);  // MSB-first bit order
 					uint8_t byte = ReadMacInt8(rowAddr + byteIndex);
-					uint8_t *out = bgra + (y * width + x) * 4;
+					uint8_t *out = bgra + ((size_t)y * (size_t)width + (size_t)x) * 4u;
 					if (byte & (1 << bitIndex)) {
 						// bit=1: write current color as BGRA
 						out[0] = cb; out[1] = cg; out[2] = cr; out[3] = ca;
@@ -3653,7 +3659,7 @@ void NativeGLBitmap(GLContext *ctx, int32_t width, int32_t height, float xorig, 
 				}
 			}
 
-			GfxAccelHostBitmap(ctx, width, height, bgra, dstBytes);
+			GfxAccelHostBitmap(ctx, width, height, bgra, (int)dstBytes);
 			free(bgra);
 		}
 	}
@@ -3666,7 +3672,9 @@ void NativeGLBitmap(GLContext *ctx, int32_t width, int32_t height, float xorig, 
 // --- DrawPixels / CopyPixels / ReadPixels / ReadBuffer / DrawBuffer ---
 void NativeGLDrawPixels(GLContext *ctx, int32_t width, int32_t height, uint32_t format, uint32_t type, uint32_t pixels_ptr)
 {
-	if (!ctx->raster_pos_valid) return;
+	if (!ctx || !ctx->raster_pos_valid || !pixels_ptr ||
+	    width <= 0 || height <= 0 || width > 16384 || height > 16384)
+		return;
 
 	int outLen = 0;
 	uint8_t *bgra = ConvertPixelsToBGRA8(pixels_ptr, width, height, format, type, ctx->pixel_store, ctx, &outLen);
@@ -4431,7 +4439,7 @@ void NativeGLIndexPointer(GLContext *ctx, uint32_t type, int32_t stride, uint32_
 
 // --- Edge flags ---
 void NativeGLEdgeFlag(GLContext *ctx, uint32_t flag) { ctx->current_edge_flag = (flag != 0); }
-void NativeGLEdgeFlagv(GLContext *ctx, uint32_t p) { ctx->current_edge_flag = (ReadMacInt32(p) != 0); }
+void NativeGLEdgeFlagv(GLContext *ctx, uint32_t p) { if (ctx && p) ctx->current_edge_flag = (ReadMacInt8(p) != 0); }
 void NativeGLEdgeFlagPointer(GLContext *ctx, int32_t stride, uint32_t pointer) { ctx->edge_flag_array.stride = stride; ctx->edge_flag_array.pointer = pointer; }
 
 // --- Line/polygon stipple ---
@@ -4450,7 +4458,12 @@ void NativeGLGetPolygonStipple(GLContext *ctx, uint32_t mask_ptr)
 // --- Texture residency ---
 void NativeGLAreTexturesResident(GLContext *ctx, int32_t n, uint32_t textures_ptr, uint32_t residences_ptr)
 {
-	for (int32_t i = 0; i < n; i++) WriteMacInt32(residences_ptr + i * 4, GL_TRUE);
+	(void)textures_ptr;
+	if (!ctx || !residences_ptr || n <= 0) return;
+	if (residences_ptr < RAMBase || residences_ptr >= RAMBase + RAMSize ||
+	    (size_t)n > (size_t)((RAMBase + RAMSize) - residences_ptr))
+		return;
+	for (int32_t i = 0; i < n; i++) WriteMacInt8(residences_ptr + (uint32_t)i, GL_TRUE);
 }
 
 void NativeGLPrioritizeTextures(GLContext *ctx, int32_t n, uint32_t textures_ptr, uint32_t priorities_ptr)

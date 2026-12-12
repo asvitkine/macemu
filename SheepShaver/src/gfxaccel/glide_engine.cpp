@@ -389,11 +389,15 @@ void GlideInstallHooks(void)
 				  patched_count, found_count, not_found_count);
 }
 
+extern void GlideStateResetForReboot(void);
+
 void GlideResetForReboot(void)
 {
 	QD3D_INIT_LOG("GlideResetForReboot: hooksInstalled=%d", glide_hooks_installed);
 	glide_hooks_installed = false;
 	glide_hooks_in_progress = false;
+	GlideMetalShutdown();
+	GlideStateResetForReboot();
 }
 
 uint32_t glide_method_tvects[GLIDE_MAX_SUBOPCODE];

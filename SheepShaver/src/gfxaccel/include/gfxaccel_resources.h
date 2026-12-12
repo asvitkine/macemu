@@ -294,40 +294,6 @@ void gfxaccel_resources_set_buffer_owner(void *buffer, uint32_t engine_id);
  */
 void gfxaccel_resources_clear_buffer_owner(void *buffer);
 
-/* --- Background/Foreground lifecycle --- */
-
-/*
- * Background enter handler. Called from Swift BackgroundLifecycleObserver
- * on main thread when the app enters background.
- *
- * Sequence:
- *   1. Pause VBLSource (stop display link callbacks).
- *   2. Drain in-flight GPU work (wait for command buffers to complete).
- *   3. Release drawables by setting drawableSize = CGSizeZero.
- *   4. Invoke DSp M2 background hook if registered (NULL for now).
- *
- * Budget: must return within 50 ms on main thread.
- */
-void gfxaccel_handle_background_enter(void);
-
-/*
- * Foreground enter handler. Called from Swift BackgroundLifecycleObserver
- * on main thread when the app returns to foreground.
- *
- * Sequence:
- *   1. Restore drawableSize to current DMC snapshot dimensions.
- *   2. Resume VBLSource.
- *   3. Invoke DSp M2 foreground hook if registered (NULL for now).
- *
- * Rendering resumes on the next VBL tick.
- */
-void gfxaccel_handle_foreground_enter(void);
-
-/* DSp M2 hook registration. Both NULL for now. */
-typedef void (*GfxAccelLifecycleHookFn)(void *ctx);
-void gfxaccel_set_dsp_background_hook(GfxAccelLifecycleHookFn fn, void *ctx);
-void gfxaccel_set_dsp_foreground_hook(GfxAccelLifecycleHookFn fn, void *ctx);
-
 #ifdef __cplusplus
 }
 #endif

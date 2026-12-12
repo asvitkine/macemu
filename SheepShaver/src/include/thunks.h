@@ -127,7 +127,7 @@ protected:
 	static uintptr base;
 	static uintptr data;
 	static uintptr proc;
-#if (defined(ENABLE_GFXACCEL) && defined(SHEEPSHAVER)) || TARGET_OS_IPHONE
+#if defined(ENABLE_GFXACCEL) && defined(SHEEPSHAVER)
 	static const uint32 size = 0x400000; // 4 MB
 #else
 	static const uint32 size = 0x80000; // 512 KB

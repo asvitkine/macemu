@@ -222,6 +222,8 @@ extern "C" int32_t DSpContext_SetCLUTEntriesHandler(uint32_t ctxRef,
 	 * byte-identical. The staging buffer keeps DSpSetCLUTCore pure-host
 	 * (no guest-RAM reads) so the Reserve colorTable path can reuse the
 	 * same validation + write core. */
+	if (!DSpGuestRAMContains(entriesAddr, count * 8u, RAMBase, RAMSize))
+		return kDSpInvalidAttributesErr;
 	uint8_t staged[256 * 3];  /* 768 bytes - compile-time sized for worst case */
 	for (uint32_t i = 0; i < count; i++) {
 		uint32_t e = entriesAddr + i * 8;  /* 8-byte ColorSpec stride */
@@ -385,6 +387,8 @@ extern "C" int32_t DSpContext_GetCLUTEntriesHandler(uint32_t ctxRef,
 	 * 8->16 up-convert preserves the high byte ((value << 8) | value) so
 	 * a Set->Get round-trip returns the same ColorSpec at 8-bit precision
 	 * (wire-format boundary). */
+	if (!DSpGuestRAMContains(entriesOutAddr, count * 8u, RAMBase, RAMSize))
+		return kDSpInvalidAttributesErr;
 	for (uint32_t i = 0; i < count; i++) {
 		uint32_t e = entriesOutAddr + i * 8;  /* 8-byte ColorSpec stride */
 		uint16_t r = (uint16_t)((staged[i * 3 + 0] << 8) | staged[i * 3 + 0]);

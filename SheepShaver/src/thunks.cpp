@@ -22,7 +22,7 @@
 #include "thunks.h"
 #include "emul_op.h"
 #include "cpu_emulation.h"
-#if (defined(ENABLE_GFXACCEL) && defined(SHEEPSHAVER)) || TARGET_OS_IPHONE
+#if defined(ENABLE_GFXACCEL) && defined(SHEEPSHAVER)
 #include "rave_engine.h"
 #include "gl_engine.h"
 #include "dsp_engine.h"
@@ -284,7 +284,7 @@ bool ThunksInit(void)
 		native_op[i].tvect = base;
 		native_op[i].func  = base + 8;
 	}
-#if (defined(ENABLE_GFXACCEL) && defined(SHEEPSHAVER)) || TARGET_OS_IPHONE
+#if defined(ENABLE_GFXACCEL) && defined(SHEEPSHAVER)
 	RaveThunksInit();
 	GLThunksInit();
 	DSpThunksInit();

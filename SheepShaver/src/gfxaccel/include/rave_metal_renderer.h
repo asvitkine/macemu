@@ -112,7 +112,6 @@ extern void *RaveCreateMetalTexture(uint32_t width, uint32_t height, uint32_t mi
 // asynchronously via the current RAVE command queue when available.
 extern void RaveUploadMipLevel(void *metalTexture, uint32_t level, uint32_t width, uint32_t height,
                                 const uint8_t *pixelData, uint32_t bytesPerRow);
-extern void RaveGenerateMipmaps(void *metalTexture);
 extern void RaveReleaseTexture(void *metalTexture);
 
 #endif /* RAVE_METAL_RENDERER_H */

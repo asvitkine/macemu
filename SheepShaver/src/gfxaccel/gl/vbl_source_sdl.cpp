@@ -104,21 +104,6 @@ uint64_t vbl_source_get_tick_count(void)
 	return atomic_load_explicit(&s_tick_count, memory_order_seq_cst);
 }
 
-int vbl_source_uses_metal_display_link(void)
-{
-	return 0;
-}
-
-void vbl_source_set_paused(int paused)
-{
-	atomic_store_explicit(&s_paused, paused ? 1 : 0, memory_order_seq_cst);
-}
-
-int vbl_source_in_callback_chain(void)
-{
-	return atomic_load_explicit(&s_in_callback, memory_order_seq_cst);
-}
-
 void vbl_source_signal_3d_pacing(void)
 {
 	/* A VBL signal anchors the live cadence grid. It must not also advance
@@ -167,11 +152,6 @@ int32_t vbl_source_sync_3d_pacing_for_engine(int32_t engine_id)
 	sleep_until_usec(deadline);
 	s_engine_deadline_usec[engine_id] = deadline + cad;
 	return 0;
-}
-
-int32_t vbl_source_sync_3d_pacing(void)
-{
-	return vbl_source_sync_3d_pacing_for_engine(0);
 }
 
 int32_t vbl_source_register_secondary_callback(VBLSourceCallbackFn cb, void *ctx)

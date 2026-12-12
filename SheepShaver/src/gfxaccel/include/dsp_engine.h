@@ -98,7 +98,6 @@ enum {
 	 * DrawSprocketLib PEF export table (offline parse). 501/502 stay reserved
 	 * / unused. */
 	kDSpContext_SetVBLProc          = 500,
-	kDSpContext_GetVBLProc          = 503,  /* round-trip helper */
 
 	/* DSp Event Integration (600-699 reservation for events).
 	 *

@@ -554,85 +554,6 @@ uint32_t RaveResourceFindByAddr(uint32_t mac_addr) {
 }
 
 /*
- *  Lookup a RAVE texture entry whose
- *  pixmap_mac_addr matches `pixmapAddr`.
- *
- *  Returns the first matching texture entry, or NULL if no match.
- *  Bitmap and color-table entries are excluded (they don't use
- *  pixmap_mac_addr in the same sense - bitmap data is eager-copied, so
- *  we only care about the deferred-direct-format texture path that
- *  Bugdom's ARGB16 sprites take).
- */
-RaveResourceEntry *RaveFindTextureByPixmapAddr(uint32_t pixmapAddr)
-{
-	if (pixmapAddr == 0) return NULL;
-	for (int i = 0; i < RAVE_MAX_RESOURCES; i++) {
-		RaveResourceEntry *e = &rave_resource_table[i];
-		if (e->type == kRaveResourceTexture &&
-			e->pixmap_mac_addr == pixmapAddr) {
-			return e;
-		}
-	}
-	return NULL;
-}
-
-/*
- *  Q3Pixmap_Set_Image intercept callback.
- *
- *  Synchronously copies `byteCount` bytes from `srcHostAddr` into the
- *  cpu_pixel_data buffer of the RAVE texture tracking `pixmapAddr`,
- *  bounded by the entry's cpu_pixel_data_size. Marks the entry as
- *  `cpu_pixel_data_is_authoritative` so the subsequent
- *  RaveRealizeDeferredTexture / RaveRefreshTextureFromPixmap calls
- *  read from cpu_pixel_data instead of pixmap_mac_addr.
- *
- *  If no RAVE texture tracks this pixmap address, returns silently -
- *  most Q3Pixmap_Set_Image calls are unrelated to any RAVE texture
- *  (e.g. Q3Pixmaps backing 2D PICT draws, not 3D sprite textures),
- *  and we must not log-spam or stall in those cases.
- *
- *  Thread-safety: inherits the single-threaded RAVE dispatch invariant.
- *  The FindLibSymbol-based activation hook (deferred to a follow-up)
- *  runs on the emulated PPC
- *  thread, same as RAVE dispatch, so no additional locking is needed.
- */
-void NativeHookQ3PixmapSetImage(uint32_t pixmapAddr,
-								 uint32_t srcHostAddr,
-								 uint32_t byteCount)
-{
-	RaveResourceEntry *entry = RaveFindTextureByPixmapAddr(pixmapAddr);
-	if (!entry) {
-		// Not a RAVE-tracked pixmap - unrelated Q3Pixmap_Set_Image call.
-		// Silent return; must not log-spam.
-		return;
-	}
-	if (!entry->cpu_pixel_data || entry->cpu_pixel_data_size == 0) {
-		// Entry exists but has no cpu_pixel_data buffer (Mac_sysalloc
-		// failed at TextureNew time). Defensive: fall back to the
-		// pixmap_mac_addr path by leaving the flag unset.
-		RAVE_LOG("Q3Pixmap_Set_Image: entry has no cpu_pixel_data buffer; "
-				 "pixmap=0x%08x", pixmapAddr);
-		return;
-	}
-
-	// Bound the copy by our cpu_pixel_data buffer size.
-	uint32_t copyBytes = byteCount;
-	if (copyBytes > entry->cpu_pixel_data_size) {
-		copyBytes = entry->cpu_pixel_data_size;
-	}
-
-	// Copy src -> cpu_pixel_data. srcHostAddr is a Mac address;
-	// Mac2HostAddr resolves it to a host pointer.
-	memcpy(entry->cpu_pixel_data, Mac2HostAddr(srcHostAddr), copyBytes);
-
-	entry->cpu_pixel_data_is_authoritative = true;
-
-	RAVE_LOG("Q3Pixmap_Set_Image intercept: pixmap=0x%08x src=0x%08x "
-			 "bytes=%u (bounded=%u) -> cpu_pixel_data_is_authoritative=true",
-			 pixmapAddr, srcHostAddr, byteCount, copyBytes);
-}
-
-/*
  *  Pixel format conversion functions
  *
  *  Convert from Mac big-endian pixel data to BGRA8 (Metal native format).
@@ -3391,12 +3312,15 @@ void RaveUninstallHooks(void)
  *  (RaveRegisterResourceHandlers) are idempotent and intentionally left in
  *  place - they carry no guest state.
  */
+extern void RaveResetContextsForReboot(void);
+
 void RaveResetForReboot(void)
 {
 	QD3D_INIT_LOG("RaveResetForReboot: registered=%d hooksInstalled=%d",
 				  rave_registered, rave_hooks_installed);
 	if (rave_hooks_installed)
 		RaveUninstallHooks();
+	RaveResetContextsForReboot();
 	for (int i = 0; i < RAVE_MAX_RESOURCES; i++) {
 		RaveResourceEntry *entry = &rave_resource_table[i];
 		if (entry->type == kRaveResourceFree)
@@ -3473,8 +3397,11 @@ int32_t NativeATITextureUpdate(uint32_t flags, uint32_t pixelType, uint32_t imag
 	}
 
 	// Convert pixels to BGRA32 using existing infrastructure
-	uint32_t bgra_row_bytes = width * 4;
-	uint8_t *bgra_data = new uint8_t[bgra_row_bytes * height];
+	if (width == 0 || height == 0 || width > 16384 || height > 16384)
+		return kQAError;
+	const uint32_t bgra_row_bytes = width * 4u;
+	const size_t bgra_bytes = (size_t)bgra_row_bytes * (size_t)height;
+	uint8_t *bgra_data = new uint8_t[bgra_bytes];
 
 	bool converted = ConvertPixels(effectivePixelType, pixelBuffer, bgra_data, width, height, rowBytes);
 	if (!converted) {

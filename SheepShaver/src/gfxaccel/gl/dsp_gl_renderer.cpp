@@ -151,26 +151,6 @@ bool DSpAllocateBackBuffer(struct DSpContextPrivate *ctx,
 	return true;
 }
 
-void DSpReleaseBackBufferNow(DSpContextPrivate *ctx)
-{
-	if (!ctx) return;
-	if (ctx->back_texture && SharedMetalDevice()) {
-		GLuint tex = (GLuint)(uintptr_t)ctx->back_texture;
-		glDeleteTextures(1, &tex);
-	}
-	if (ctx->back_buffer) {
-		gfxaccel_resources_clear_buffer_owner(ctx->back_buffer);
-		gfxaccel_resources_heap_mm_free_buffer(kHeapEngineDSp, ctx->back_buffer);
-		ctx->back_buffer = NULL;
-	}
-	ctx->back_texture = NULL;
-	DSpReleaseBackBufferStaging(ctx);
-	ctx->cgrafptr_mac_addr = 0;
-	ctx->front_cgrafptr_mac_addr = 0;
-	ctx->front_pixmap_mac_addr = 0;
-	ctx->front_pixmap_handle_mac_addr = 0;
-}
-
 uint32_t DSpGetBackBufferCGrafPtr(DSpContextPrivate *ctx)
 {
 	if (!ctx || !ctx->back_buffer) return 0;
@@ -317,9 +297,22 @@ bool DSpAllocAltBufferBacking(DSpAltBufferRecord *rec,
 	rec->height = h;
 	return true;
 }
-void DSpContextPrivateReleaseBackBufferVariables(void** texture,void** buffer)
+void DSpContextPrivateReleaseBackBufferVariables(void** texture, void** buffer)
 {
+	if (texture && *texture) {
+		if (SharedMetalDevice()) {
+			GLuint tex = (GLuint)(uintptr_t)(*texture);
+			glDeleteTextures(1, &tex);
+		}
+		*texture = NULL;
+	}
+	if (buffer && *buffer) {
+		gfxaccel_resources_heap_mm_free_buffer(kHeapEngineDSp, *buffer);
+		*buffer = NULL;
+	}
 }
 void DSpContextPrivateReleaseBackBuffer(DSpContextPrivate* ctx)
 {
+	if (!ctx) return;
+	DSpContextPrivateReleaseBackBufferVariables(&ctx->back_texture, &ctx->back_buffer);
 }

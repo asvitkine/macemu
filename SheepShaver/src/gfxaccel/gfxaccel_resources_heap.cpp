@@ -30,9 +30,6 @@
 
 #include <cstdio>
 #include <cstring>
-#include <map>
-#include <deque>
-#include <vector>
 
 // Forward-declared helpers implemented in gfxaccel_resources_heap.mm.
 // Keeping them extern "C" so the linker resolves cross-file without
@@ -43,7 +40,6 @@ extern "C" void *gfxaccel_resources_heap_mm_get(uint32_t heap_id);
 extern "C" void *gfxaccel_resources_heap_mm_alloc_buffer(uint32_t heap_id,
 														  uint32_t length,
 														  uint32_t options);
-extern "C" void gfxaccel_resources_heap_mm_lru_purge(void);
 extern "C" uint64_t gfxaccel_resources_heap_mm_reset(uint32_t heap_id);
 extern "C" void gfxaccel_resources_heap_mm_note_allocation_released(uint32_t heap_id);
 extern "C" uint32_t gfxaccel_resources_heap_mm_live_allocation_count(uint32_t heap_id);
@@ -148,9 +144,6 @@ extern "C" void gfxaccel_resources_heap_shutdown(void)
 	// gfxaccel_resources unsubscribe precedent.
 	(void)dmc_unsubscribe(s_heap_reset_subscriber.name);
 
-	// Clear PSO cache (Tier 2 eviction -- release all cached PSOs).
-	gfxaccel_heap_pso_cache_clear();
-
 	// Release Metal-side heaps.
 	gfxaccel_resources_heap_mm_shutdown();
 
@@ -211,18 +204,5 @@ extern "C" uint32_t gfxaccel_resources_heap_live_allocation_count(uint32_t heap_
 		return 0;
 	}
 	return gfxaccel_resources_heap_mm_live_allocation_count(heap_id);
-}
-
-// ---------------------------------------------------------------------------
-// Public API - Eviction pipeline
-// ---------------------------------------------------------------------------
-
-extern "C" void gfxaccel_heap_pso_cache_clear(void)
-{
-}
-
-extern "C" void gfxaccel_heap_lru_purge_volatile(void)
-{
-	gfxaccel_resources_heap_mm_lru_purge();
 }
 

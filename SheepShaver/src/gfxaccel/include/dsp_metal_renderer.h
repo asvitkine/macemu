@@ -48,7 +48,6 @@ extern bool DSpAllocateBackBuffer(struct DSpContextPrivate *ctx,
  *  flight; the normal Release path uses the VBL-bounded queue via
  *  DSpQueueReleaseAtVBL in dsp_draw_context.mm.
  */
-extern void DSpReleaseBackBufferNow(struct DSpContextPrivate *ctx);
 extern void DSpReleaseBackBufferStaging(struct DSpContextPrivate *ctx);
 
 /*

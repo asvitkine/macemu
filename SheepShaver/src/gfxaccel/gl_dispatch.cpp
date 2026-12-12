@@ -1013,7 +1013,7 @@ uint32_t GLDispatch(uint32_t r3, uint32_t r4, uint32_t r5, uint32_t r6,
 		case GL_SUB_ALPHA_FUNC:
 			NativeGLAlphaFunc(gl_current_context, r3, float_arg(float_bits, 0));
 			return 0;
-		case GL_SUB_ARE_TEXTURES_RESIDENT: NativeGLAreTexturesResident(gl_current_context, (int32_t)r3, r4, r5); return 0;
+		case GL_SUB_ARE_TEXTURES_RESIDENT: NativeGLAreTexturesResident(gl_current_context, (int32_t)r3, r4, r5); return ((int32_t)r3 > 0 && r5 != 0) ? 1 : 0;
 		case GL_SUB_ARRAY_ELEMENT: NativeGLArrayElement(gl_current_context, (int32_t)r3); return 0;
 		case GL_SUB_BEGIN:
 			NativeGLBegin(gl_current_context, r3);

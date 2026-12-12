@@ -73,6 +73,24 @@ static void FreeContextHandle(uint32_t handle)
 	}
 }
 
+extern void RaveReleaseMetalResourcesForReboot(RaveDrawPrivate *priv);
+extern void RaveResetRendererForReboot(void);
+
+void RaveResetContextsForReboot(void)
+{
+	for (int i = 0; i < RAVE_MAX_CONTEXTS; i++) {
+		RaveDrawPrivate *ctx = context_table[i];
+		if (ctx != NULL) {
+			RaveReleaseMetalResourcesForReboot(ctx);
+			delete ctx;
+			context_table[i] = NULL;
+		}
+	}
+	rave_context_count = 0;
+	rave_current_draw_context_addr = 0;
+	RaveResetRendererForReboot();
+}
+
 static uint32_t GDeviceDrawBufferPixelType(uint32_t gdeviceH)
 {
 	const uint32_t kRGB16 = 1;

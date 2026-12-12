@@ -39,7 +39,7 @@
 #include "serial.h"
 #include "ether.h"
 #include "timer.h"
-#if (defined(ENABLE_GFXACCEL) && defined(SHEEPSHAVER)) || TARGET_OS_IPHONE
+#if defined(ENABLE_GFXACCEL) && defined(SHEEPSHAVER)
 #include "rave_engine.h"
 #include "gl_engine.h"
 #include "dsp_engine.h"
@@ -1190,8 +1190,7 @@ void sheepshaver_cpu::execute_native_op(uint32 selector)
 		named_check_load_invoc(gpr(3), gpr(4), gpr(5));
 		break;
 	case NATIVE_RAVE_DISPATCH: {
-#if !(defined(ENABLE_GFXACCEL) && defined(SHEEPSHAVER)) \
-		&& (!defined(TARGET_OS_IPHONE) || !TARGET_OS_IPHONE)
+#if !(defined(ENABLE_GFXACCEL) && defined(SHEEPSHAVER))
 		gpr(3) = (uint32)-1;
 		break;
 #else
@@ -1221,8 +1220,7 @@ void sheepshaver_cpu::execute_native_op(uint32 selector)
 #endif
 	}
 	case NATIVE_OPENGL_DISPATCH: {
-#if !(defined(ENABLE_GFXACCEL) && defined(SHEEPSHAVER)) \
-		&& (!defined(TARGET_OS_IPHONE) || !TARGET_OS_IPHONE)
+#if !(defined(ENABLE_GFXACCEL) && defined(SHEEPSHAVER))
 		gpr(3) = (uint32)-1;
 		break;
 #else
@@ -1238,7 +1236,9 @@ void sheepshaver_cpu::execute_native_op(uint32 selector)
 		if (dt_flag) {
 			arg_r3 = gpr(4);  arg_r4 = gpr(5);  arg_r5 = gpr(6);
 			arg_r6 = gpr(7);  arg_r7 = gpr(8);  arg_r8 = gpr(9);
-			arg_r9 = gpr(10); arg_r10 = 0;
+			arg_r9 = gpr(10);
+			arg_r10 = (saved_sp >= RAMBase && saved_sp + 60 <= RAMBase + RAMSize)
+				? ReadMacInt32(saved_sp + 56) : 0;
 		} else {
 			arg_r3 = gpr(3);  arg_r4 = gpr(4);  arg_r5 = gpr(5);
 			arg_r6 = gpr(6);  arg_r7 = gpr(7);  arg_r8 = gpr(8);
@@ -1273,8 +1273,7 @@ void sheepshaver_cpu::execute_native_op(uint32 selector)
 #endif
 	}
 	case NATIVE_DSP_DISPATCH: {
-#if !(defined(ENABLE_GFXACCEL) && defined(SHEEPSHAVER)) \
-		&& (!defined(TARGET_OS_IPHONE) || !TARGET_OS_IPHONE)
+#if !(defined(ENABLE_GFXACCEL) && defined(SHEEPSHAVER))
 		gpr(3) = (uint32)-1;
 		break;
 #else
@@ -1298,8 +1297,7 @@ void sheepshaver_cpu::execute_native_op(uint32 selector)
 #endif
 	}
 	case NATIVE_GLIDE_DISPATCH: {
-#if !(defined(ENABLE_GFXACCEL) && defined(SHEEPSHAVER)) \
-		|| (TARGET_OS_IPHONE)
+#if !(defined(ENABLE_GFXACCEL) && defined(SHEEPSHAVER))
 		gpr(3) = (uint32)-1;
 		break;
 #else
