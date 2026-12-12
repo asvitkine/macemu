@@ -630,46 +630,6 @@ static inline uae_u32 sparc_v8_flag_addx_8(flag_struct *flags, uae_u32 src, uae_
 	return value;
 }
 
-#if 0
-VERY SLOW...
-static inline uae_u32 sparc_v8_flag_addx_8(flag_struct *flags, uae_u32 src, uae_u32 dst)
-{
-	uae_u32 value;
-	__asm__	("\n"
-		"	sll		%2, 24, %%o0\n"
-		"	sll		%3, 24, %%o1\n"
-		"	addcc	%%o0, %%o1, %%o0\n"
-		"	addx	%%g0, %%g0, %%o1	! X,C flags\n"
-		"	bvs,a	.+8\n"
-		"	or		%%o1, 0x02, %%o1	! V flag\n"
-		"	ldub	[%1 + 1], %%o2\n"
-		"	subcc	%%g0, %%o2, %%g0\n"
-		"	addx	%%g0, %%g0, %%o2\n"
-		"	sll		%%o2, 24, %%o2\n"
-		"	addcc	%%o0, %%o2, %%o0\n"
-		"	srl		%%o0, 24, %0\n"
-		"	addx	%%g0, %%g0, %%o2\n"
-		"	or		%%o1, %%o2, %%o1	! update X,C flags\n"
-		"	bl,a	.+8\n"
-		"	or		%%o1, 0x08, %%o1	! N flag\n"
-		"	ldub	[%1], %%o0			! retrieve the old NZVC flags (XXX)\n"
-		"	bvs,a	.+8\n"
-		"	or		%%o1, 0x02, %%o1	! update V flag\n"
-		"	and		%%o0, 0x04, %%o0	! (XXX) but keep only Z flag\n"
-		"	and		%%o1, 1, %%o2		! keep C flag in %%o2\n"
-		"	bnz,a	.+8\n"
-		"	or		%%g0, %%g0, %%o0	! Z flag cleared if non-zero result\n"
-		"	stb		%%o2, [%1 + 1]		! store the X flag\n"
-		"	or		%%o1, %%o0, %%o1\n"
-		"	stb		%%o1, [%1]\n"
-	:	"=&r" (value)
-	:	"r" (flags), "r" (dst), "r" (src)
-	:	"cc", "o0", "o1", "o2"
-	);
-	return value;
-}
-#endif
-
 static inline uae_u32 sparc_v8_flag_addx_32(flag_struct *flags, uae_u32 src, uae_u32 dst)
 {
 	uae_u32 value;
@@ -833,31 +793,6 @@ static inline void sparc_v9_flag_cmp_32(flag_struct *flags, uae_u32 src, uae_u32
 {
 	__asm__	("\n"
 		"	subcc	%1, %2, %%g0\n"
-#if 0
-		"	subcc	%1, %2, %%o1\n"
-		"	srl		%%o1, 31, %%o0\n"
-		"	sll		%%o0, 3, %%o0\n"
-		"	addx	%%o0, %%g0, %%o0\n"
-		"	bvs,a	.+8\n"
-		"	or		%%o0, 0x02, %%o0\n"
-		"	subcc	%%g0, %%o1, %%g0\n"
-		"	addx	%%g0, 7, %%o1\n"
-		"	and		%%o1, 0x04, %%o1\n"
-		"	or		%%o0, %%o1, %%o0\n"
-#endif
-#if 0
-		"	subcc	%1, %2, %%o1\n"
-		"	srl		%%o1, 31, %%o0\n"
-		"	sll		%%o0, 3, %%o0\n"
-		"	addx	%%o0, %%g0, %%o0\n"
-		"	bvs,pt,a	.+8\n"
-		"	or		%%o0, 0x02, %%o0\n"
-		"	subcc	%%g0, %%o1, %%g0\n"
-		"	addx	%%g0, 7, %%o1\n"
-		"	and		%%o1, 0x04, %%o1\n"
-		"	or		%%o0, %%o1, %%o0\n"
-		"	stb		%%o0, [%0]\n"
-#endif
 		"	rd		%%ccr, %%o0\n"
 		"	stb		%%o0, [%0]\n"
 	:	/* no outputs */
@@ -866,7 +801,6 @@ static inline void sparc_v9_flag_cmp_32(flag_struct *flags, uae_u32 src, uae_u32
 	);
 }
 
-#if 1
 static inline void sparc_v9_flag_test_8(flag_struct *flags, uae_u32 val)
 {
 	__asm__	("\n"
@@ -904,69 +838,6 @@ static inline void sparc_v9_flag_test_32(flag_struct *flags, uae_u32 val)
 	:	"cc", "o0"
 	);
 }
-#else
-static inline void sparc_v9_flag_test_8(flag_struct *flags, uae_u32 val)
-{
-	__asm__	("\n"
-		"	sll		%1, 24, %%o0\n"
-		"	subcc	%%o0, %%g0, %%o1\n"
-		"	srl		%%o1, 31, %%o0\n"
-		"	sll		%%o0, 3, %%o0\n"
-		"	addx	%%o0, %%g0, %%o0\n"
-		"	bvs,a	.+8\n"
-		"	or		%%o0, 0x02, %%o0\n"
-		"	subcc	%%g0, %%o1, %%g0\n"
-		"	addx	%%g0, 7, %%o1\n"
-		"	and		%%o1, 0x04, %%o1\n"
-		"	or		%%o0, %%o1, %%o0\n"
-		"	stb		%%o0, [%0]\n"
-	:	/* no outputs */
-	:	"r" (flags), "r" (val)
-	:	"cc", "o0", "o1"
-	);
-}
-
-static inline void sparc_v9_flag_test_16(flag_struct *flags, uae_u32 val)
-{
-	__asm__	("\n"
-		"	sll		%1, 16, %%o0\n"
-		"	subcc	%%o0, %%g0, %%o1\n"
-		"	srl		%%o1, 31, %%o0\n"
-		"	sll		%%o0, 3, %%o0\n"
-		"	addx	%%o0, %%g0, %%o0\n"
-		"	bvs,a	.+8\n"
-		"	or		%%o0, 0x02, %%o0\n"
-		"	subcc	%%g0, %%o1, %%g0\n"
-		"	addx	%%g0, 7, %%o1\n"
-		"	and		%%o1, 0x04, %%o1\n"
-		"	or		%%o0, %%o1, %%o0\n"
-		"	stb		%%o0, [%0]\n"
-	:	/* no outputs */
-	:	"r" (flags), "r" (val)
-	:	"cc", "o0", "o1"
-	);
-}
-
-static inline void sparc_v9_flag_test_32(flag_struct *flags, uae_u32 val)
-{
-	__asm__	("\n"
-		"	subcc	%1, %%g0, %%o1\n"
-		"	srl		%%o1, 31, %%o0\n"
-		"	sll		%%o0, 3, %%o0\n"
-		"	addx	%%o0, %%g0, %%o0\n"
-		"	bvs,a	.+8\n"
-		"	or		%%o0, 0x02, %%o0\n"
-		"	subcc	%%g0, %%o1, %%g0\n"
-		"	addx	%%g0, 7, %%o1\n"
-		"	and		%%o1, 0x04, %%o1\n"
-		"	or		%%o0, %%o1, %%o0\n"
-		"	stb		%%o0, [%0]\n"
-	:	/* no outputs */
-	:	"r" (flags), "r" (val)
-	:	"cc", "o0", "o1"
-	);
-}
-#endif
 
 static inline uae_u32 sparc_v9_flag_addx_8(flag_struct *flags, uae_u32 src, uae_u32 dst)
 {
