@@ -794,9 +794,11 @@ int main(int argc, char **argv)
 			usage(argv[0]);
 #ifndef USE_SDL_VIDEO
 		} else if (strcmp(argv[i], "--display") == 0) {
-			i++;
-			if (i < argc)
+			argv[i++] = NULL;
+			if (i < argc) {
 				x_display_name = strdup(argv[i]);
+				argv[i] = NULL;
+			}
 #endif
 		} else if (strcmp(argv[i], "--config") == 0) {
 			argv[i++] = NULL;
@@ -2304,9 +2306,11 @@ void SheepMem::Exit(void)
 void ErrorAlert(const char *text)
 {
 	printf(GetString(STR_SHELL_ERROR_PREFIX), text);
-#if defined(USE_SDL) && defined(USE_SDL_VIDEO) && SDL_VERSION_ATLEAST(2, 0, 0)
+#if defined(USE_SDL) && defined(USE_SDL_VIDEO)
+#if SDL_VERSION_ATLEAST(2, 0, 0)
 	VideoQuitFullScreen();
 	SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, GetString(STR_ERROR_ALERT_TITLE), text, NULL);
+#endif
 #endif
 }
 
@@ -2318,8 +2322,10 @@ void ErrorAlert(const char *text)
 void WarningAlert(const char *text)
 {
 	printf(GetString(STR_SHELL_WARNING_PREFIX), text);
-#if defined(USE_SDL) && defined(USE_SDL_VIDEO) && SDL_VERSION_ATLEAST(2, 0, 0)
+#if defined(USE_SDL) && defined(USE_SDL_VIDEO)
+#if SDL_VERSION_ATLEAST(2, 0, 0)
 	SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, GetString(STR_WARNING_ALERT_TITLE), text, NULL);
+#endif
 #endif
 }
 
