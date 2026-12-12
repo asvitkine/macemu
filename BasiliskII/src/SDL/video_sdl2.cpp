@@ -1051,6 +1051,7 @@ void driver_base::init()
 	switch (VIDEO_MODE_DEPTH) {
 		case VIDEO_DEPTH_16BIT: pitch <<= 1; break;
 		case VIDEO_DEPTH_32BIT: pitch <<= 2; break;
+		default: break;
 	}
 		
 	int aligned_height = (VIDEO_MODE_Y + 15) & ~15;

@@ -1529,14 +1529,16 @@ dnl Mandrake: gcc-2.96 >= 0.59mdk, gcc-3.0.1 >= 0.1mdk
 dnl Red Hat : gcc-2.96 >= 89, gcc-3.0 >= 1
 if [[ "x$HAVE_GCC27" = "xyes" -a "x$HAVE_ICC" = "xno" ]]; then
   SAVED_CXXFLAGS="$CXXFLAGS"
-  CXXFLAGS="$CXXFLAGS -fno-merge-constants"
+  CXXFLAGS="$CXXFLAGS -fno-merge-constants -Werror"
   AC_CACHE_CHECK([whether GCC supports constants merging], ac_cv_gcc_constants_merging, [
     AC_LANG_SAVE
     AC_LANG_CPLUSPLUS
     AC_TRY_COMPILE([],[],[ac_cv_gcc_constants_merging=yes],[ac_cv_gcc_constants_merging=no])
     AC_LANG_RESTORE
   ])
-  if [[ "x$ac_cv_gcc_constants_merging" != "xyes" ]]; then
+  if [[ "x$ac_cv_gcc_constants_merging" = "xyes" ]]; then
+    CXXFLAGS="$SAVED_CXXFLAGS -fno-merge-constants"
+  else
     CXXFLAGS="$SAVED_CXXFLAGS"
   fi
 fi
@@ -1545,14 +1547,16 @@ dnl Store motion was introduced in 3.3-hammer branch and any gcc >= 3.4
 dnl However, there are some corner cases exposed on x86-64
 if [[ "x$HAVE_GCC27" = "xyes" -a "x$HAVE_ICC" = "xno" ]]; then
   SAVED_CXXFLAGS="$CXXFLAGS"
-  CXXFLAGS="$CXXFLAGS -fno-gcse-sm"
+  CXXFLAGS="$CXXFLAGS -fno-gcse-sm -Werror"
   AC_CACHE_CHECK([whether GCC supports store motion], ac_cv_gcc_store_motion, [
     AC_LANG_SAVE
     AC_LANG_CPLUSPLUS
     AC_TRY_COMPILE([],[],[ac_cv_gcc_store_motion=yes],[ac_cv_gcc_store_motion=no])
     AC_LANG_RESTORE
   ])
-  if [[ "x$ac_cv_gcc_store_motion" != "xyes" ]]; then
+  if [[ "x$ac_cv_gcc_store_motion" = "xyes" ]]; then
+    CXXFLAGS="$SAVED_CXXFLAGS -fno-gcse-sm"
+  else
     CXXFLAGS="$SAVED_CXXFLAGS"
   fi
 fi

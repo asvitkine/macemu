@@ -1506,7 +1506,7 @@ void m68k_dumpstate (uaecptr *nextpc)
 			regs.usp,regs.isp,regs.msp,regs.vbr);
 	printf ("T=%d%d S=%d M=%d X=%ld N=%ld Z=%ld V=%ld C=%ld IMASK=%d\n",
 			regs.t1, regs.t0, regs.s, regs.m,
-			GET_XFLG, GET_NFLG, GET_ZFLG, GET_VFLG, GET_CFLG, regs.intmask);
+			(long)GET_XFLG, (long)GET_NFLG, (long)GET_ZFLG, (long)GET_VFLG, (long)GET_CFLG, regs.intmask);
 
 	fpu_dump_registers();
 	fpu_dump_flags();
