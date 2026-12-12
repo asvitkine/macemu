@@ -171,19 +171,16 @@ static void *media_poll_func(void *)
 {
 	media_poll_loop = CFRunLoopGetCurrent();
 
-	mach_port_t masterPort;
 	kern_return_t kernResult;
 	CFMutableDictionaryRef matchingDictionary;
 	CFRunLoopSourceRef loopSource = NULL;
 	CFRunLoopSourceRef dummySource = NULL;
 
-	if ((kernResult = IOMasterPort(bootstrap_port, &masterPort)) != KERN_SUCCESS)
-		fprintf(stderr, "IOMasterPort() returned %d\n", kernResult);
-	else if ((matchingDictionary = IOServiceMatching(kIOCDMediaClass)) == NULL)
+	if ((matchingDictionary = IOServiceMatching(kIOCDMediaClass)) == NULL)
 		fprintf(stderr, "IOServiceMatching() returned a NULL dictionary\n");
 	else {
 		matchingDictionary = (CFMutableDictionaryRef)CFRetain(matchingDictionary);
-		IONotificationPortRef notificationPort = IONotificationPortCreate(kIOMasterPortDefault);
+		IONotificationPortRef notificationPort = IONotificationPortCreate(MACH_PORT_NULL);
 		loopSource = IONotificationPortGetRunLoopSource(notificationPort);
 		CFRunLoopAddSource(media_poll_loop, loopSource, kCFRunLoopDefaultMode);
 
@@ -225,14 +222,9 @@ static void *media_poll_func(void *)
 
 void DarwinAddFloppyPrefs(void)
 {
-	mach_port_t				masterPort;		// The way to talk to the kernel
 	io_iterator_t			allFloppies;	// List of possible floppys
 	CFMutableDictionaryRef	classesToMatch;
 	io_object_t				nextFloppy;
-
-
-	if ( IOMasterPort(MACH_PORT_NULL, &masterPort) != KERN_SUCCESS )
-		bug("IOMasterPort failed. Won't be able to do anything with floppy drives\n");
 
 
 	// This selects all partitions of all disks
@@ -248,7 +240,7 @@ void DarwinAddFloppyPrefs(void)
 							 CFSTR(kIOMediaEjectableKey), kCFBooleanTrue); 
 	}
 
-	if ( IOServiceGetMatchingServices(masterPort,
+	if ( IOServiceGetMatchingServices(MACH_PORT_NULL,
 									  classesToMatch, &allFloppies) != KERN_SUCCESS )
 	{
 		D(bug("IOServiceGetMatchingServices failed. No removable drives found?\n"));
@@ -300,14 +292,9 @@ void DarwinAddFloppyPrefs(void)
 
 void DarwinAddSerialPrefs(void)
 {
-	mach_port_t				masterPort;		// The way to talk to the kernel
 	io_iterator_t			allModems;		// List of modems on the system
 	CFMutableDictionaryRef	classesToMatch;
 	io_object_t				nextModem;
-
-
-	if ( IOMasterPort(MACH_PORT_NULL, &masterPort) != KERN_SUCCESS )
-		bug("IOMasterPort failed. Won't be able to do anything with modems\n");
 
 
     // Serial devices are instances of class IOSerialBSDClient
@@ -325,7 +312,7 @@ void DarwinAddSerialPrefs(void)
         // This will find built-in and USB modems, but not serial modems.
 	}
 
-	if ( IOServiceGetMatchingServices(masterPort,
+	if ( IOServiceGetMatchingServices(MACH_PORT_NULL,
 									  classesToMatch, &allModems) != KERN_SUCCESS )
 	{
 		D(bug("IOServiceGetMatchingServices failed. No modems found?\n"));
