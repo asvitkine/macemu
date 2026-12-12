@@ -339,21 +339,11 @@ extern void m68k_execute(void);
 extern void m68k_compile_execute(void);
 #endif
 extern void cpu_do_check_ticks(void);
-#ifdef USE_CPU_EMUL_SERVICES
-extern int32 emulated_ticks;
-
-static inline void cpu_check_ticks(void)
-{
-	if (--emulated_ticks <= 0)
-		cpu_do_check_ticks();
-}
-#else
 extern uint16 emulated_ticks;
 static inline void cpu_check_ticks(void)
 {
 	if (!++emulated_ticks)
 		cpu_do_check_ticks();
 }
-#endif
  
 #endif /* NEWCPU_H */

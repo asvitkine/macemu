@@ -6685,15 +6685,6 @@ static void compile_block(cpu_history* pc_hist, int blocklen)
 	    init_comp();
 	    was_comp=1;
 
-#ifdef USE_CPU_EMUL_SERVICES
-	    raw_sub_l_mi((uintptr)&emulated_ticks,blocklen);
-	    raw_jcc_b_oponly(NATIVE_CC_GT);
-	    uae_s8 *branchadd=(uae_s8*)get_target();
-	    emit_byte(0);
-	    raw_call((uintptr)cpu_do_check_ticks);
-	    *branchadd=(uintptr)get_target()-((uintptr)branchadd+1);
-#endif
-
 #if JIT_DEBUG
 		if (JITDebug) {
 			raw_mov_l_mi((uintptr)&last_regs_pc_p,(uintptr)pc_hist[0].location);

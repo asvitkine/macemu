@@ -122,9 +122,6 @@
 #ifdef HAVE_PTHREADS
 #define USE_PTHREADS_SERVICES
 #endif
-#ifdef USE_CPU_EMUL_SERVICES
-#undef USE_PTHREADS_SERVICES
-#endif
 
 
 /* Data types */
