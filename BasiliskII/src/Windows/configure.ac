@@ -50,7 +50,7 @@ AC_ARG_ENABLE(addressing,
 ])
 
 AC_ARG_WITH(sdl3,            [  --with-sdl3             use SDL 3.x, rather than SDL 2.x [default=no]], [WANT_SDL_VERSION_MAJOR=3], [WANT_SDL_VERSION_MAJOR=2])
-AC_ARG_ENABLE(imgui,         [  --enable-imgui          use Dear ImGui preferences editor (requires SDL2 or SDL3) [default=no]], [WANT_IMGUI=$enableval], [WANT_IMGUI=no])
+AC_ARG_ENABLE(imgui,         [  --enable-imgui          use Dear ImGui preferences editor (requires SDL2 or SDL3) [default=yes]], [WANT_IMGUI=$enableval], [WANT_IMGUI=yes])
 
 dnl Canonical system information.
 AC_CANONICAL_HOST
@@ -86,7 +86,7 @@ if [[ "x$WANT_IMGUI" = "xyes" ]]; then
   if [[ "$WANT_SDL_VERSION_MAJOR" != "3" -a "$WANT_SDL_VERSION_MAJOR" != "2" ]]; then
     AC_MSG_ERROR([--enable-imgui requires SDL2 or SDL3.])
   fi
-  CXXFLAGS="$CXXFLAGS -std=c++17 -DNOMINMAX"
+  CXXFLAGS="$CXXFLAGS -std=gnu++17 -DNOMINMAX"
   AC_DEFINE(ENABLE_IMGUI, 1, [Define if using Dear ImGui preferences editor.])
   PREFS_EDITOR_SRCS="../SDL/prefs_editor_imgui.cpp ../SDL/imgui_prefs_ui.cpp ../third_party/imgui/imgui.cpp ../third_party/imgui/imgui_draw.cpp ../third_party/imgui/imgui_tables.cpp ../third_party/imgui/imgui_widgets.cpp ../third_party/imgui/misc/cpp/imgui_stdlib.cpp"
   LIBS="$LIBS -lshell32"

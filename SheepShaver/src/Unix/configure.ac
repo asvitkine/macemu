@@ -36,7 +36,7 @@ AC_ARG_ENABLE(xf86-dga,     [  --enable-xf86-dga       use the XFree86 DGA exten
 AC_ARG_ENABLE(xf86-vidmode, [  --enable-xf86-vidmode   use the XFree86 VidMode extension [default=yes]], [WANT_XF86_VIDMODE=$enableval], [WANT_XF86_VIDMODE=yes])
 AC_ARG_ENABLE(vosf,         [  --enable-vosf           enable video on SEGV signals [default=no]], [WANT_VOSF=$enableval], [WANT_VOSF=no])
 AC_ARG_WITH(esd,            [  --with-esd              support ESD for sound under Linux/FreeBSD [default=yes]], [WANT_ESD=$withval], [WANT_ESD=yes])
-AC_ARG_ENABLE(imgui,        [  --enable-imgui          use Dear ImGui preferences editor (requires SDL2 or SDL3) [default=no]], [WANT_IMGUI=$enableval], [WANT_IMGUI=no])
+AC_ARG_ENABLE(imgui,        [  --enable-imgui          use Dear ImGui preferences editor (requires SDL2 or SDL3) [default=auto]], [WANT_IMGUI=$enableval], [WANT_IMGUI=auto])
 AC_ARG_WITH(mon,            [  --with-mon              use mon as debugger [default=yes]], [WANT_MON=$withval], [WANT_MON=no])
 AC_ARG_WITH(dgcc,           [  --with-dgcc=COMPILER    use C++ COMPILER to compile synthetic opcodes or 'precompiled'], [DYNGEN_CC=$withval], [DYNGEN_CC=precompiled])
 
@@ -332,14 +332,15 @@ if [[ "x$WANT_XF86_VIDMODE" = "xyes" ]]; then
   ])
 fi
 
-# Check for pkg-config macro, thanks to rdiez
-m4_ifndef([PKG_PROG_PKG_CONFIG], [m4_fatal(
-    [The PKG_PROG_PKG_CONFIG macro is not available. You need to install pkg-config.]
-)])
-PKG_PROG_PKG_CONFIG
-
 dnl We use Dear ImGui (SDL3 or SDL2) if enabled.
 UISRCS=../dummy/prefs_editor_dummy.cpp
+if [[ "x$WANT_IMGUI" = "xauto" ]]; then
+  if [[ "x$WANT_SDL_VIDEO" = "xyes" -a \( "$WANT_SDL_VERSION_MAJOR" = "3" -o "$WANT_SDL_VERSION_MAJOR" = "2" \) ]]; then
+    WANT_IMGUI=yes
+  else
+    WANT_IMGUI=no
+  fi
+fi
 if [[ "x$WANT_IMGUI" = "xyes" ]]; then
   if [[ "x$WANT_SDL_VIDEO" != "xyes" -o \( "$WANT_SDL_VERSION_MAJOR" != "3" -a "$WANT_SDL_VERSION_MAJOR" != "2" \) ]]; then
     AC_MSG_ERROR([--enable-imgui requires SDL2 or SDL3 video enabled.])

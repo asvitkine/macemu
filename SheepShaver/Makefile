@@ -73,7 +73,7 @@ links:
 	       Unix/semaphore.h Unix/posix_sem.cpp Unix/config.sub Unix/config.guess Unix/m4 \
 	       Unix/keycodes Unix/tunconfig Unix/clip_unix.cpp Unix/Irix/audio_irix.cpp \
 	       Unix/Linux/scsi_linux.cpp Unix/Linux/NetDriver Unix/ether_unix.cpp \
-	       Unix/rpc.h Unix/rpc_unix.cpp Unix/ldscripts \
+	       Unix/ldscripts \
 	       Unix/tinyxml2.h Unix/tinyxml2.cpp Unix/disk_unix.h \
 	       Unix/disk_sparsebundle.cpp \
 	       Unix/Darwin/pagezero.c Unix/Darwin/testlmem.sh \
@@ -92,7 +92,6 @@ links:
 	       Windows/util_windows.h Windows/xpram_windows.cpp \
 	       Windows/serial_windows.cpp Windows/router Windows/b2ether \
 	       Windows/ether_windows.h Windows/ether_windows.cpp \
-	       Windows/serial_windows.cpp \
 	       uae_cpu/compiler/codegen_x86.h'; \
 	PREFIX="../"; case $(B2_TOPDIR) in /*) PREFIX="";; esac; \
 	for i in $$list; do \

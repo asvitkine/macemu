@@ -87,7 +87,6 @@ using std::string;
 #include "main.h"
 #include "vm_alloc.h"
 #include "sigsegv.h"
-#include "rpc.h"
 
 #if USE_JIT
 extern void flush_icache_range(uint8 *start, uint32 size); // from compemu_support.cpp
@@ -196,9 +195,6 @@ static void sigstp_handler(int sig);
 #if REAL_ADDRESSING
 static bool lm_area_mapped = false;	// Flag: Low Memory area mmap()ped
 #endif
-
-static rpc_connection_t *gui_connection = NULL;	// RPC connection to the GUI
-static const char *gui_connection_path = NULL;	// GUI connection identifier
 
 
 // Prototypes
@@ -421,16 +417,10 @@ int main(int argc, char **argv)
 			usage(argv[0]);
 #ifndef USE_SDL_VIDEO
 		} else if (strcmp(argv[i], "--display") == 0) {
-			i++; // don't remove the argument, gtk_init() needs it too
+			i++;
 			if (i < argc)
 				x_display_name = strdup(argv[i]);
 #endif
-		} else if (strcmp(argv[i], "--gui-connection") == 0) {
-			argv[i++] = NULL;
-			if (i < argc) {
-				gui_connection_path = argv[i];
-				argv[i] = NULL;
-			}
 		} else if (strcmp(argv[i], "--break") == 0) {
 			argv[i++] = NULL;
 			if (i < argc) {
@@ -515,14 +505,6 @@ int main(int argc, char **argv)
 		}
 	}
 
-	// Connect to the external GUI
-	if (gui_connection_path) {
-		if ((gui_connection = rpc_init_client(gui_connection_path)) == NULL) {
-			fprintf(stderr, "Failed to initialize RPC client connection to the GUI\n");
-			return 1;
-		}
-	}
-
 	// Enter VM bundle directory (after CLI parsing so other relative paths resolve against original CWD)
 	if (vmdir) {
 		vmdir = EnterVmBundleDir(vmdir);
@@ -600,7 +582,7 @@ int main(int argc, char **argv)
 #endif
 
 #ifdef ENABLE_IMGUI
-	if (!gui_connection && use_gui) {
+	if (use_gui) {
 		if (!PrefsEditor()) {
 			QuitEmulator();
 		}
@@ -1006,12 +988,6 @@ void QuitEmulator(void)
 	if (x_display)
 		XCloseDisplay(x_display);
 #endif
-
-	// Notify GUI we are about to leave
-	if (gui_connection) {
-		if (rpc_method_invoke(gui_connection, RPC_METHOD_EXIT, RPC_TYPE_INVALID) == RPC_ERROR_NO_ERROR)
-			rpc_method_wait_for_reply(gui_connection, RPC_TYPE_INVALID);
-	}
 
 	exit(0);
 }
@@ -1631,12 +1607,11 @@ ill:		printf("SIGILL num %d, code %d\n", sig, code);
 
 void ErrorAlert(const char *text)
 {
-	if (gui_connection) {
-		if (rpc_method_invoke(gui_connection, RPC_METHOD_ERROR_ALERT, RPC_TYPE_STRING, text, RPC_TYPE_INVALID) == RPC_ERROR_NO_ERROR &&
-			rpc_method_wait_for_reply(gui_connection, RPC_TYPE_INVALID) == RPC_ERROR_NO_ERROR)
-			return;
-	}
 	printf(GetString(STR_SHELL_ERROR_PREFIX), text);
+#if defined(USE_SDL) && defined(USE_SDL_VIDEO) && SDL_VERSION_ATLEAST(2, 0, 0)
+	VideoQuitFullScreen();
+	SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, GetString(STR_ERROR_ALERT_TITLE), text, NULL);
+#endif
 }
 
 
@@ -1646,12 +1621,10 @@ void ErrorAlert(const char *text)
 
 void WarningAlert(const char *text)
 {
-	if (gui_connection) {
-		if (rpc_method_invoke(gui_connection, RPC_METHOD_WARNING_ALERT, RPC_TYPE_STRING, text, RPC_TYPE_INVALID) == RPC_ERROR_NO_ERROR &&
-			rpc_method_wait_for_reply(gui_connection, RPC_TYPE_INVALID) == RPC_ERROR_NO_ERROR)
-			return;
-	}
 	printf(GetString(STR_SHELL_WARNING_PREFIX), text);
+#if defined(USE_SDL) && defined(USE_SDL_VIDEO) && SDL_VERSION_ATLEAST(2, 0, 0)
+	SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, GetString(STR_WARNING_ALERT_TITLE), text, NULL);
+#endif
 }
 
 

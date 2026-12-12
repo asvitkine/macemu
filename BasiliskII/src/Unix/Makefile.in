@@ -49,7 +49,7 @@ SRCS = ../main.cpp ../prefs.cpp ../prefs_items.cpp ../vm_bundle.cpp \
     ../sony.cpp ../disk.cpp ../cdrom.cpp ../scsi.cpp ../video.cpp \
     ../audio.cpp ../extfs.cpp disk_sparsebundle.cpp \
 	tinyxml2.cpp \
-    ../user_strings.cpp user_strings_unix.cpp sshpty.c strlcpy.c rpc_unix.cpp \
+    ../user_strings.cpp user_strings_unix.cpp sshpty.c strlcpy.c \
     $(XPLAT_SRCS) $(SYSSRCS) $(CPUSRCS) $(SLIRP_SRCS)
 APP_FLAVOR ?=
 ifneq ($(APP_FLAVOR),)

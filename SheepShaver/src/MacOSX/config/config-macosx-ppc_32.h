@@ -17,7 +17,6 @@
 /* Define if using Linux fbdev extension. */
 /* #undef ENABLE_FBDEV_DGA */
 
-
 /* Define if using "mon". */
 /* #undef ENABLE_MON */
 

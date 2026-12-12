@@ -39,32 +39,10 @@ user_string_def platform_strings[] = {
 	{STR_KEYCODE_VENDOR_WARN, "Cannot find vendor '%s' in keycode translation file %s."},
 	{STR_NO_WIN32_NT_4, "Basilisk II does not run on Windows NT versions less than 4.0"},
 
-
-	{STR_ABOUT_BUTTON, "About"},
-	{STR_FILE_CTRL, "File"},
-	{STR_BROWSE_TITLE, "Browse file"},
-	{STR_BROWSE_CTRL, "Browse..."},
-	{STR_SERIAL_PANE_TITLE, "Serial"},
-	{STR_NETWORK_PANE_TITLE, "Network"},
-	{STR_INPUT_PANE_TITLE, "Keyboard/Mouse"},
-	{STR_KEYCODES_CTRL, "Use Raw Keycodes"},
-	{STR_KEYCODE_FILE_CTRL, "Keycode Translation File"},
-	{STR_RESERVE_WINDOWS_KEY_CTRL, "Reserve Windows Key"},
-	{STR_MOUSEWHEELMODE_CTRL, "Mouse Wheel Function"},
-	{STR_MOUSEWHEELMODE_PAGE_LAB, "Page Up/Down"},
-	{STR_MOUSEWHEELMODE_CURSOR_LAB, "Cursor Up/Down"},
-	{STR_MOUSEWHEELLINES_CTRL, "Lines To Scroll"},
-	{STR_POLLMEDIA_CTRL, "Try to automatically detect new removable media (enable polling)"},
-	{STR_EXTFS_ENABLE_CTRL, "Enable \"My Computer\" icon on your Mac desktop (external file system)"},
-	{STR_EXTFS_DRIVES_CTRL, "Mount drives"},
-	{STR_ETHER_FTP_PORT_LIST_CTRL, "FTP ports"},
-	{STR_ETHER_TCP_PORT_LIST_CTRL, "Server ports"},
-
 	{STR_IGNORESEGV_CTRL, "Ignore Illegal Memory Accesses"},
 
 	{-1, NULL}	// End marker
 };
-
 
 /*
  *  Search for main volume name
@@ -123,7 +101,6 @@ static const char *get_volume_name(void)
 	if (volume[0] == 0)
 		_tcscpy(volume, TEXT("My Computer"));
 
-
 	#ifdef _UNICODE
 	strlcpy(out_volume, volume, 256);
 	return out_volume;
@@ -131,7 +108,6 @@ static const char *get_volume_name(void)
 	return volume;
 	#endif
 }
-
 
 /*
  *  Fetch pointer to string, given the string number

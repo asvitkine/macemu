@@ -114,7 +114,6 @@
 #include "vm_alloc.h"
 #include "sigsegv.h"
 #include "sigregs.h"
-#include "rpc.h"
 
 #define DEBUG 0
 #include "debug.h"
@@ -250,9 +249,6 @@ static bool emul_thread_fatal = false;		// Flag: MacOS thread crashed, tick thre
 static sigregs sigsegv_regs;				// Register dump when crashed
 static const char *crash_reason = NULL;		// Reason of the crash (SIGSEGV, SIGBUS, SIGILL)
 #endif
-
-static rpc_connection_t *gui_connection = NULL;	// RPC connection to the GUI
-static const char *gui_connection_path = NULL;	// GUI connection identifier
 
 uint32  SheepMem::page_size;				// Size of a native page
 uintptr SheepMem::zero_page = 0;			// Address of ro page filled in with zeros
@@ -802,12 +798,6 @@ int main(int argc, char **argv)
 			if (i < argc)
 				x_display_name = strdup(argv[i]);
 #endif
-		} else if (strcmp(argv[i], "--gui-connection") == 0) {
-			argv[i++] = NULL;
-			if (i < argc) {
-				gui_connection_path = argv[i];
-				argv[i] = NULL;
-			}
 		} else if (strcmp(argv[i], "--config") == 0) {
 			argv[i++] = NULL;
 			if (i < argc) {
@@ -860,14 +850,6 @@ int main(int argc, char **argv)
 			for (int j=i+k; j<argc; j++)
 				argv[j-k] = argv[j];
 			argc -= k;
-		}
-	}
-
-	// Connect to the external GUI
-	if (gui_connection_path) {
-		if ((gui_connection = rpc_init_client(gui_connection_path)) == NULL) {
-			fprintf(stderr, "Failed to initialize RPC client connection to the GUI\n");
-			return 1;
 		}
 	}
 
@@ -933,7 +915,7 @@ int main(int argc, char **argv)
 	SysInit();
 
 #ifdef ENABLE_IMGUI
-	if (!gui_connection && use_gui) {
+	if (use_gui) {
 		if (!PrefsEditor()) {
 			goto quit;
 		}
@@ -1265,12 +1247,6 @@ static void Quit(void)
 	if (x_display)
 		XCloseDisplay(x_display);
 #endif
-
-	// Notify GUI we are about to leave
-	if (gui_connection) {
-		if (rpc_method_invoke(gui_connection, RPC_METHOD_EXIT, RPC_TYPE_INVALID) == RPC_ERROR_NO_ERROR)
-			rpc_method_wait_for_reply(gui_connection, RPC_TYPE_INVALID);
-	}
 
 	exit(0);
 }
@@ -2327,12 +2303,11 @@ void SheepMem::Exit(void)
 
 void ErrorAlert(const char *text)
 {
-	if (gui_connection) {
-		if (rpc_method_invoke(gui_connection, RPC_METHOD_ERROR_ALERT, RPC_TYPE_STRING, text, RPC_TYPE_INVALID) == RPC_ERROR_NO_ERROR &&
-			rpc_method_wait_for_reply(gui_connection, RPC_TYPE_INVALID) == RPC_ERROR_NO_ERROR)
-			return;
-	}
 	printf(GetString(STR_SHELL_ERROR_PREFIX), text);
+#if defined(USE_SDL) && defined(USE_SDL_VIDEO) && SDL_VERSION_ATLEAST(2, 0, 0)
+	VideoQuitFullScreen();
+	SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, GetString(STR_ERROR_ALERT_TITLE), text, NULL);
+#endif
 }
 
 
@@ -2342,12 +2317,10 @@ void ErrorAlert(const char *text)
 
 void WarningAlert(const char *text)
 {
-	if (gui_connection) {
-		if (rpc_method_invoke(gui_connection, RPC_METHOD_WARNING_ALERT, RPC_TYPE_STRING, text, RPC_TYPE_INVALID) == RPC_ERROR_NO_ERROR &&
-			rpc_method_wait_for_reply(gui_connection, RPC_TYPE_INVALID) == RPC_ERROR_NO_ERROR)
-			return;
-	}
 	printf(GetString(STR_SHELL_WARNING_PREFIX), text);
+#if defined(USE_SDL) && defined(USE_SDL_VIDEO) && SDL_VERSION_ATLEAST(2, 0, 0)
+	SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, GetString(STR_WARNING_ALERT_TITLE), text, NULL);
+#endif
 }
 
 
