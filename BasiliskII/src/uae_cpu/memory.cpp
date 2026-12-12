@@ -38,11 +38,7 @@
 
 static bool illegal_mem = false;
 
-#ifdef SAVE_MEMORY_BANKS
 addrbank *mem_banks[65536];
-#else
-addrbank mem_banks[65536];
-#endif
 
 #ifdef WORDS_BIGENDIAN
 # define swap_words(X) (X)
