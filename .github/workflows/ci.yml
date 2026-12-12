@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Linux (x86_64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y autoconf automake build-essential pkg-config libsdl2-dev libgtk-3-dev
+
+      - name: Build BasiliskII
+        run: |
+          cd BasiliskII/src/Unix
+          ./autogen.sh --enable-sdl-video --enable-sdl-audio --enable-sdl-framework=no
+          make -j"$(nproc)"
+
+      - name: Build SheepShaver
+        run: |
+          cd SheepShaver
+          make links
+          cd src/Unix
+          ./autogen.sh --enable-sdl-video --enable-sdl-audio --enable-sdl-framework=no
+          make -j"$(nproc)"
+
+  windows:
+    name: Windows (MSYS2 MinGW32)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW32
+          update: true
+          install: >-
+            base-devel
+            autoconf
+            automake
+            mingw-w64-i686-toolchain
+
+      - name: Install SDL2 for MinGW32
+        run: |
+          curl -fsSL -o SDL2-mingw.tar.gz https://github.com/libsdl-org/SDL/releases/download/release-2.30.11/SDL2-devel-2.30.11-mingw.tar.gz
+          tar xf SDL2-mingw.tar.gz
+          cp -r SDL2-2.30.11/i686-w64-mingw32/* /mingw32/
+          rm -rf SDL2-2.30.11 SDL2-mingw.tar.gz
+
+      - name: Build BasiliskII
+        run: |
+          cd BasiliskII/src/Windows
+          ../Unix/autogen.sh --without-gtk
+          make -j"$(nproc)"
+
+      - name: Build SheepShaver
+        run: |
+          cd SheepShaver
+          make links
+          cd src/Windows
+          ../Unix/autogen.sh --without-gtk
+          make -j"$(nproc)"
