@@ -118,12 +118,10 @@ static uint8 *the_buffer_copy = NULL;				// Copy of Mac frame buffer (for refres
 static uint32 the_buffer_size;						// Size of allocated the_buffer
 
 static bool redraw_thread_active = false;			// Flag: Redraw thread installed
-#ifndef USE_CPU_EMUL_SERVICES
 static volatile bool redraw_thread_cancel;			// Flag: Cancel Redraw thread
 static SDL_Thread *redraw_thread = NULL;			// Redraw thread
 static volatile bool thread_stop_req = false;
 static volatile bool thread_stop_ack = false;		// Acknowledge for thread_stop_req
-#endif
 
 #ifdef ENABLE_VOSF
 static bool use_vosf = false;						// Flag: VOSF enabled
@@ -1384,16 +1382,12 @@ bool SDL_monitor_desc::video_open(void)
 	LOCK_FRAME_BUFFER;
 
 	// Start redraw/input thread
-#ifndef USE_CPU_EMUL_SERVICES
 	redraw_thread_cancel = false;
 	redraw_thread_active = ((redraw_thread = SDL_CreateThread(redraw_func, "Redraw Thread", NULL)) != NULL);
 	if (!redraw_thread_active) {
 		printf("FATAL: cannot create redraw thread\n");
 		return false;
 	}
-#else
-	redraw_thread_active = true;
-#endif
 	return true;
 }
 
@@ -1627,12 +1621,10 @@ void SDL_monitor_desc::video_close(void)
 #endif
 
 	// Stop redraw thread
-#ifndef USE_CPU_EMUL_SERVICES
 	if (redraw_thread_active) {
 		redraw_thread_cancel = true;
 		SDL_WaitThread(redraw_thread, NULL);
 	}
-#endif
 	redraw_thread_active = false;
 
 	// Unlock frame buffer
@@ -1696,12 +1688,10 @@ static void ApplyGammaRamp() {
 
 static void do_toggle_fullscreen(void)
 {
-#ifndef USE_CPU_EMUL_SERVICES
 	// pause redraw thread
 	thread_stop_ack = false;
 	thread_stop_req = true;
 	while (!thread_stop_ack) ;
-#endif
 
 	// Apply fullscreen
 	if (sdl_window) {
@@ -1740,9 +1730,7 @@ static void do_toggle_fullscreen(void)
 	
 	// resume redraw thread
 	toggle_fullscreen = false;
-#ifndef USE_CPU_EMUL_SERVICES
 	thread_stop_req = false;
-#endif
 }
 
 /*
@@ -2850,7 +2838,6 @@ void VideoRefresh(void)
 const int VIDEO_REFRESH_HZ = 60;
 const int VIDEO_REFRESH_DELAY = 1000000 / VIDEO_REFRESH_HZ;
 
-#ifndef USE_CPU_EMUL_SERVICES
 static int redraw_func(void *arg)
 {
 	uint64 start = GetTicks_usec();
@@ -2884,7 +2871,6 @@ static int redraw_func(void *arg)
 #endif
 	return 0;
 }
-#endif
 
 
 /*
