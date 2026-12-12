@@ -29,12 +29,30 @@
 
 // XPRAM file name and path
 const char XPRAM_FILE_NAME[] = ".basilisk_ii_xpram";
+static char xpram_vmdir[4096];
+
+void SetXPRAMVmDir(const char *vmdir)
+{
+	if (vmdir && *vmdir) {
+		SDL_snprintf(xpram_vmdir, sizeof(xpram_vmdir), "%s", vmdir);
+	} else {
+		xpram_vmdir[0] = 0;
+	}
+}
 
 static const char *getPath() {
 	const char *path = PrefsFindString("xpram");
 	if (path && *path) return path;
 	// Build a full-path to the file
 	static char full_path[4096];
+	if (xpram_vmdir[0] != 0) {
+#if POWERPC_ROM
+		SDL_snprintf(full_path, sizeof(full_path), "%s/nvram", xpram_vmdir);
+#else
+		SDL_snprintf(full_path, sizeof(full_path), "%s/xpram", xpram_vmdir);
+#endif
+		return full_path;
+	}
 	const char *dir = SDL_getenv("HOME");
 	if (!dir)
 		dir = "./";
@@ -48,6 +66,9 @@ static const char *getPath() {
 
 void LoadXPRAM(const char *dir)
 {
+	if (dir && *dir) {
+		SetXPRAMVmDir(dir);
+	}
 	FILE *f = fopen(getPath(), "rb");
 	if (f != NULL) {
 		fread(XPRAM, 256, 1, f);

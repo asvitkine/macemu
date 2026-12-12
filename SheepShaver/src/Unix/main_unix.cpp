@@ -99,6 +99,7 @@
 #include "version.h"
 #include "prefs.h"
 #include "prefs_editor.h"
+#include "vm_bundle.h"
 #include "cpu_emulation.h"
 #include "emul_op.h"
 #include "xlowmem.h"
@@ -400,21 +401,6 @@ static void usage(const char *prg_name)
 	PrefsPrintUsage();
 	printf("\nBuild Date: %s\n", __DATE__);
 	exit(0);
-}
-
-static bool valid_vmdir(const char *path)
-{
-	const int suffix_len = sizeof(".sheepvm") - 1;
-	int len = strlen(path);
-	if (len && path[len - 1] == '/') // to support both ".sheepvm" and ".sheepvm/"
-		len--;
-	if (len > suffix_len && !strncmp(path + len - suffix_len, ".sheepvm", suffix_len)) {
-		struct stat d;
-		if (!stat(path, &d) && S_ISDIR(d.st_mode)) {
-			return true;
-		}
-	}
-	return false;
 }
 
 static void get_system_info(void)
@@ -837,22 +823,13 @@ int main(int argc, char **argv)
 #endif
 #endif
 
-#if SDL_PLATFORM_MACOS
-	set_current_directory();
-#endif
-	
 #ifdef USE_SDL
 	// Initialize SDL system
 	if (!init_sdl())
 		goto quit;
 #if SDL_VERSION_ATLEAST(2,0,0)
-	if (valid_vmdir(sdl_vmdir.c_str())) {
+	if (IsVmBundleDir(sdl_vmdir.c_str())) {
 		vmdir = sdl_vmdir.c_str();
-		printf("Using %s as vmdir.\n", vmdir);
-		if (chdir(vmdir)) {
-			printf("Failed to chdir to %s. Good bye.", vmdir);
-			exit(1);
-		}
 	}
 #endif
 #endif
@@ -902,17 +879,19 @@ int main(int argc, char **argv)
 			// Alternative commands to enter the GUI
 			use_gui = true;
 			argv[i] = NULL;
-		} else if (valid_vmdir(argv[i])) {
-			vmdir = argv[i];
-			argv[i] = NULL;
-			printf("Using %s as vmdir.\n", vmdir);
-			if (chdir(vmdir)) {
-				printf("Failed to chdir to %s. Good bye.", vmdir);
-				exit(1);
-			}
-			break;
+		} else if (TryConsumeVmDirArg(argc, argv, i, &vmdir)) {
+			// handled
 		}
 	}
+
+	if (vmdir) {
+		vmdir = EnterVmBundleDir(vmdir);
+	}
+#if SDL_PLATFORM_MACOS
+	else {
+		set_current_directory();
+	}
+#endif
 
 	// Remove processed arguments
 	for (int i=1; i<argc; i++) {
@@ -937,6 +916,7 @@ int main(int argc, char **argv)
 	}
 
 	// Read preferences
+	SetXPRAMVmDir(vmdir);
 	PrefsInit(vmdir, argc, argv);
 	// Only use nogui preference if not passed as command line argument
 	if (use_gui == -1)

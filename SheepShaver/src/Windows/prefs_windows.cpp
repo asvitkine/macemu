@@ -27,6 +27,7 @@
 using std::string;
 
 #include "prefs.h"
+#include "vm_bundle.h"
 
 
 // Platform-specific preferences items
@@ -77,7 +78,9 @@ static string prefs_path;
 void LoadPrefs(const char *vmdir)
 {
 	// Construct prefs path
-	if (UserPrefsPath.empty()) {
+	if (vmdir && *vmdir) {
+		prefs_path = ResolvePathInBundle(vmdir, "prefs");
+	} else if (UserPrefsPath.empty()) {
 		int pwd_len = GetCurrentDirectory(0, NULL);
 		char *pwd = new char[pwd_len];
 		if (GetCurrentDirectory(pwd_len, pwd) == pwd_len - 1)

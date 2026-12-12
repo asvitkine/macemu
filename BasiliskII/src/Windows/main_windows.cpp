@@ -42,6 +42,7 @@ typedef std::basic_string<TCHAR> tstring;
 #include "emul_op.h"
 #include "prefs.h"
 #include "prefs_editor.h"
+#include "vm_bundle.h"
 #include "macos_util.h"
 #include "user_strings.h"
 #include "version.h"
@@ -229,6 +230,7 @@ static void usage(const char *prg_name)
 int main(int argc, char **argv)
 {
 	char str[256];
+	const char *vmdir = NULL;
 	bool cd_boot = false;
 
 	// Initialize variables
@@ -264,6 +266,8 @@ int main(int argc, char **argv)
 		} else if (strcmp(argv[i], "--cdboot") == 0) {
 			argv[i] = NULL;
 			cd_boot = true;
+		} else if (TryConsumeVmDirArg(argc, argv, i, &vmdir)) {
+			// handled
 		}
 	}
 
@@ -281,8 +285,13 @@ int main(int argc, char **argv)
 		}
 	}
 
+	if (vmdir) {
+		vmdir = EnterVmBundleDir(vmdir);
+	}
+
 	// Read preferences
-	PrefsInit(NULL, argc, argv);
+	SetXPRAMVmDir(vmdir);
+	PrefsInit(vmdir, argc, argv);
 
 	// Boot MacOS from CD-ROM?
 	if (cd_boot)
@@ -417,8 +426,9 @@ int main(int argc, char **argv)
 	timer_init();
 
 	// Initialize everything
-	if (!InitAll(NULL))
+	if (!InitAll(vmdir)) {
 		QuitEmulator();
+	}
 	D(bug("Initialization complete\n"));
 
 	// Get handle of main thread
