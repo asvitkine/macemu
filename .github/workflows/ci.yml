@@ -85,13 +85,22 @@ jobs:
         include:
           - arch: arm64
             runner: macos-15
+            extra_deps: mpfr gmp
           - arch: x86_64
             runner: macos-15-intel
+            extra_deps: ""
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+      HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: 1
     steps:
       - uses: actions/checkout@v4
 
       - name: Install dependencies
-        run: brew install autoconf automake pkg-config sdl2 mpfr gmp
+        run: |
+          for pkg in autoconf automake pkg-config sdl2 ${{ matrix.extra_deps }}; do
+            brew list "$pkg" >/dev/null 2>&1 || brew install "$pkg"
+          done
 
       - name: Build BasiliskII
         run: |
