@@ -1,0 +1,110 @@
+/*
+ *  gfxaccel_resources_gl.cpp - OpenGL side of resource manager
+ *  (implements symbols from gfxaccel_resources.mm)
+ * 
+ *	(C) 2026 RandoOnSteam (battlemageloveryt@gmail.com)
+ *
+ *  This program is free software; you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License as published by
+ *  the Free Software Foundation; either version 2 of the License, or
+ *  (at your option) any later version.
+ *
+ *  This program is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License
+ *  along with this program; if not, write to the Free Software
+ *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
+ */
+
+#include "sysdeps.h"
+#include "gfxaccel_resources.h"
+#include "gl_ext.h"
+#include "vbl_source.h"
+#include "metal_device_shared.h"
+
+#include <SDL_opengl.h>
+#include <cstdio>
+#include <cstring>
+
+struct OverlaySlot {
+	GLuint tex[2];
+	uint32_t w, h, format;
+};
+
+static OverlaySlot s_overlays[kGfxEngineCount];
+
+extern "C" void gfxaccel_resources_mm_init_metal_state(void)
+{
+	std::memset(s_overlays, 0, sizeof(s_overlays));
+}
+
+extern "C" void gfxaccel_resources_mm_shutdown_metal_state(void)
+{
+	if (SharedMetalDevice()) {
+		for (int e = 0; e < kGfxEngineCount; e++) {
+			for (int i = 0; i < 2; i++) {
+				if (s_overlays[e].tex[i]) {
+					glDeleteTextures(1, &s_overlays[e].tex[i]);
+					s_overlays[e].tex[i] = 0;
+				}
+			}
+		}
+	}
+	std::memset(s_overlays, 0, sizeof(s_overlays));
+}
+
+static GLuint make_tex(uint32_t w, uint32_t h)
+{
+	if (!SharedMetalDevice()) return 0;
+	GLint prev_tex = 0;
+	glGetIntegerv(GL_TEXTURE_BINDING_2D, &prev_tex);
+	GLuint tex = 0;
+	glGenTextures(1, &tex);
+	glBindTexture(GL_TEXTURE_2D, tex);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, (GLsizei)w, (GLsizei)h, 0,
+				 GL_BGRA, GL_UNSIGNED_BYTE, NULL);
+	glBindTexture(GL_TEXTURE_2D, (GLuint)prev_tex);
+	return tex;
+}
+
+void *gfxaccel_resources_vend_overlay_texture_indexed(uint32_t engine_id,
+													  uint32_t texture_index,
+													  uint32_t width, uint32_t height,
+													  uint32_t pixel_format)
+{
+	if (engine_id >= kGfxEngineCount || texture_index > 1) return NULL;
+	OverlaySlot &s = s_overlays[engine_id];
+	if (s.w != width || s.h != height || s.format != pixel_format) {
+		for (int i = 0; i < 2; i++) {
+			if (s.tex[i] && SharedMetalDevice())
+				glDeleteTextures(1, &s.tex[i]);
+			s.tex[i] = 0;
+		}
+		s.w = width; s.h = height; s.format = pixel_format;
+	}
+	if (!s.tex[texture_index]) {
+		s.tex[texture_index] = make_tex(width, height);
+		if (!s.tex[texture_index]) return NULL;
+	}
+	return (void *)(uintptr_t)s.tex[texture_index];
+}
+
+void gfxaccel_resources_release_overlay_texture(uint32_t engine_id, void *texture)
+{
+	if (engine_id >= kGfxEngineCount || !texture) return;
+	GLuint tex = (GLuint)(uintptr_t)texture;
+	OverlaySlot &s = s_overlays[engine_id];
+	for (int i = 0; i < 2; i++) {
+		if (s.tex[i] == tex) {
+			if (SharedMetalDevice()) glDeleteTextures(1, &s.tex[i]);
+			s.tex[i] = 0;
+		}
+	}
+}

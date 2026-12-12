@@ -292,6 +292,10 @@ void EmulOp(M68kRegisters *r, uint32 pc, int selector)
 			EtherResetCachedAllocation();
 			ether_reset();
 			AudioReset();
+			ResetExtFSInstallGuard();
+#if defined(ENABLE_GFXACCEL) && defined(SHEEPSHAVER)
+			GfxAccelResetForReboot();
+#endif
 #ifdef USE_SDL_AUDIO
 			PlayStartupSound();
 #endif

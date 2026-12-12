@@ -1,0 +1,376 @@
+/*
+ *  dsp_engine.cpp - DrawSprocket (DSp) engine lifecycle
+ *
+ *  (C) 2026 Sierra Burkhart (sierra760)
+ *
+ *  This program is free software; you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License as published by
+ *  the Free Software Foundation; either version 2 of the License, or
+ *  (at your option) any later version.
+ *
+ *  The three lifecycle handlers:
+ *    - DSpStartupHandler: idempotent refcount-based init that registers
+ *      gfxaccel_resources attach/detach handlers on the first call.
+ *    - DSpShutdownHandler: refcount-decrement + resource release on the
+ *      final matching call; safe when refcount is already 0.
+ *    - DSpGetVersionHandler: returns kDSpVersion_Current for app version
+ *      probes.
+ *
+ *  Engine-peer registration mirrors RAVE's RaveRegisterResourceHandlers
+ *  pattern (rave_engine.cpp): a one-shot
+ *  dsp_resource_handlers_registered flag guards the
+ *  gfxaccel_resources_register_engine call. The attach/detach handlers
+ *  themselves start as no-op stubs (no DSp resources exist until context
+ *  lifecycle is wired); the context-lifecycle code populates them with real
+ *  back-buffer MTLTexture pre-vend / release logic.
+ */
+
+#include "sysdeps.h"
+#include "cpu_emulation.h"
+#include "macos_util.h"
+#include "thunks.h"
+#include "dsp_engine.h"
+#include "dsp_draw_context.h"
+#include "dsp_mode_enumerate.h"        /* mode cache lifecycle */
+#include "vbl_source.h"
+#include "gfxaccel_resources.h"
+#include "gfxaccel_resources_heap.h"
+#include "display_mode_controller.h"   /* DMCOwner enum + dmc_set_active_owner signature */
+
+#if ACCEL_LOGGING_ENABLED
+#ifdef __APPLE__
+os_log_t dsp_log = OS_LOG_DEFAULT;
+
+/* Initialize os_log on first use (matches RAVE/GL pattern in rave_dispatch.cpp). */
+static struct DSpLogInit {
+	DSpLogInit() {
+		dsp_log = os_log_create("com.sheepshaver.dsp", "engine");
+	}
+} dsp_log_init;
+#endif
+
+/* Diagnostic logging is enabled by default for graphics diagnostics. */
+bool dsp_logging_enabled = accel_log_subsystem_on("dsp");
+#endif /* ACCEL_LOGGING_ENABLED */
+
+/*
+ *  File-scope state.
+ *
+ *    - dsp_registered: flipped true once DSpInit runs; used by
+ *      DSpIsRegistered() and by matching Shutdown teardown. Distinct
+ *      from dsp_startup_refcount - DSpInit is the PPC-thread bring-up
+ *      hook (VideoInstallAccel), DSpStartup/Shutdown is the emulated-app
+ *      lifecycle refcount.
+ *    - dsp_startup_refcount: Startup/Shutdown call count. The
+ *      idempotent-Startup semantics live here.
+ *    - dsp_resource_handlers_registered: one-shot guard so the fan-out
+ *      handlers are registered with gfxaccel_resources exactly once even
+ *      across repeated Startup/Shutdown cycles. Mirrors
+ *      rave_resource_handlers_registered in rave_engine.cpp.
+ */
+static bool     dsp_registered                    = false;
+static uint32_t dsp_startup_refcount              = 0;
+static bool     dsp_resource_handlers_registered  = false;
+static bool     dsp_gestalt_registered            = false;
+static uint32_t dsp_gestalt_callback              = 0;
+static uint32_t dsp_gestalt_old_callback_slot     = 0;
+
+typedef int16 (*DSpNewGestaltProc)(uint32, uint32);
+typedef int16 (*DSpReplaceGestaltProc)(uint32, uint32, uint32);
+
+/* --- gfxaccel_resources fan-out handlers (no-op stubs).
+ *
+ *  The context-lifecycle code replaces these with real attach/detach
+ *  that pre-vend / release DSp front-buffer Metal textures when DSp has
+ *  an active context. Until the engine has resources,
+ *  both callbacks always return kGfxAccelResNoErr (0) - the mode
+ *  transition is unconditionally accepted.
+ *
+ *  Both handlers must NOT call back into DMC (the resource manager
+ *  fan-out runs on the DMC writer's thread while holding the writer
+ *  mutex - recursive subscribe/unsubscribe would deadlock; matches the
+ *  RAVE threat model cited in rave_engine.cpp).
+ */
+static void DSpRegisterResourceHandlers(void)
+{
+	if (dsp_resource_handlers_registered) return;
+	struct GfxResEngineHandlers dsp_handlers;
+	dsp_handlers.attach = NULL;
+	dsp_handlers.detach = NULL;
+	dsp_handlers.ctx    = NULL;
+	gfxaccel_resources_register_engine(kGfxEngineDSp, &dsp_handlers);
+	dsp_resource_handlers_registered = true;
+	DSP_LOG("DSpRegisterResourceHandlers: registered kGfxEngineDSp with gfxaccel_resources");
+}
+
+static uint32_t DSpAllocateGestaltCallback(uint32_t value)
+{
+	/* 28 bytes: 8-byte TVECT header + 5 PPC instructions. */
+	uint32_t base = SheepMem::ReserveProc(28);
+	if (base == 0) return 0;
+	uint32_t code = base + 8;
+
+	WriteMacInt32(base, code);
+	WriteMacInt32(base + 4, 0);
+
+	const uint32_t r3 = 3, r4 = 4, r5 = 5;
+	WriteMacInt32(code + 0, 0x3C000000 | (r5 << 21) |
+							 ((value >> 16) & 0xFFFF));
+	WriteMacInt32(code + 4, 0x60000000 | (r5 << 21) |
+							 (r5 << 16) | (value & 0xFFFF));
+	WriteMacInt32(code + 8, 0x90000000 | (r5 << 21) | (r4 << 16));
+	WriteMacInt32(code + 12, 0x38000000 | (r3 << 21));
+	WriteMacInt32(code + 16, 0x4E800020);
+
+	return base;
+}
+
+static bool DSpVersionResultAddressIsWritable(uint32_t addr)
+{
+	if (addr == 0 || (addr & 3u) != 0) return false;
+
+	const uint64_t ram_lo = (uint64_t)(uint32_t)RAMBase;
+	const uint64_t ram_hi = ram_lo + (uint64_t)(uint32_t)RAMSize;
+	const uint64_t write_hi = (uint64_t)addr + 4u;
+	if (RAMSize != 0 && (uint64_t)addr >= ram_lo && write_hi <= ram_hi)
+		return true;
+
+	return write_hi <= 0x3000u;
+}
+
+static void DSpRegisterGestaltVersion(void)
+{
+	if (dsp_gestalt_registered) return;
+
+	const uint32_t new_gestalt_tvect =
+		FindLibSymbol("\014InterfaceLib", "\012NewGestalt");
+	const uint32_t replace_gestalt_tvect =
+		FindLibSymbol("\014InterfaceLib", "\016ReplaceGestalt");
+	if (new_gestalt_tvect == 0 && replace_gestalt_tvect == 0) {
+		return;
+	}
+
+	if (dsp_gestalt_callback == 0) {
+		dsp_gestalt_callback =
+			DSpAllocateGestaltCallback(kDSpVersion_Current);
+	}
+	if (dsp_gestalt_callback == 0) {
+		return;
+	}
+
+	if (new_gestalt_tvect != 0) {
+		const int16 gerr = (int16)CallMacOS2(DSpNewGestaltProc,
+											 new_gestalt_tvect,
+											 kDSpGestaltSelector,
+											 dsp_gestalt_callback);
+		if (gerr == 0) {
+			dsp_gestalt_registered = true;
+			return;
+		}
+	}
+
+	if (replace_gestalt_tvect != 0) {
+		if (dsp_gestalt_old_callback_slot == 0) {
+			dsp_gestalt_old_callback_slot = Mac_sysalloc(4);
+		}
+		if (dsp_gestalt_old_callback_slot == 0) {
+			return;
+		}
+		const int16 rerr = (int16)CallMacOS3(DSpReplaceGestaltProc,
+											 replace_gestalt_tvect,
+											 kDSpGestaltSelector,
+											 dsp_gestalt_callback,
+											 dsp_gestalt_old_callback_slot);
+		dsp_gestalt_registered = (rerr == 0);
+	}
+}
+
+/* --- Public lifecycle --- */
+
+void DSpInit(void)
+{
+	if (dsp_registered) {
+		DSpRegisterGestaltVersion();
+		DSP_LOG("DSpInit: already initialized, no-op");
+		return;
+	}
+
+	DSP_LOG("DSpInit: alive; handlers registered lazily on first DSpStartup");
+
+	/*
+	 *  DSpInit flips dsp_registered so the
+	 *  DSpIsRegistered() probe works for DMC integration checks
+	 *  and for test isolation. Real gfxaccel_resources
+	 *  handler registration moves into DSpStartupHandler (below) so
+	 *  the refcount is the single source of truth for lifecycle -
+	 *  matching the DSp 1.7 API contract (Startup is where the
+	 *  subsystem actually initializes per resources/
+	 *  DrawSprocket1.7.pdf p.15).
+	 */
+	dsp_registered = true;
+	DSpRegisterGestaltVersion();
+
+	/* Populate DSp mode cache from VModes[]. Runs
+	 * once per DSpInit (which is idempotent via the dsp_registered
+	 * guard); DSpShutdown pairs this with DSpClearModes(). */
+	DSpBuildModesFromVModes();
+
+	/* Register the DSp VBL-bounded release drain
+	 * as a VBL secondary callback. The bg/fg drain chains
+	 * off the same hook (DSpVBLReleaseCallback calls
+	 * DSpVBLBackgroundForegroundDrain at the end). */
+	vbl_source_register_secondary_callback(DSpVBLReleaseCallback, NULL);
+
+	/* Register the VBL-latched CLUT snapshot
+	 * callback alongside the release drain. Slot budget:
+	 * VBL_SECONDARY_CALLBACK_MAX=4, current use=2 (release + clut-latch).
+	 * Registration is idempotent via the DSpInit early-return guard. */
+	vbl_source_register_secondary_callback(DSpVBLClutLatchCallback, NULL);
+
+	/* Register the gamma-fade interpolation
+	 * callback alongside the release drain and CLUT
+	 * snapshot drain. Slot budget: VBL_SECONDARY_CALLBACK_MAX=4, current
+	 * use=3 (release + clut-latch + gamma-fade). Registration is
+	 * idempotent via the DSpInit early-return guard. The callback walks
+	 * the context table and applies the per-VBL fade interpolation. */
+	vbl_source_register_secondary_callback(DSpVBLGammaFadeCallback, NULL);
+
+	/* Register the VBL service callback -
+	 * 4th VBL secondary callback slot. The callback body
+	 * atomic-increments s_dsp_vbl_count and runs the
+	 * per-context walk + PPC VBLProc invocation. */
+	vbl_source_register_secondary_callback(DSpVBLServiceCallback, NULL);
+
+}
+
+/* --- Handlers --- */
+
+int32_t DSpStartupHandler(void)
+{
+	/*
+	 *  Idempotent startup:
+	 *    First call registers the gfxaccel_resources handlers and
+	 *    bumps refcount to 1. Subsequent calls just bump the refcount
+	 *    and return kDSpNoErr without side effects - explicitly
+	 *    permitted per DSp 1.7 API docs (resources/DrawSprocket1.7.pdf
+	 *    p.15: "Clients may call DSpStartup multiple times; the
+	 *    subsystem is reference-counted and a matching number of
+	 *    DSpShutdown calls must be made").
+	 *
+	 *  Lifecycle wiring: first-call registration path
+	 *    guarantees kGfxEngineDSp appears in the gfxaccel_resources
+	 *    fan-out registry, so DMC on_mode_enter/exit reach the DSp
+	 *    engine via this module (not via DMC-direct subscription).
+	 */
+	if (dsp_startup_refcount == 0) {
+		if (!dsp_registered) {
+			DSpInit();
+		}
+		/* Keep CFM loading out of the first SetState display transaction.
+		 * The resolved PPC routine is what makes the video-driver change and
+		 * QuickDraw GDevice reinitialization one guest-owned operation. */
+		DSpPrepareQuickDrawModeSwitch();
+		DSpRegisterResourceHandlers();
+		/* Mirror dsp_registered for the already-initialized path. A
+		 * post-Shutdown restart takes the DSpInit path above, which also
+		 * rebuilds the mode cache cleared by final Shutdown. */
+		dsp_registered = true;
+		DSP_LOG("DSpStartupHandler: first-call init complete");
+	}
+	dsp_startup_refcount++;
+	return kDSpNoErr;
+}
+
+int32_t DSpShutdownHandler(void)
+{
+	/*
+	 *  Clean Shutdown:
+	 *    Decrements the refcount. When the refcount reaches 0 the
+	 *    final matching Shutdown releases all DSp state -
+	 *    unregistering from gfxaccel_resources and
+	 *    flipping dsp_registered = false.
+	 *
+	 *  Safe on already-shutdown: calling Shutdown when
+	 *  dsp_startup_refcount == 0 returns kDSpNoErr without crashing
+	 *  and without re-invoking unregister. Matches DSp 1.7 semantics
+	 *  (double-shutdown is a common classic-Mac app pattern - atexit-
+	 *  style handlers pair DSpShutdown unconditionally).
+	 */
+	if (dsp_startup_refcount == 0) {
+		DSP_LOG("DSpShutdownHandler: refcount already 0 - no-op");
+		return kDSpNoErr;
+	}
+	dsp_startup_refcount--;
+	if (dsp_startup_refcount == 0) {
+		/* Some applications rely on DSpShutdown to dispose contexts they did
+		 * not explicitly release. Drive those contexts through the normal
+		 * inactive/release path while DSp is still registered, so Display
+		 * Manager restores MainDevice and the desktop CLUT transactionally. */
+		DSpShutdownContexts();
+		if (dsp_resource_handlers_registered) {
+			gfxaccel_resources_unregister_engine(kGfxEngineDSp);
+			dsp_resource_handlers_registered = false;
+		}
+		/* Clear DSp mode cache symmetrically with
+		 * DSpInit's DSpBuildModesFromVModes call. Idempotent: an
+		 * already-empty cache is a no-op. */
+		DSpClearModes();
+		/* Unregister in reverse registration order - vbl-service is the 4th
+		 * callback registered and therefore the first to remove.
+		 * Idempotent: unregister is a search-and-remove that does nothing when
+		 * the callback isn't in the table. */
+		vbl_source_unregister_secondary_callback(DSpVBLServiceCallback);
+		/* Unregister in REVERSE registration order - gamma-fade second (after
+		 * vbl-service), then clut-latch, then release. Idempotent: unregister
+		 * is a search-and-remove that does nothing when the callback isn't in
+		 * the table. */
+		vbl_source_unregister_secondary_callback(DSpVBLGammaFadeCallback);
+		/* Unregister in REVERSE registration order - clut-latch first, release
+		 * second. Idempotent: unregister is a search-and-remove that does
+		 * nothing when the callback isn't in the table. */
+		vbl_source_unregister_secondary_callback(DSpVBLClutLatchCallback);
+		/* Symmetric with DSpInit - drop the VBL secondary callback so the
+		 * release FIFO isn't invoked after full teardown. Idempotent:
+		 * unregister is a search-and-remove that does nothing when the
+		 * callback isn't in the table. */
+		DSpVBLReleaseCallback(NULL, NULL, 0.0);
+		if (gfxaccel_resources_heap_live_allocation_count(kHeapEngineDSp) == 0) {
+			uint64_t reclaimed = gfxaccel_resources_heap_reset(kHeapEngineDSp);
+			if (reclaimed > 0) {
+				DSP_LOG("DSpShutdownHandler: DSp heap reset reclaimed %llu bytes",
+						(unsigned long long)reclaimed);
+			}
+		} else {
+			DSP_LOG("DSpShutdownHandler: DSp heap reset skipped; live allocations=%u",
+					(unsigned)gfxaccel_resources_heap_live_allocation_count(kHeapEngineDSp));
+		}
+		vbl_source_unregister_secondary_callback(DSpVBLReleaseCallback);
+		dsp_registered = false;
+		DSP_LOG("DSpShutdownHandler: final-call teardown complete");
+	}
+	return kDSpNoErr;
+}
+
+void DSpEngineResetForReboot(void)
+{
+	vbl_source_unregister_secondary_callback(DSpVBLServiceCallback);
+	vbl_source_unregister_secondary_callback(DSpVBLGammaFadeCallback);
+	vbl_source_unregister_secondary_callback(DSpVBLClutLatchCallback);
+	vbl_source_unregister_secondary_callback(DSpVBLReleaseCallback);
+	dsp_registered = false;
+	dsp_startup_refcount = 0;
+	dsp_gestalt_registered = false;
+	dsp_gestalt_old_callback_slot = 0;
+}
+
+uint32_t DSpGetVersionHandler(uint32_t outVersionAddr)
+{
+	/*
+	 *  Direct DSpGetVersion probes and Gestalt('dspv') share the same
+	 *  app-visible version policy.
+	 */
+	if (DSpVersionResultAddressIsWritable(outVersionAddr)) {
+		WriteMacInt32(outVersionAddr, kDSpVersion_Current);
+	}
+	return kDSpVersion_Current;
+}
