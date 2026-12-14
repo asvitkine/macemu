@@ -1,5 +1,5 @@
 /*
- *  vm_process.cpp - Cross-platform VM process & OS path helpers (SDL3 or SDL2)
+ *  vm_process.cpp - Cross-platform VM process, sandboxing & OS path helpers (SDL3 or SDL2)
  *
  *  This program is free software; you can redistribute it and/or modify
  *  it under the terms of the GNU General Public License as published by
@@ -19,8 +19,13 @@
 #include "vm_process.h"
 #include "my_sdl.h"
 
+#include <algorithm>
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#if defined(ENABLE_SANDBOX) && (defined(__APPLE__) || defined(__linux__))
+#  include <unordered_set>
+#endif
 
 #ifdef _WIN32
 #  ifndef WIN32_LEAN_AND_MEAN
@@ -28,20 +33,24 @@
 #  endif
 #  include <windows.h>
 #  include <shellapi.h>
-#endif
-
-#if !SDL_VERSION_ATLEAST(3, 0, 0) && !defined(_WIN32)
+#else
 #  include <cerrno>
 #  include <csignal>
 #  include <cstring>
 #  include <fcntl.h>
+#  include <sys/stat.h>
 #  include <sys/wait.h>
 #  include <unistd.h>
 #endif
 
+#if defined(ENABLE_SANDBOX) && defined(__linux__)
+#  include <sys/prctl.h>
+#  include <sys/syscall.h>
+#endif
+
 namespace fs = std::filesystem;
 
-#if !SDL_VERSION_ATLEAST(3, 0, 0) || (!defined(__APPLE__) && !defined(_WIN32))
+#if !SDL_VERSION_ATLEAST(3, 0, 0) || (!defined(__APPLE__) && !defined(_WIN32)) || (defined(ENABLE_SANDBOX) && defined(__APPLE__))
 static fs::path Utf8ToFsPath(const std::string &s)
 {
 #ifdef _WIN32
@@ -89,180 +98,7 @@ static std::string WideToUtf8(const wchar_t *ws)
 	WideCharToMultiByte(CP_UTF8, 0, ws, -1, &out[0], len, nullptr, nullptr);
 	return out;
 }
-#endif
 
-#if SDL_VERSION_ATLEAST(3, 0, 0) || !defined(_WIN32)
-static std::vector<char *> BuildArgv(const std::vector<std::string> &args)
-{
-	std::vector<char *> argv;
-	argv.reserve(args.size() + 1);
-	for (const auto &a : args) {
-		argv.push_back(const_cast<char *>(a.c_str()));
-	}
-	argv.push_back(nullptr);
-	return argv;
-}
-#endif
-
-std::string VmProcess::DrainOutputTail()
-{
-	constexpr size_t kMaxTail = 65536;
-	std::string out;
-	for (int iter = 0; iter < 64; ++iter) {
-		std::string chunk = ReadOutput();
-		if (chunk.empty()) {
-			break;
-		}
-		out += chunk;
-		if (out.size() > kMaxTail) {
-			out.erase(0, out.size() - kMaxTail);
-		}
-	}
-	return out;
-}
-
-#if SDL_VERSION_ATLEAST(3, 0, 0)
-// ============================================================================
-// SDL3 Implementation
-// ============================================================================
-
-struct VmProcess::Impl {
-	SDL_Process *proc = nullptr;
-	void Reset() {
-		if (proc) {
-			SDL_DestroyProcess(proc);
-			proc = nullptr;
-		}
-	}
-	~Impl() { Reset(); }
-};
-
-bool VmProcess::Spawn(const std::vector<std::string> &args, std::string *error_out)
-{
-	Close();
-	if (!impl_) {
-		impl_ = std::make_unique<Impl>();
-	}
-	if (args.empty()) {
-		return false;
-	}
-
-	auto argv = BuildArgv(args);
-
-	SDL_PropertiesID props = SDL_CreateProperties();
-	SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, argv.data());
-	SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, SDL_PROCESS_STDIO_APP);
-	SDL_SetBooleanProperty(props, SDL_PROP_PROCESS_CREATE_STDERR_TO_STDOUT_BOOLEAN, true);
-	impl_->proc = SDL_CreateProcessWithProperties(props);
-	SDL_DestroyProperties(props);
-	if (!impl_->proc) {
-		if (error_out) {
-			*error_out = SDL_GetError();
-		}
-		return false;
-	}
-	return true;
-}
-
-bool VmProcess::SpawnDetached(const std::vector<std::string> &args)
-{
-	if (args.empty()) {
-		return false;
-	}
-
-	auto argv = BuildArgv(args);
-
-	SDL_PropertiesID props = SDL_CreateProperties();
-	SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, argv.data());
-	SDL_SetBooleanProperty(props, SDL_PROP_PROCESS_CREATE_BACKGROUND_BOOLEAN, true);
-	SDL_Process *proc = SDL_CreateProcessWithProperties(props);
-	SDL_DestroyProperties(props);
-	if (!proc) {
-		return false;
-	}
-	SDL_DestroyProcess(proc);
-	return true;
-}
-
-bool VmProcess::IsRunning() const
-{
-	return impl_ && impl_->proc != nullptr;
-}
-
-std::string VmProcess::ReadOutput()
-{
-	std::string out;
-	if (!impl_ || !impl_->proc) {
-		return out;
-	}
-	SDL_IOStream *io = SDL_GetProcessOutput(impl_->proc);
-	if (!io) {
-		return out;
-	}
-	char buf[4096];
-	for (;;) {
-		size_t n = SDL_ReadIO(io, buf, sizeof(buf));
-		if (n > 0) {
-			out.append(buf, n);
-			if (out.size() >= 65536) {
-				break;
-			}
-		} else {
-			break;
-		}
-	}
-	return out;
-}
-
-bool VmProcess::PollExited(int *exit_code_out, std::string *final_output_out)
-{
-	if (!impl_ || !impl_->proc) {
-		return false;
-	}
-	int code = 0;
-	if (SDL_WaitProcess(impl_->proc, false, &code)) {
-		if (final_output_out) {
-			*final_output_out = DrainOutputTail();
-		}
-		impl_->Reset();
-		if (exit_code_out) {
-			*exit_code_out = code;
-		}
-		return true;
-	}
-	return false;
-}
-
-void VmProcess::Terminate()
-{
-	if (impl_ && impl_->proc) {
-		SDL_KillProcess(impl_->proc, false);
-	}
-}
-
-std::string PlatformGetBasePath()
-{
-	const char *p = SDL_GetBasePath();
-	return p ? std::string(p) : std::string();
-}
-
-std::string PlatformGetDocumentsDir()
-{
-	if (const char *docs = SDL_GetUserFolder(SDL_FOLDER_DOCUMENTS)) {
-		return docs;
-	}
-	if (const char *home = SDL_GetUserFolder(SDL_FOLDER_HOME)) {
-		return home;
-	}
-	return PlatformGetHomeDir();
-}
-
-#else
-// ============================================================================
-// SDL2 Implementation (POSIX / Win32 process spawning + SDL2 path APIs)
-// ============================================================================
-
-#ifdef _WIN32
 static std::string BuildWin32CommandLine(const std::vector<std::string> &args)
 {
 	std::string cmdline;
@@ -300,16 +136,676 @@ static std::string BuildWin32CommandLine(const std::vector<std::string> &args)
 	}
 	return cmdline;
 }
+
+#if defined(ENABLE_SANDBOX) && defined(JOB_OBJECT_LIMIT_ACTIVE_PROCESS)
+static HANDLE CreateWindowsSandboxJob()
+{
+	HANDLE hJob = CreateJobObjectW(nullptr, nullptr);
+	if (!hJob) {
+		return nullptr;
+	}
+
+	// Restrict to a single active process (blocks spawning cmd.exe/powershell.exe).
+	// Intentionally omit JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE so closing the launcher
+	// detaches without hard-killing running VMs; kernel keeps job limits until exit.
+	JOBOBJECT_EXTENDED_LIMIT_INFORMATION ext = {};
+	ext.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
+	ext.BasicLimitInformation.ActiveProcessLimit = 1;
+	if (!SetInformationJobObject(hJob, JobObjectExtendedLimitInformation, &ext, sizeof(ext))) {
+		CloseHandle(hJob);
+		return nullptr;
+	}
+
+#if defined(JOB_OBJECT_UILIMIT_EXITWINDOWS) && defined(JOB_OBJECT_UILIMIT_DESKTOP)
+	// Keep SDL fullscreen, clipboard, keyboard grab, and OLE/IME working
+	JOBOBJECT_BASIC_UI_RESTRICTIONS ui = {};
+	ui.UIRestrictionsClass = JOB_OBJECT_UILIMIT_EXITWINDOWS | JOB_OBJECT_UILIMIT_DESKTOP;
+	SetInformationJobObject(hJob, JobObjectBasicUIRestrictions, &ui, sizeof(ui));
 #endif
+	return hJob;
+}
+#endif // ENABLE_SANDBOX && JOB_OBJECT_LIMIT_ACTIVE_PROCESS
+#else
+
+static std::vector<char *> BuildArgv(const std::vector<std::string> &args)
+{
+	std::vector<char *> argv;
+	argv.reserve(args.size() + 1);
+	for (const auto &a : args) {
+		argv.push_back(const_cast<char *>(a.c_str()));
+	}
+	argv.push_back(nullptr);
+	return argv;
+}
+
+#if defined(ENABLE_SANDBOX) && (defined(__APPLE__) || defined(__linux__))
+static std::string StripTrailingSlash(std::string p)
+{
+	while (p.size() > 1 && p.back() == '/') {
+		p.pop_back();
+	}
+	return p;
+}
+
+static std::string ResolveExecutableOnPath(const std::string &exe)
+{
+	if (exe.empty() || exe.find('/') != std::string::npos) {
+		return exe;
+	}
+	const char *path_env = std::getenv("PATH");
+	if (!path_env || !*path_env) {
+		return exe;
+	}
+	std::string path_str(path_env);
+	size_t start = 0;
+	while (start <= path_str.size()) {
+		size_t colon = path_str.find(':', start);
+		std::string dir = (colon == std::string::npos)
+			? path_str.substr(start)
+			: path_str.substr(start, colon - start);
+		if (dir.empty()) {
+			dir = ".";
+		}
+		std::string candidate = StripTrailingSlash(dir) + "/" + exe;
+		if (access(candidate.c_str(), X_OK) == 0) {
+			return candidate;
+		}
+		if (colon == std::string::npos) {
+			break;
+		}
+		start = colon + 1;
+	}
+	return exe;
+}
+
+static bool IsSamePath(const std::string &a, const std::string &b)
+{
+	return !a.empty() && !b.empty() && StripTrailingSlash(a) == StripTrailingSlash(b);
+}
+
+static bool IsRootPath(const std::string &raw)
+{
+	std::string clean = StripTrailingSlash(raw);
+	if (clean == "/") {
+		return true;
+	}
+	std::error_code ec;
+	fs::path canon = fs::weakly_canonical(Utf8ToFsPath(clean), ec);
+	return (!ec && StripTrailingSlash(FsPathToUtf8(canon)) == "/");
+}
+
+static void AddPathVariants(const std::string &raw,
+                            std::vector<std::string> &out,
+                            std::unordered_set<std::string> &seen)
+{
+	if (raw.empty()) {
+		return;
+	}
+	std::string clean = StripTrailingSlash(raw);
+	if (!clean.empty() && clean[0] == '/' && seen.insert(clean).second) {
+		out.push_back(clean);
+	}
+	std::error_code ec;
+	fs::path canon = fs::weakly_canonical(Utf8ToFsPath(clean), ec);
+	if (!ec && !canon.empty()) {
+		std::string cs = StripTrailingSlash(FsPathToUtf8(canon));
+		if (!cs.empty() && cs[0] == '/' && seen.insert(cs).second) {
+			out.push_back(cs);
+		}
+	}
+}
+
+static void AddRunnerSiblingDir(const std::string &runner_exe,
+                                const std::string &home,
+                                std::vector<std::string> &ro_paths,
+                                std::unordered_set<std::string> &ro_seen)
+{
+	std::error_code ec;
+	fs::path p = fs::weakly_canonical(Utf8ToFsPath(runner_exe), ec);
+	if (ec || p.empty()) {
+		p = Utf8ToFsPath(runner_exe);
+	}
+	fs::path parent = p.parent_path();
+	if (parent.empty()) {
+		return;
+	}
+	std::string dir = StripTrailingSlash(FsPathToUtf8(parent));
+	if (dir.empty() || dir[0] != '/' || dir == "/" || IsSamePath(dir, home)) {
+		return;
+	}
+	if (!home.empty()) {
+		fs::path home_canon = fs::weakly_canonical(Utf8ToFsPath(home), ec);
+		if (!ec && !home_canon.empty() && IsSamePath(dir, FsPathToUtf8(home_canon))) {
+			return;
+		}
+	}
+	AddPathVariants(dir, ro_paths, ro_seen);
+}
+
+#ifdef __APPLE__
+struct SbplPathEntry {
+	std::string path;
+	bool is_dir = false;
+};
+
+static bool IsValidSbplPath(const std::string &s)
+{
+	if (s.empty() || s[0] != '/') {
+		return false;
+	}
+	for (char c : s) {
+		if (c == '\0' || c == '\r' || c == '\n') {
+			return false;
+		}
+	}
+	return true;
+}
+
+static std::string EscapeSbplString(const std::string &s)
+{
+	std::string out;
+	out.reserve(s.size() + 4);
+	for (char c : s) {
+		if (c == '\\' || c == '"') {
+			out.push_back('\\');
+		}
+		out.push_back(c);
+	}
+	return out;
+}
+
+static bool IsDirectoryPath(const std::string &path)
+{
+	std::error_code ec;
+	return fs::is_directory(Utf8ToFsPath(path), ec);
+}
+
+static std::string FindEnclosingAppBundle(const std::string &exe_path)
+{
+	fs::path p = Utf8ToFsPath(exe_path);
+	for (fs::path cur = p.parent_path(); !cur.empty() && cur != cur.parent_path(); cur = cur.parent_path()) {
+		if (cur.extension() == ".app") {
+			return StripTrailingSlash(FsPathToUtf8(cur));
+		}
+	}
+	return {};
+}
+
+#if defined(_CS_DARWIN_USER_TEMP_DIR) && defined(_CS_DARWIN_USER_CACHE_DIR)
+static std::string GetDarwinConfstrDir(int name)
+{
+	char buf[4096];
+	size_t n = confstr(name, buf, sizeof(buf));
+	if (n == 0 || n >= sizeof(buf)) {
+		return {};
+	}
+	return StripTrailingSlash(std::string(buf));
+}
+#endif
+
+static void AddSbplPathVariants(const std::string &raw,
+                                std::vector<SbplPathEntry> &out,
+                                std::unordered_set<std::string> &seen)
+{
+	if (raw.empty()) {
+		return;
+	}
+	const bool hint_dir = (raw.size() > 1 && raw.back() == '/');
+	std::string clean = StripTrailingSlash(raw);
+	const bool is_dir = hint_dir || IsDirectoryPath(clean);
+	if (IsValidSbplPath(clean) && seen.insert(clean).second) {
+		out.push_back({clean, is_dir});
+	}
+	std::error_code ec;
+	fs::path canon = fs::weakly_canonical(Utf8ToFsPath(clean), ec);
+	if (!ec && !canon.empty()) {
+		std::string cs = StripTrailingSlash(FsPathToUtf8(canon));
+		if (IsValidSbplPath(cs) && seen.insert(cs).second) {
+			out.push_back({cs, is_dir || IsDirectoryPath(cs)});
+		}
+	}
+}
+
+static std::string BuildMacSandboxProfile(const std::string &runner_exe,
+                                          const VmSandboxConfig &cfg,
+                                          bool *skipped_root_out)
+{
+	if (skipped_root_out) {
+		*skipped_root_out = false;
+	}
+
+	std::string resolved_runner = ResolveExecutableOnPath(runner_exe);
+	std::string home = PlatformGetHomeDir();
+
+	std::vector<std::string> exec_paths;
+	std::unordered_set<std::string> exec_seen;
+	AddPathVariants(resolved_runner, exec_paths, exec_seen);
+
+	std::vector<SbplPathEntry> rw_entries;
+	std::unordered_set<std::string> rw_seen;
+	for (const auto &p : cfg.rw_paths) {
+		if (IsRootPath(p)) {
+			if (skipped_root_out) {
+				*skipped_root_out = true;
+			}
+			continue;
+		}
+		AddSbplPathVariants(p, rw_entries, rw_seen);
+	}
+
+	std::vector<SbplPathEntry> ro_entries;
+	std::unordered_set<std::string> ro_seen;
+	for (const auto &p : cfg.ro_paths) {
+		if (IsRootPath(p)) {
+			continue;
+		}
+		AddSbplPathVariants(p, ro_entries, ro_seen);
+	}
+	for (const auto &ep : exec_paths) {
+		AddSbplPathVariants(ep, ro_entries, ro_seen);
+		std::string app = FindEnclosingAppBundle(ep);
+		if (!app.empty()) {
+			AddSbplPathVariants(app + "/", ro_entries, ro_seen);
+		}
+	}
+	// Allow standalone runners inside $HOME to load sibling .dylibs / keycodes
+	{
+		std::vector<std::string> sib_dirs;
+		std::unordered_set<std::string> sib_seen;
+		AddRunnerSiblingDir(resolved_runner, home, sib_dirs, sib_seen);
+		for (const auto &sd : sib_dirs) {
+			AddSbplPathVariants(sd + "/", ro_entries, ro_seen);
+		}
+	}
+
+	std::string prof;
+	prof.reserve(2048);
+	prof += "(version 1)\n";
+	prof += "(allow default)\n";
+
+	// Block executing any binary other than the configured emulator runner
+	prof += "(deny process-exec* (subpath \"/\"))\n";
+	for (const auto &ep : exec_paths) {
+		if (IsValidSbplPath(ep)) {
+			prof += "(allow process-exec* (literal \"" + EscapeSbplString(ep) + "\"))\n";
+		}
+	}
+	// Block indirect app launches via LaunchServices / AppleEvents
+	prof += "(deny appleevent-send)\n";
+	prof += "(deny lsopen)\n";
+
+	// Block filesystem writes outside VM bundle, configured disks/ExtFS, and user's temp/GPU caches
+	prof += "(deny file-write* (subpath \"/\"))\n";
+	prof += "(allow file-write* (subpath \"/dev\"))\n";
+#if defined(_CS_DARWIN_USER_TEMP_DIR) && defined(_CS_DARWIN_USER_CACHE_DIR)
+	std::string darwin_tmp = GetDarwinConfstrDir(_CS_DARWIN_USER_TEMP_DIR);
+	std::string darwin_cache = GetDarwinConfstrDir(_CS_DARWIN_USER_CACHE_DIR);
+#else
+	std::string darwin_tmp;
+	std::string darwin_cache;
+#endif
+	if (!darwin_tmp.empty() || !darwin_cache.empty()) {
+		std::vector<std::string> cache_dirs;
+		std::unordered_set<std::string> cache_seen;
+		AddPathVariants(darwin_tmp, cache_dirs, cache_seen);
+		AddPathVariants(darwin_cache, cache_dirs, cache_seen);
+		for (const auto &cd : cache_dirs) {
+			if (IsValidSbplPath(cd)) {
+				prof += "(allow file-write* (subpath \"" + EscapeSbplString(cd) + "\"))\n";
+			}
+		}
+	} else {
+		prof += "(allow file-write* (subpath \"/private/var/folders\"))\n";
+		prof += "(allow file-write* (subpath \"/var/folders\"))\n";
+	}
+	for (const auto &e : rw_entries) {
+		const char *matcher = e.is_dir ? "subpath" : "literal";
+		prof += std::string("(allow file-write* (") + matcher + " \"" + EscapeSbplString(e.path) + "\"))\n";
+	}
+
+	// Block reading external volumes and user's home directory except configured VM/runner paths
+	// and minimal macOS UI/audio/GPU directories (file-read-metadata stays allowed for traversal).
+	prof += "(deny file-read-data (subpath \"/Volumes\"))\n";
+	prof += "(deny file-read-xattr (subpath \"/Volumes\"))\n";
+	if (!home.empty()) {
+		std::vector<std::string> home_variants;
+		std::unordered_set<std::string> home_seen;
+		AddPathVariants(home, home_variants, home_seen);
+
+		for (const auto &hv : home_variants) {
+			if (IsValidSbplPath(hv)) {
+				prof += "(deny file-read-data (subpath \"" + EscapeSbplString(hv) + "\"))\n";
+				prof += "(deny file-read-xattr (subpath \"" + EscapeSbplString(hv) + "\"))\n";
+			}
+		}
+		static const char *kAllowedHomeSubdirs[] = {
+			"/Library/Preferences",
+			"/Library/Caches",
+			"/Library/Fonts",
+			"/Library/Audio",
+			"/Library/Keyboard Layouts",
+			"/Library/Input Methods",
+			"/Library/ColorSync",
+		};
+		for (const auto &hv : home_variants) {
+			if (!IsValidSbplPath(hv)) {
+				continue;
+			}
+			for (const char *sub : kAllowedHomeSubdirs) {
+				std::string sp = EscapeSbplString(hv + sub);
+				prof += "(allow file-read-data (subpath \"" + sp + "\"))\n";
+				prof += "(allow file-read-xattr (subpath \"" + sp + "\"))\n";
+			}
+		}
+	}
+	for (const auto &e : rw_entries) {
+		const char *matcher = e.is_dir ? "subpath" : "literal";
+		std::string sp = EscapeSbplString(e.path);
+		prof += std::string("(allow file-read-data (") + matcher + " \"" + sp + "\"))\n";
+		prof += std::string("(allow file-read-xattr (") + matcher + " \"" + sp + "\"))\n";
+	}
+	for (const auto &e : ro_entries) {
+		const char *matcher = e.is_dir ? "subpath" : "literal";
+		std::string sp = EscapeSbplString(e.path);
+		prof += std::string("(allow file-read-data (") + matcher + " \"" + sp + "\"))\n";
+		prof += std::string("(allow file-read-xattr (") + matcher + " \"" + sp + "\"))\n";
+	}
+
+	if (!cfg.allow_network) {
+		// Scope to IP only so local AF_UNIX sockets (CoreAudio/WindowServer/IPC) stay working
+		prof += "(deny network-outbound (remote ip))\n";
+		prof += "(deny network-inbound (local ip))\n";
+		prof += "(deny network-bind (local ip))\n";
+	}
+	return prof;
+}
+#endif // __APPLE__
+
+#ifdef __linux__
+// Self-contained Landlock LSM syscall definitions (Linux 5.13+, zero external header dependency)
+#if defined(__x86_64__) || defined(__i386__) || defined(__aarch64__) || \
+    defined(__arm__) || defined(__powerpc__) || defined(__riscv) || defined(__s390x__)
+#  ifndef __NR_landlock_create_ruleset
+#    define __NR_landlock_create_ruleset 444
+#  endif
+#  ifndef __NR_landlock_add_rule
+#    define __NR_landlock_add_rule 445
+#  endif
+#  ifndef __NR_landlock_restrict_self
+#    define __NR_landlock_restrict_self 446
+#  endif
+#endif
+
+#if defined(__NR_landlock_create_ruleset) && defined(__NR_landlock_add_rule) && \
+    defined(__NR_landlock_restrict_self) && defined(PR_SET_NO_NEW_PRIVS) && defined(O_PATH)
+#  define HAVE_LINUX_LANDLOCK_SYSCALLS 1
+#else
+#  define HAVE_LINUX_LANDLOCK_SYSCALLS 0
+#endif
+
+static constexpr uint32_t kLandlockCreateRulesetVersion = 1U << 0;
+static constexpr uint32_t kLandlockRulePathBeneath = 1U;
+
+static constexpr uint64_t kLlFsExecute    = 1ULL << 0;
+static constexpr uint64_t kLlFsWriteFile  = 1ULL << 1;
+static constexpr uint64_t kLlFsReadFile   = 1ULL << 2;
+static constexpr uint64_t kLlFsReadDir    = 1ULL << 3;
+static constexpr uint64_t kLlFsRemoveDir  = 1ULL << 4;
+static constexpr uint64_t kLlFsRemoveFile = 1ULL << 5;
+static constexpr uint64_t kLlFsMakeChar   = 1ULL << 6;
+static constexpr uint64_t kLlFsMakeDir    = 1ULL << 7;
+static constexpr uint64_t kLlFsMakeReg    = 1ULL << 8;
+static constexpr uint64_t kLlFsMakeSock   = 1ULL << 9;
+static constexpr uint64_t kLlFsMakeFifo   = 1ULL << 10;
+static constexpr uint64_t kLlFsMakeBlock  = 1ULL << 11;
+static constexpr uint64_t kLlFsMakeSym    = 1ULL << 12;
+static constexpr uint64_t kLlFsRefer      = 1ULL << 13; // ABI v2 (Linux 5.19+)
+static constexpr uint64_t kLlFsTruncate   = 1ULL << 14; // ABI v3 (Linux 6.2+)
+
+static constexpr uint64_t kLlNetBindTcp    = 1ULL << 0; // ABI v4 (Linux 6.7+)
+static constexpr uint64_t kLlNetConnectTcp = 1ULL << 1; // ABI v4 (Linux 6.7+)
+
+struct B2LandlockRulesetAttr {
+	uint64_t handled_access_fs;
+	uint64_t handled_access_net; // ABI v4+ (pass sizeof=8 for v1..v3, sizeof=16 for v4+)
+};
+
+struct B2LandlockPathBeneathAttr {
+	uint64_t allowed_access;
+	int32_t parent_fd;
+} __attribute__((packed));
+
+struct LinuxLandlockPlan {
+	int abi = -1;
+	bool block_tcp = false;
+	bool skipped_root = false;
+	std::vector<std::string> ro_exec_paths;
+	std::vector<std::string> ro_paths;
+	std::vector<std::string> rw_paths;
+};
+
+static LinuxLandlockPlan PrepareLinuxLandlockPlan(const std::string &runner_exe,
+                                                  const VmSandboxConfig &cfg)
+{
+	LinuxLandlockPlan plan;
+#if HAVE_LINUX_LANDLOCK_SYSCALLS
+	long abi = syscall(__NR_landlock_create_ruleset, nullptr, 0, kLandlockCreateRulesetVersion);
+	plan.abi = (abi > 0) ? static_cast<int>(abi) : -1;
+#endif
+	if (plan.abi < 1) {
+		return plan;
+	}
+	plan.block_tcp = (plan.abi >= 4 && !cfg.allow_network);
+
+	std::string resolved_runner = ResolveExecutableOnPath(runner_exe);
+	std::string home = PlatformGetHomeDir();
+
+	// Only grant EXECUTE on library directories (for dynamic linker / shared libs) and the runner binary.
+	// /bin, /sbin, and /usr/bin are intentionally excluded to block execve("/bin/sh", ...).
+	std::unordered_set<std::string> exec_seen;
+	static const char *kSysExecLibDirs[] = {
+		"/lib", "/lib64", "/lib32", "/usr/lib", "/usr/lib64", "/usr/lib32", "/usr/local/lib"
+	};
+	for (const char *d : kSysExecLibDirs) {
+		AddPathVariants(d, plan.ro_exec_paths, exec_seen);
+	}
+	AddPathVariants(resolved_runner, plan.ro_exec_paths, exec_seen);
+	bool is_nix_runner = false;
+	for (const auto &ep : plan.ro_exec_paths) {
+		if (ep.rfind("/nix/store/", 0) == 0) {
+			is_nix_runner = true;
+			break;
+		}
+	}
+	if (is_nix_runner) {
+		AddPathVariants("/nix/store", plan.ro_exec_paths, exec_seen);
+	}
+
+	std::unordered_set<std::string> ro_seen;
+	static const char *kSysRoDirs[] = {
+		"/etc", "/proc", "/sys", "/run", "/usr/share", "/var/cache", "/var/lib", "/opt", "/nix/store"
+	};
+	for (const char *d : kSysRoDirs) {
+		AddPathVariants(d, plan.ro_paths, ro_seen);
+	}
+	AddRunnerSiblingDir(resolved_runner, home, plan.ro_paths, ro_seen);
+	for (const auto &p : cfg.ro_paths) {
+		if (!IsRootPath(p)) {
+			AddPathVariants(p, plan.ro_paths, ro_seen);
+		}
+	}
+	if (const char *xauth = std::getenv("XAUTHORITY"); xauth && *xauth) {
+		AddPathVariants(xauth, plan.ro_paths, ro_seen);
+	}
+
+	std::unordered_set<std::string> rw_seen;
+	static const char *kSysRwDirs[] = {"/dev", "/tmp/.X11-unix"};
+	for (const char *d : kSysRwDirs) {
+		AddPathVariants(d, plan.rw_paths, rw_seen);
+	}
+	if (const char *xdg_rt = std::getenv("XDG_RUNTIME_DIR"); xdg_rt && *xdg_rt) {
+		AddPathVariants(xdg_rt, plan.rw_paths, rw_seen);
+	}
+	if (const char *xdg_cache = std::getenv("XDG_CACHE_HOME"); xdg_cache && *xdg_cache) {
+		AddPathVariants(xdg_cache, plan.rw_paths, rw_seen);
+	}
+	if (const char *xdg_cfg = std::getenv("XDG_CONFIG_HOME"); xdg_cfg && *xdg_cfg) {
+		AddPathVariants(std::string(xdg_cfg) + "/pulse", plan.rw_paths, rw_seen);
+	}
+	if (!home.empty()) {
+		AddPathVariants(home + "/.cache", plan.rw_paths, rw_seen);
+		AddPathVariants(home + "/.config/pulse", plan.rw_paths, rw_seen);
+		AddPathVariants(home + "/.Xauthority", plan.ro_paths, ro_seen);
+	}
+	for (const auto &p : cfg.rw_paths) {
+		if (IsRootPath(p)) {
+			plan.skipped_root = true;
+			continue;
+		}
+		AddPathVariants(p, plan.rw_paths, rw_seen);
+	}
+	return plan;
+}
+
+#if defined(PR_SET_NO_NEW_PRIVS) || HAVE_LINUX_LANDLOCK_SYSCALLS
+static void WriteChildWarning(const char *msg)
+{
+	if (!msg) {
+		return;
+	}
+	size_t len = 0;
+	while (msg[len] != '\0') {
+		++len;
+	}
+	ssize_t ignored = write(STDERR_FILENO, msg, len);
+	(void)ignored;
+}
+#endif
+
+#if HAVE_LINUX_LANDLOCK_SYSCALLS
+// Strictly async-signal-safe: called in child after fork() before execvp()
+static void AddLandlockPathRuleInChild(int ruleset_fd,
+                                       const char *path,
+                                       uint64_t dir_access,
+                                       uint64_t file_access)
+{
+	int fd = open(path, O_PATH | O_CLOEXEC);
+	if (fd < 0) {
+		return;
+	}
+	struct stat st;
+	if (fstat(fd, &st) == 0) {
+		B2LandlockPathBeneathAttr attr;
+		attr.allowed_access = S_ISDIR(st.st_mode) ? dir_access : file_access;
+		attr.parent_fd = fd;
+		if (attr.allowed_access != 0) {
+			syscall(__NR_landlock_add_rule, ruleset_fd, kLandlockRulePathBeneath, &attr, 0);
+		}
+	}
+	close(fd);
+}
+#endif
+
+static void ApplyLinuxLandlockInChild(const LinuxLandlockPlan &plan)
+{
+#ifdef PR_SET_NO_NEW_PRIVS
+	if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0) {
+		WriteChildWarning("WARNING: prctl(PR_SET_NO_NEW_PRIVS) failed; Landlock sandbox disabled\n");
+		return;
+	}
+#endif
+#if HAVE_LINUX_LANDLOCK_SYSCALLS
+	if (plan.abi < 1) {
+		return;
+	}
+
+	uint64_t handled =
+		kLlFsExecute | kLlFsWriteFile | kLlFsReadFile | kLlFsReadDir |
+		kLlFsRemoveDir | kLlFsRemoveFile | kLlFsMakeChar | kLlFsMakeDir |
+		kLlFsMakeReg | kLlFsMakeSock | kLlFsMakeFifo | kLlFsMakeBlock | kLlFsMakeSym;
+	if (plan.abi >= 2) {
+		handled |= kLlFsRefer;
+	}
+	if (plan.abi >= 3) {
+		handled |= kLlFsTruncate;
+	}
+
+	B2LandlockRulesetAttr rs_attr = {};
+	rs_attr.handled_access_fs = handled;
+	size_t attr_size = sizeof(rs_attr.handled_access_fs);
+	if (plan.block_tcp) {
+		rs_attr.handled_access_net = kLlNetBindTcp | kLlNetConnectTcp;
+		attr_size = sizeof(rs_attr);
+	}
+
+	int ruleset_fd = static_cast<int>(
+		syscall(__NR_landlock_create_ruleset, &rs_attr, attr_size, 0));
+	if (ruleset_fd < 0) {
+		WriteChildWarning("WARNING: landlock_create_ruleset failed; running without Landlock\n");
+		return;
+	}
+
+	const uint64_t ro_file = kLlFsReadFile;
+	const uint64_t ro_dir = kLlFsReadFile | kLlFsReadDir;
+	const uint64_t ro_exec_file = kLlFsReadFile | kLlFsExecute;
+	const uint64_t ro_exec_dir = kLlFsReadFile | kLlFsReadDir | kLlFsExecute;
+	const uint64_t rw_file = (kLlFsReadFile | kLlFsWriteFile | kLlFsTruncate) & handled;
+	const uint64_t rw_dir = (handled & ~kLlFsExecute);
+
+	for (const auto &p : plan.ro_exec_paths) {
+		AddLandlockPathRuleInChild(ruleset_fd, p.c_str(), ro_exec_dir, ro_exec_file);
+	}
+	for (const auto &p : plan.ro_paths) {
+		AddLandlockPathRuleInChild(ruleset_fd, p.c_str(), ro_dir, ro_file);
+	}
+	for (const auto &p : plan.rw_paths) {
+		AddLandlockPathRuleInChild(ruleset_fd, p.c_str(), rw_dir, rw_file);
+	}
+
+	if (syscall(__NR_landlock_restrict_self, ruleset_fd, 0) != 0) {
+		WriteChildWarning("WARNING: landlock_restrict_self failed; running without Landlock\n");
+	}
+	close(ruleset_fd);
+#else
+	(void)plan;
+#endif
+}
+#endif // __linux__
+
+#endif // ENABLE_SANDBOX && (__APPLE__ || __linux__)
+
+#endif // _WIN32
+
+std::string VmProcess::DrainOutputTail()
+{
+	constexpr size_t kMaxTail = 65536;
+	std::string out;
+	for (int iter = 0; iter < 64; ++iter) {
+		std::string chunk = ReadOutput();
+		if (chunk.empty()) {
+			break;
+		}
+		out += chunk;
+		if (out.size() > kMaxTail) {
+			out.erase(0, out.size() - kMaxTail);
+		}
+	}
+	return out;
+}
 
 struct VmProcess::Impl {
 #ifdef _WIN32
 	HANDLE hProcess = nullptr;
 	HANDLE hOutRead = nullptr;
+	HANDLE hJob = nullptr;
 	void Reset() {
 		if (hProcess) {
 			CloseHandle(hProcess);
 			hProcess = nullptr;
+		}
+		if (hJob) {
+			CloseHandle(hJob);
+			hJob = nullptr;
 		}
 		if (hOutRead) {
 			CloseHandle(hOutRead);
@@ -333,15 +829,23 @@ struct VmProcess::Impl {
 	~Impl() { Reset(); }
 };
 
-bool VmProcess::Spawn(const std::vector<std::string> &args, std::string *error_out)
+bool VmProcess::Spawn(const std::vector<std::string> &args,
+                      std::string *error_out,
+                      const VmSandboxConfig *sandbox,
+                      std::string *sandbox_note_out)
 {
 	Close();
 	if (!impl_) {
 		impl_ = std::make_unique<Impl>();
 	}
+	if (sandbox_note_out) {
+		sandbox_note_out->clear();
+	}
 	if (args.empty()) {
 		return false;
 	}
+
+	const bool use_sandbox = (sandbox != nullptr && sandbox->enabled);
 
 #ifdef _WIN32
 	std::wstring wcmdline = Utf8ToWide(BuildWin32CommandLine(args));
@@ -354,6 +858,13 @@ bool VmProcess::Spawn(const std::vector<std::string> &args, std::string *error_o
 		SetHandleInformation(hRead, HANDLE_FLAG_INHERIT, 0);
 	}
 
+	HANDLE hJob = nullptr;
+#if defined(ENABLE_SANDBOX) && defined(JOB_OBJECT_LIMIT_ACTIVE_PROCESS)
+	if (use_sandbox) {
+		hJob = CreateWindowsSandboxJob();
+	}
+#endif
+
 	STARTUPINFOW si = {};
 	si.cb = sizeof(si);
 	if (has_pipe) {
@@ -365,8 +876,9 @@ bool VmProcess::Spawn(const std::vector<std::string> &args, std::string *error_o
 	PROCESS_INFORMATION pi = {};
 	std::vector<wchar_t> mutable_cmd(wcmdline.begin(), wcmdline.end());
 	mutable_cmd.push_back(L'\0');
+	DWORD create_flags = hJob ? CREATE_SUSPENDED : 0;
 	BOOL ok = CreateProcessW(nullptr, mutable_cmd.data(), nullptr, nullptr, has_pipe ? TRUE : FALSE,
-	                         0, nullptr, nullptr, &si, &pi);
+	                         create_flags, nullptr, nullptr, &si, &pi);
 	DWORD create_err = ok ? 0 : GetLastError();
 	if (has_pipe) {
 		CloseHandle(hWrite);
@@ -375,21 +887,110 @@ bool VmProcess::Spawn(const std::vector<std::string> &args, std::string *error_o
 		if (has_pipe) {
 			CloseHandle(hRead);
 		}
+		if (hJob) {
+			CloseHandle(hJob);
+		}
 		if (error_out) {
 			*error_out = "CreateProcess failed (error " + std::to_string(create_err) + ")";
 		}
 		return false;
 	}
+
+	if (hJob) {
+		if (AssignProcessToJobObject(hJob, pi.hProcess)) {
+			if (sandbox_note_out) {
+				*sandbox_note_out = "Win32 Job Object (no child processes, UI restrictions)";
+			}
+		} else {
+			CloseHandle(hJob);
+			hJob = nullptr;
+			if (sandbox_note_out) {
+				*sandbox_note_out = "unavailable (AssignProcessToJobObject failed)";
+			}
+		}
+		ResumeThread(pi.hThread);
+	} else if (use_sandbox && sandbox_note_out) {
+#if defined(ENABLE_SANDBOX) && defined(JOB_OBJECT_LIMIT_ACTIVE_PROCESS)
+		*sandbox_note_out = "unavailable (CreateJobObject failed)";
+#else
+		*sandbox_note_out = "disabled at build time";
+#endif
+	}
+
 	CloseHandle(pi.hThread);
 	impl_->hProcess = pi.hProcess;
+	impl_->hJob = hJob;
 	impl_->hOutRead = has_pipe ? hRead : nullptr;
 	return true;
 #else
+	std::vector<std::string> exec_args = args;
+#if defined(ENABLE_SANDBOX) && defined(__APPLE__)
+	if (use_sandbox) {
+		if (access("/usr/bin/sandbox-exec", X_OK) == 0) {
+			bool skipped_root = false;
+			std::string profile = BuildMacSandboxProfile(args[0], *sandbox, &skipped_root);
+			exec_args.clear();
+			exec_args.reserve(args.size() + 3);
+			exec_args.push_back("/usr/bin/sandbox-exec");
+			exec_args.push_back("-p");
+			exec_args.push_back(std::move(profile));
+			exec_args.insert(exec_args.end(), args.begin(), args.end());
+			if (sandbox_note_out) {
+				*sandbox_note_out = std::string("macOS Seatbelt (writes & home/Volumes reads restricted, no child exec") +
+				                    (sandbox->allow_network ? ")" : ", IP network blocked)");
+				if (skipped_root) {
+					*sandbox_note_out += " [WARNING: skipped rw path '/' — set extfs to a subfolder]";
+				}
+			}
+		} else if (sandbox_note_out) {
+			*sandbox_note_out = "unavailable (/usr/bin/sandbox-exec not found)";
+		}
+	}
+#elif defined(ENABLE_SANDBOX) && defined(__linux__)
+	LinuxLandlockPlan ll_plan;
+	if (use_sandbox) {
+		ll_plan = PrepareLinuxLandlockPlan(args[0], *sandbox);
+		if (sandbox_note_out) {
+			if (ll_plan.abi >= 1) {
+				*sandbox_note_out = "Linux Landlock ABI v" + std::to_string(ll_plan.abi) +
+				                    " + no_new_privs (" + std::to_string(sandbox->rw_paths.size()) +
+				                    " rw, " + std::to_string(sandbox->ro_paths.size()) + " ro VM paths";
+				if (!sandbox->allow_network) {
+					*sandbox_note_out += ll_plan.block_tcp ? ", TCP blocked)" : ", network not restricted on ABI < 4)";
+				} else {
+					*sandbox_note_out += ")";
+				}
+				if (ll_plan.skipped_root) {
+					*sandbox_note_out += " [WARNING: skipped rw path '/' — set extfs to a subfolder]";
+				}
+			} else {
+#ifdef PR_SET_NO_NEW_PRIVS
+				*sandbox_note_out = "Linux no_new_privs only (kernel Landlock unavailable)";
+#else
+				*sandbox_note_out = "unavailable (kernel Landlock and no_new_privs unavailable)";
+#endif
+			}
+		}
+	}
+#else
+	if (use_sandbox && sandbox_note_out) {
+#ifdef ENABLE_SANDBOX
+		*sandbox_note_out = "not implemented on this platform";
+#else
+		*sandbox_note_out = "disabled at build time";
+#endif
+	}
+#endif
+
 	// Build argv before fork() to stay async-signal-safe in multithreaded processes
-	auto argv = BuildArgv(args);
+	auto argv = BuildArgv(exec_args);
 
 	int pipefd[2] = {-1, -1};
 	bool has_pipe = (pipe(pipefd) == 0);
+	if (has_pipe) {
+		fcntl(pipefd[0], F_SETFD, FD_CLOEXEC);
+		fcntl(pipefd[1], F_SETFD, FD_CLOEXEC);
+	}
 	pid_t pid = fork();
 	if (pid < 0) {
 		int fork_err = errno;
@@ -409,14 +1010,29 @@ bool VmProcess::Spawn(const std::vector<std::string> &args, std::string *error_o
 			}
 			if (pipefd[1] != STDOUT_FILENO) {
 				dup2(pipefd[1], STDOUT_FILENO);
+			} else {
+				int fdflags = fcntl(STDOUT_FILENO, F_GETFD, 0);
+				if (fdflags >= 0) {
+					fcntl(STDOUT_FILENO, F_SETFD, fdflags & ~FD_CLOEXEC);
+				}
 			}
 			if (pipefd[1] != STDERR_FILENO) {
 				dup2(pipefd[1], STDERR_FILENO);
+			} else {
+				int fdflags = fcntl(STDERR_FILENO, F_GETFD, 0);
+				if (fdflags >= 0) {
+					fcntl(STDERR_FILENO, F_SETFD, fdflags & ~FD_CLOEXEC);
+				}
 			}
 			if (pipefd[1] != STDOUT_FILENO && pipefd[1] != STDERR_FILENO) {
 				close(pipefd[1]);
 			}
 		}
+#if defined(ENABLE_SANDBOX) && defined(__linux__)
+		if (use_sandbox) {
+			ApplyLinuxLandlockInChild(ll_plan);
+		}
+#endif
 		execvp(argv[0], argv.data());
 		_exit(127);
 	}
@@ -426,7 +1042,6 @@ bool VmProcess::Spawn(const std::vector<std::string> &args, std::string *error_o
 		if (flags >= 0) {
 			fcntl(pipefd[0], F_SETFL, flags | O_NONBLOCK);
 		}
-		fcntl(pipefd[0], F_SETFD, FD_CLOEXEC);
 		impl_->out_fd = pipefd[0];
 	}
 	impl_->pid = pid;
@@ -571,7 +1186,13 @@ bool VmProcess::PollExited(int *exit_code_out, std::string *final_output_out)
 		impl_->pid = -1;
 		impl_->Reset();
 		if (exit_code_out) {
-			*exit_code_out = (reaped && WIFEXITED(status)) ? WEXITSTATUS(status) : -1;
+			if (reaped && WIFEXITED(status)) {
+				*exit_code_out = WEXITSTATUS(status);
+			} else if (reaped && WIFSIGNALED(status)) {
+				*exit_code_out = 128 + WTERMSIG(status);
+			} else {
+				*exit_code_out = -1;
+			}
 		}
 		return true;
 	}
@@ -585,35 +1206,14 @@ void VmProcess::Terminate()
 		return;
 	}
 #ifdef _WIN32
+	if (impl_->hJob && TerminateJobObject(impl_->hJob, 1)) {
+		return;
+	}
 	TerminateProcess(impl_->hProcess, 1);
 #else
 	kill(impl_->pid, SIGTERM);
 #endif
 }
-
-std::string PlatformGetBasePath()
-{
-	char *p = SDL_GetBasePath();
-	if (!p) {
-		return {};
-	}
-	std::string out(p);
-	SDL_free(p);
-	return out;
-}
-
-std::string PlatformGetDocumentsDir()
-{
-	std::string home = PlatformGetHomeDir();
-	if (home.empty()) {
-		return {};
-	}
-	std::error_code ec;
-	fs::path docs = Utf8ToFsPath(home) / "Documents";
-	return fs::is_directory(docs, ec) ? FsPathToUtf8(docs) : home;
-}
-
-#endif // SDL_VERSION_ATLEAST(3, 0, 0)
 
 VmProcess::VmProcess() : impl_(std::make_unique<Impl>()) {}
 VmProcess::~VmProcess() { Close(); }
@@ -637,6 +1237,47 @@ std::string PlatformGetPrefPath(const char *org, const char *app)
 	SDL_free(p);
 	return out;
 }
+
+#if SDL_VERSION_ATLEAST(3, 0, 0)
+std::string PlatformGetBasePath()
+{
+	const char *p = SDL_GetBasePath();
+	return p ? std::string(p) : std::string();
+}
+
+std::string PlatformGetDocumentsDir()
+{
+	if (const char *docs = SDL_GetUserFolder(SDL_FOLDER_DOCUMENTS)) {
+		return docs;
+	}
+	if (const char *home = SDL_GetUserFolder(SDL_FOLDER_HOME)) {
+		return home;
+	}
+	return PlatformGetHomeDir();
+}
+#else
+std::string PlatformGetBasePath()
+{
+	char *p = SDL_GetBasePath();
+	if (!p) {
+		return {};
+	}
+	std::string out(p);
+	SDL_free(p);
+	return out;
+}
+
+std::string PlatformGetDocumentsDir()
+{
+	std::string home = PlatformGetHomeDir();
+	if (home.empty()) {
+		return {};
+	}
+	std::error_code ec;
+	fs::path docs = Utf8ToFsPath(home) / "Documents";
+	return fs::is_directory(docs, ec) ? FsPathToUtf8(docs) : home;
+}
+#endif
 
 std::string PlatformGetHomeDir()
 {

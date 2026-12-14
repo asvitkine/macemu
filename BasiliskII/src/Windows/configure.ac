@@ -51,6 +51,7 @@ AC_ARG_ENABLE(addressing,
 
 AC_ARG_WITH(sdl3,            [  --with-sdl3             use SDL 3.x, rather than SDL 2.x [default=no]], [WANT_SDL_VERSION_MAJOR=3], [WANT_SDL_VERSION_MAJOR=2])
 AC_ARG_ENABLE(imgui,         [  --enable-imgui          use Dear ImGui preferences editor (requires SDL2 or SDL3) [default=yes]], [WANT_IMGUI=$enableval], [WANT_IMGUI=yes])
+AC_ARG_ENABLE(sandbox,       [  --enable-sandbox        enable OS sandboxing for emulator processes [default=yes]], [WANT_SANDBOX=$enableval], [WANT_SANDBOX=yes])
 
 dnl Canonical system information.
 AC_CANONICAL_HOST
@@ -88,6 +89,9 @@ if [[ "x$WANT_IMGUI" = "xyes" ]]; then
   fi
   CXXFLAGS="$CXXFLAGS -std=gnu++17 -DNOMINMAX"
   AC_DEFINE(ENABLE_IMGUI, 1, [Define if using Dear ImGui preferences editor.])
+  if [[ "x$WANT_SANDBOX" = "xyes" ]]; then
+    AC_DEFINE(ENABLE_SANDBOX, 1, [Define if OS sandboxing is enabled for launcher child VM processes.])
+  fi
   PREFS_EDITOR_SRCS="../SDL/prefs_editor_imgui.cpp ../SDL/imgui_prefs_ui.cpp ../SDL/launcher_app.cpp ../SDL/vm_process.cpp ../third_party/imgui/imgui.cpp ../third_party/imgui/imgui_draw.cpp ../third_party/imgui/imgui_tables.cpp ../third_party/imgui/imgui_widgets.cpp ../third_party/imgui/misc/cpp/imgui_stdlib.cpp"
   LIBS="$LIBS -lshell32"
   if [[ "$WANT_SDL_VERSION_MAJOR" = "3" ]]; then

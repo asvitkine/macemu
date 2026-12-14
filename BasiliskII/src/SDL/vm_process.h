@@ -23,6 +23,13 @@
 #include <string>
 #include <vector>
 
+struct VmSandboxConfig {
+	bool enabled = false;
+	std::vector<std::string> rw_paths; // Allowed read-write files/directories (VM bundle, disks, ExtFS)
+	std::vector<std::string> ro_paths; // Allowed read-only files/directories (ROM, CD-ROMs, keycodes, runner)
+	bool allow_network = true;         // Allow host networking (SLiRP / Ethernet / UDP tunnel)
+};
+
 class VmProcess {
 public:
 	VmProcess();
@@ -33,7 +40,10 @@ public:
 	VmProcess(VmProcess &&) noexcept;
 	VmProcess &operator=(VmProcess &&) noexcept;
 
-	bool Spawn(const std::vector<std::string> &args, std::string *error_out = nullptr);
+	bool Spawn(const std::vector<std::string> &args,
+	           std::string *error_out = nullptr,
+	           const VmSandboxConfig *sandbox = nullptr,
+	           std::string *sandbox_note_out = nullptr);
 	static bool SpawnDetached(const std::vector<std::string> &args);
 	bool IsRunning() const;
 	// Non-blocking read of any currently available stdout+stderr output from the child process.

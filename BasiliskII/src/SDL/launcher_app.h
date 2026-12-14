@@ -44,6 +44,7 @@ struct VmEntry {
 	std::string display_name;
 	VmArch arch = VmArch::Unknown;
 	std::string runner_name; // Empty = use default runner for vm.arch
+	bool sandbox = true;     // Run emulator child process inside OS sandbox
 	std::shared_ptr<PrefsDocument> prefs = std::make_shared<PrefsDocument>();
 	bool loaded = false;
 	bool missing = false;

@@ -512,6 +512,7 @@ void LauncherApp::LoadConfig()
 	}
 
 	std::vector<std::pair<std::string, std::string>> pending_vm_runners;
+	std::vector<std::pair<std::string, bool>> pending_vm_sandboxes;
 	std::string line;
 	while (std::getline(f, line)) {
 		while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) {
@@ -565,6 +566,12 @@ void LauncherApp::LoadConfig()
 			if (tab != std::string::npos) {
 				pending_vm_runners.emplace_back(val.substr(0, tab), TrimWhitespace(val.substr(tab + 1)));
 			}
+		} else if (key == "vm_sandbox") {
+			size_t tab = val.find('\t');
+			if (tab != std::string::npos) {
+				std::string flag = TrimWhitespace(val.substr(tab + 1));
+				pending_vm_sandboxes.emplace_back(val.substr(0, tab), flag != "0" && ToLowerStr(flag) != "false");
+			}
 		}
 	}
 
@@ -575,6 +582,15 @@ void LauncherApp::LoadConfig()
 		for (auto &vm : vms_) {
 			if (vm.bundle_path == norm) {
 				vm.runner_name = entry.second;
+				break;
+			}
+		}
+	}
+	for (const auto &entry : pending_vm_sandboxes) {
+		std::string norm = CanonicalizeVmDir(entry.first.c_str());
+		for (auto &vm : vms_) {
+			if (vm.bundle_path == norm) {
+				vm.sandbox = entry.second;
 				break;
 			}
 		}
@@ -615,6 +631,9 @@ void LauncherApp::SaveConfig() const
 			if (!vm.runner_name.empty()) {
 				f << "vm_runner " << SanitizeConfigField(vm.bundle_path)
 				  << "\t" << SanitizeConfigField(vm.runner_name) << "\n";
+			}
+			if (!vm.sandbox) {
+				f << "vm_sandbox " << SanitizeConfigField(vm.bundle_path) << "\t0\n";
 			}
 		}
 		f.flush();
@@ -1121,6 +1140,89 @@ static std::string ExtractLastErrorLine(const std::string &log)
 	return best;
 }
 
+static VmSandboxConfig BuildVmSandboxConfig(const VmEntry &vm, const RunnerConfig &runner)
+{
+	VmSandboxConfig cfg;
+	cfg.enabled = vm.sandbox;
+	if (!cfg.enabled) {
+		return cfg;
+	}
+
+	auto resolve_pref_path = [&](const std::string &raw) -> std::string {
+		if (raw.empty()) {
+			return {};
+		}
+		fs::path p = Utf8ToPath(raw);
+		if (p.is_relative()) {
+			p = Utf8ToPath(vm.bundle_path) / p;
+		}
+		return PathToUtf8(p.lexically_normal());
+	};
+
+	auto ensure_dir_hint = [](std::string p) -> std::string {
+		if (!p.empty() && p.back() != '/' && p.back() != '\\') {
+			p.push_back('/');
+		}
+		return p;
+	};
+
+	cfg.rw_paths.push_back(ensure_dir_hint(vm.bundle_path));
+	cfg.ro_paths.push_back(runner.path);
+
+	if (vm.prefs) {
+		std::string rom = resolve_pref_path(vm.prefs->GetString("rom"));
+		if (!rom.empty()) {
+			cfg.ro_paths.push_back(rom);
+		}
+		std::string keycodes = resolve_pref_path(vm.prefs->GetString("keycodefile"));
+		if (!keycodes.empty()) {
+			cfg.ro_paths.push_back(keycodes);
+		}
+		std::string xpram = resolve_pref_path(vm.prefs->GetString("xpram"));
+		if (!xpram.empty()) {
+			cfg.rw_paths.push_back(xpram);
+		}
+		std::string extfs = resolve_pref_path(vm.prefs->GetString("extfs"));
+		if (!extfs.empty()) {
+			cfg.rw_paths.push_back(ensure_dir_hint(extfs));
+		}
+
+		for (const char *key : {"disk", "floppy"}) {
+			for (const auto &entry : vm.prefs->GetStrings(key)) {
+				if (entry.empty()) {
+					continue;
+				}
+				const bool read_only = (entry[0] == '*');
+				std::string resolved = resolve_pref_path(read_only ? entry.substr(1) : entry);
+				if (!resolved.empty()) {
+					(read_only ? cfg.ro_paths : cfg.rw_paths).push_back(resolved);
+				}
+			}
+		}
+		for (const auto &entry : vm.prefs->GetStrings("cdrom")) {
+			if (entry.empty()) {
+				continue;
+			}
+			std::string resolved = resolve_pref_path(entry[0] == '*' ? entry.substr(1) : entry);
+			if (!resolved.empty()) {
+				cfg.ro_paths.push_back(resolved);
+			}
+		}
+		for (const char *skey : {"seriala", "serialb"}) {
+			std::string sp = vm.prefs->GetString(skey);
+			if (!sp.empty() && (sp[0] == '/' || sp.find('\\') != std::string::npos)) {
+				cfg.rw_paths.push_back(resolve_pref_path(sp));
+			}
+		}
+
+		const bool net_disabled = (vm.arch == VmArch::PPC && vm.prefs->GetBool("nonet", false));
+		const std::string ether = vm.prefs->GetString("ether");
+		const bool udp_tunnel = vm.prefs->GetBool("udptunnel", false);
+		cfg.allow_network = !net_disabled && (!ether.empty() || udp_tunnel);
+	}
+	return cfg;
+}
+
 void LauncherApp::LaunchVm(VmEntry &vm)
 {
 	if (vm.process.IsRunning()) {
@@ -1153,14 +1255,18 @@ void LauncherApp::LaunchVm(VmEntry &vm)
 	vm.output_log.clear();
 	vm.last_exit_error = false;
 	vm.stop_requested = false;
-	vm.output_log = "# Runner: " + runner->name + "\n$ \"" + runner->path + "\" --nogui true \"" + vm.bundle_path + "\"\n";
+	vm.output_log = "# Runner: " + runner->name + "\n";
 
-	if (!vm.process.Spawn({runner->path, "--nogui", "true", vm.bundle_path}, &err)) {
+	VmSandboxConfig sandbox_cfg = BuildVmSandboxConfig(vm, *runner);
+	std::string sandbox_note;
+	if (!vm.process.Spawn({runner->path, "--nogui", "true", vm.bundle_path}, &err, &sandbox_cfg, &sandbox_note)) {
 		vm.last_exit_error = true;
 		AppendVmLog(vm.output_log, "Failed to spawn process: " + err + "\n");
 		SetStatus("Failed to launch " + vm.display_name + ": " + err, true);
 		return;
 	}
+	AppendVmLog(vm.output_log, "# Sandbox: " + (sandbox_cfg.enabled ? sandbox_note : std::string("disabled")) + "\n");
+	AppendVmLog(vm.output_log, "$ \"" + runner->path + "\" --nogui true \"" + vm.bundle_path + "\"\n");
 	SetStatus("Launched " + vm.display_name + " with " + runner->name + ".");
 }
 
@@ -1720,13 +1826,13 @@ void LauncherApp::DrawVmWorkspacePane()
 			}
 		}
 
-		// Row 2: Architecture + Runner selectors
+		// Row 2: Architecture + Runner selectors + Sandbox toggle
 		ImGui::BeginDisabled(read_only);
 		ImGui::AlignTextToFramePadding();
 		ImGui::TextDisabled("Architecture");
 		ImGui::SameLine();
 		int arch_idx = (vm.arch == VmArch::M68k) ? 0 : 1;
-		ImGui::SetNextItemWidth(185.0f * ui_s);
+		ImGui::SetNextItemWidth(160.0f * ui_s);
 		if (ImGui::Combo("##VmArch", &arch_idx, kArchLabels, IM_ARRAYSIZE(kArchLabels))) {
 			vm.arch = (arch_idx == 0) ? VmArch::M68k : VmArch::PPC;
 			vm.prefs->SetString("arch", VmArchToPrefString(vm.arch));
@@ -1736,7 +1842,7 @@ void LauncherApp::DrawVmWorkspacePane()
 			}
 		}
 
-		ImGui::SameLine(0.0f, 16.0f * ui_s);
+		ImGui::SameLine(0.0f, 12.0f * ui_s);
 		ImGui::AlignTextToFramePadding();
 		ImGui::TextDisabled("Runner");
 		ImGui::SameLine();
@@ -1752,7 +1858,15 @@ void LauncherApp::DrawVmWorkspacePane()
 		} else {
 			runner_preview = vm.runner_name + " (missing)";
 		}
+#ifdef ENABLE_SANDBOX
+		const float sandbox_w = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x +
+		                        ImGui::CalcTextSize("Sandbox").x + 12.0f * ui_s;
+		const float runner_w = std::clamp(ImGui::GetContentRegionAvail().x - sandbox_w,
+		                                  110.0f * ui_s, 220.0f * ui_s);
+		ImGui::SetNextItemWidth(runner_w);
+#else
 		ImGui::SetNextItemWidth(220.0f * ui_s);
+#endif
 		if (ImGui::BeginCombo("##VmRunner", runner_preview.c_str())) {
 			if (ImGui::Selectable(def_label.c_str(), vm.runner_name.empty())) {
 				vm.runner_name.clear();
@@ -1790,6 +1904,19 @@ void LauncherApp::DrawVmWorkspacePane()
 				ImGui::SetTooltip("No runner configured for %s", VmArchDisplayName(vm.arch));
 			}
 		}
+
+#ifdef ENABLE_SANDBOX
+		ImGui::SameLine(0.0f, 12.0f * ui_s);
+		if (ImGui::Checkbox("Sandbox", &vm.sandbox)) {
+			SaveConfig();
+		}
+		if (ImGui::IsItemHovered(kTooltipHoverFlags)) {
+			ImGui::SetTooltip("Isolate the launched emulator process using OS sandboxing:\n"
+			                  "- macOS Seatbelt: restricts writes, home/Volumes reads, child exec, and offline IP\n"
+			                  "- Linux Landlock: restricts filesystem access, exec, and offline TCP (kernel 6.7+)\n"
+			                  "- Windows Job Object: blocks child processes and restricts UI/desktop actions");
+		}
+#endif
 		ImGui::EndDisabled();
 	}
 	ImGui::EndChild();
