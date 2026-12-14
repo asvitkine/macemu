@@ -18,6 +18,11 @@
 
 #include "vm_process.h"
 #include "my_sdl.h"
+#ifdef ENABLE_SANDBOX
+#  include "sysdeps.h"
+#  include "prefs.h"
+#  include <cstdio>
+#endif
 
 #include <algorithm>
 #include <cstdint>
@@ -43,9 +48,19 @@
 #  include <unistd.h>
 #endif
 
+#if defined(ENABLE_SANDBOX) && defined(__APPLE__)
+#  include <mach-o/dyld.h>
+#  include <limits.h>
+#endif
+
+#if defined(ENABLE_SANDBOX) && !defined(_WIN32)
+extern char **environ;
+#endif
+
 #if defined(ENABLE_SANDBOX) && defined(__linux__)
 #  include <sys/prctl.h>
 #  include <sys/syscall.h>
+#  include <limits.h>
 #endif
 
 namespace fs = std::filesystem;
@@ -706,17 +721,17 @@ static void AddLandlockPathRuleInChild(int ruleset_fd,
 }
 #endif
 
-static void ApplyLinuxLandlockInChild(const LinuxLandlockPlan &plan)
+static bool ApplyLinuxLandlockInChild(const LinuxLandlockPlan &plan)
 {
 #ifdef PR_SET_NO_NEW_PRIVS
 	if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0) {
 		WriteChildWarning("WARNING: prctl(PR_SET_NO_NEW_PRIVS) failed; Landlock sandbox disabled\n");
-		return;
+		return false;
 	}
 #endif
 #if HAVE_LINUX_LANDLOCK_SYSCALLS
 	if (plan.abi < 1) {
-		return;
+		return false;
 	}
 
 	uint64_t handled =
@@ -742,7 +757,7 @@ static void ApplyLinuxLandlockInChild(const LinuxLandlockPlan &plan)
 		syscall(__NR_landlock_create_ruleset, &rs_attr, attr_size, 0));
 	if (ruleset_fd < 0) {
 		WriteChildWarning("WARNING: landlock_create_ruleset failed; running without Landlock\n");
-		return;
+		return false;
 	}
 
 	const uint64_t ro_file = kLlFsReadFile;
@@ -762,12 +777,16 @@ static void ApplyLinuxLandlockInChild(const LinuxLandlockPlan &plan)
 		AddLandlockPathRuleInChild(ruleset_fd, p.c_str(), rw_dir, rw_file);
 	}
 
+	bool ok = true;
 	if (syscall(__NR_landlock_restrict_self, ruleset_fd, 0) != 0) {
 		WriteChildWarning("WARNING: landlock_restrict_self failed; running without Landlock\n");
+		ok = false;
 	}
 	close(ruleset_fd);
+	return ok;
 #else
 	(void)plan;
+	return false;
 #endif
 }
 #endif // __linux__
@@ -877,9 +896,16 @@ bool VmProcess::Spawn(const std::vector<std::string> &args,
 	std::vector<wchar_t> mutable_cmd(wcmdline.begin(), wcmdline.end());
 	mutable_cmd.push_back(L'\0');
 	DWORD create_flags = hJob ? CREATE_SUSPENDED : 0;
+	const bool set_sandbox_env = (hJob != nullptr);
+	if (set_sandbox_env) {
+		SetEnvironmentVariableW(L"MACEMU_SANDBOXED", L"1");
+	}
 	BOOL ok = CreateProcessW(nullptr, mutable_cmd.data(), nullptr, nullptr, has_pipe ? TRUE : FALSE,
 	                         create_flags, nullptr, nullptr, &si, &pi);
 	DWORD create_err = ok ? 0 : GetLastError();
+	if (set_sandbox_env) {
+		SetEnvironmentVariableW(L"MACEMU_SANDBOXED", nullptr);
+	}
 	if (has_pipe) {
 		CloseHandle(hWrite);
 	}
@@ -924,6 +950,7 @@ bool VmProcess::Spawn(const std::vector<std::string> &args,
 	return true;
 #else
 	std::vector<std::string> exec_args = args;
+	bool mark_sandboxed_env = false;
 #if defined(ENABLE_SANDBOX) && defined(__APPLE__)
 	if (use_sandbox) {
 		if (access("/usr/bin/sandbox-exec", X_OK) == 0) {
@@ -935,6 +962,7 @@ bool VmProcess::Spawn(const std::vector<std::string> &args,
 			exec_args.push_back("-p");
 			exec_args.push_back(std::move(profile));
 			exec_args.insert(exec_args.end(), args.begin(), args.end());
+			mark_sandboxed_env = true;
 			if (sandbox_note_out) {
 				*sandbox_note_out = std::string("macOS Seatbelt (writes & home/Volumes reads restricted, no child exec") +
 				                    (sandbox->allow_network ? ")" : ", IP network blocked)");
@@ -950,6 +978,7 @@ bool VmProcess::Spawn(const std::vector<std::string> &args,
 	LinuxLandlockPlan ll_plan;
 	if (use_sandbox) {
 		ll_plan = PrepareLinuxLandlockPlan(args[0], *sandbox);
+		mark_sandboxed_env = (ll_plan.abi >= 1);
 		if (sandbox_note_out) {
 			if (ll_plan.abi >= 1) {
 				*sandbox_note_out = "Linux Landlock ABI v" + std::to_string(ll_plan.abi) +
@@ -982,8 +1011,31 @@ bool VmProcess::Spawn(const std::vector<std::string> &args,
 	}
 #endif
 
-	// Build argv before fork() to stay async-signal-safe in multithreaded processes
+	// Build argv (and optional envp) before fork() to stay async-signal-safe in multithreaded processes
 	auto argv = BuildArgv(exec_args);
+#if defined(ENABLE_SANDBOX) && (defined(__APPLE__) || defined(__linux__))
+	std::string resolved_exec_path;
+	std::vector<std::string> child_env_storage;
+	std::vector<char *> child_envp;
+	if (mark_sandboxed_env) {
+		resolved_exec_path = ResolveExecutableOnPath(exec_args[0]);
+		if (environ) {
+			for (char **ep = environ; *ep != nullptr; ++ep) {
+				if (std::strncmp(*ep, "MACEMU_SANDBOXED=", 17) != 0) {
+					child_env_storage.emplace_back(*ep);
+				}
+			}
+		}
+		child_env_storage.emplace_back("MACEMU_SANDBOXED=1");
+		child_envp.reserve(child_env_storage.size() + 1);
+		for (auto &s : child_env_storage) {
+			child_envp.push_back(&s[0]);
+		}
+		child_envp.push_back(nullptr);
+	}
+#else
+	(void)mark_sandboxed_env;
+#endif
 
 	int pipefd[2] = {-1, -1};
 	bool has_pipe = (pipe(pipefd) == 0);
@@ -1033,7 +1085,15 @@ bool VmProcess::Spawn(const std::vector<std::string> &args,
 			ApplyLinuxLandlockInChild(ll_plan);
 		}
 #endif
+#if defined(ENABLE_SANDBOX) && (defined(__APPLE__) || defined(__linux__))
+		if (mark_sandboxed_env && !resolved_exec_path.empty()) {
+			execve(resolved_exec_path.c_str(), argv.data(), child_envp.data());
+		} else {
+			execvp(argv[0], argv.data());
+		}
+#else
 		execvp(argv[0], argv.data());
+#endif
 		_exit(127);
 	}
 	if (has_pipe) {
@@ -1321,4 +1381,273 @@ bool PlatformRevealInFileManager(const std::string &path)
 	std::string dir = target.empty() ? std::string(".") : FsPathToUtf8(target);
 	return VmProcess::SpawnDetached({"xdg-open", dir});
 #endif
+}
+
+static bool g_self_sandbox_active = false;
+
+bool PlatformIsSandboxSupported()
+{
+#if defined(ENABLE_SANDBOX) && defined(__APPLE__)
+	return access("/usr/bin/sandbox-exec", X_OK) == 0;
+#elif defined(ENABLE_SANDBOX) && defined(__linux__) && HAVE_LINUX_LANDLOCK_SYSCALLS
+	return syscall(__NR_landlock_create_ruleset, nullptr, 0, kLandlockCreateRulesetVersion) > 0;
+#elif defined(ENABLE_SANDBOX) && defined(_WIN32) && defined(JOB_OBJECT_LIMIT_ACTIVE_PROCESS)
+	return true;
+#else
+	return false;
+#endif
+}
+
+bool PlatformIsProcessSandboxed()
+{
+#ifdef ENABLE_SANDBOX
+	if (g_self_sandbox_active) {
+		return true;
+	}
+#  ifdef _WIN32
+	const wchar_t *v = _wgetenv(L"MACEMU_SANDBOXED");
+	return v != nullptr && wcscmp(v, L"1") == 0;
+#  else
+	const char *v = std::getenv("MACEMU_SANDBOXED");
+	return v != nullptr && std::strcmp(v, "1") == 0;
+#  endif
+#else
+	return false;
+#endif
+}
+
+#if defined(ENABLE_SANDBOX) && (defined(__APPLE__) || defined(__linux__))
+static std::string ResolveSelfExecutablePath(const std::vector<std::string> &orig_argv)
+{
+#ifdef __APPLE__
+	uint32_t size = 0;
+	_NSGetExecutablePath(nullptr, &size);
+	if (size > 0) {
+		std::string buf(size, '\0');
+		if (_NSGetExecutablePath(&buf[0], &size) == 0) {
+			buf.resize(std::strlen(buf.c_str()));
+			char resolved[PATH_MAX];
+			if (realpath(buf.c_str(), resolved)) {
+				return std::string(resolved);
+			}
+			return buf;
+		}
+	}
+#elif defined(__linux__)
+	char buf[PATH_MAX];
+	ssize_t len = readlink("/proc/self/exe", buf, sizeof(buf) - 1);
+	if (len > 0) {
+		buf[len] = '\0';
+		return std::string(buf);
+	}
+#endif
+	if (!orig_argv.empty()) {
+		return orig_argv[0];
+	}
+	return {};
+}
+
+static VmSandboxConfig BuildSelfSandboxConfig(const char *vmdir, bool is_ppc)
+{
+	VmSandboxConfig cfg;
+	cfg.enabled = true;
+
+	std::error_code ec;
+	fs::path base_dir = (vmdir && *vmdir) ? Utf8ToFsPath(vmdir) : fs::current_path(ec);
+	auto resolve_pref_path = [&](const char *raw) -> std::string {
+		if (!raw || !*raw) {
+			return {};
+		}
+		fs::path p = Utf8ToFsPath(raw);
+		if (p.is_relative() && !base_dir.empty()) {
+			p = base_dir / p;
+		}
+		fs::path norm = p.lexically_normal();
+		return FsPathToUtf8(norm);
+	};
+
+	if (vmdir && *vmdir) {
+		cfg.rw_paths.push_back(vmdir);
+	} else {
+		std::string home = PlatformGetHomeDir();
+		if (!home.empty()) {
+			cfg.rw_paths.push_back(home + (is_ppc ? "/.sheepshaver_prefs" : "/.basilisk_ii_prefs"));
+			cfg.rw_paths.push_back(home + (is_ppc ? "/.sheepshaver_nvram" : "/.basilisk_ii_xpram"));
+#ifndef _WIN32
+			const char *xdg = std::getenv("XDG_CONFIG_HOME");
+			std::string xdg_base = (xdg && *xdg) ? std::string(xdg) : (home + "/.config");
+			cfg.rw_paths.push_back(xdg_base + (is_ppc ? "/SheepShaver" : "/BasiliskII"));
+#endif
+		}
+	}
+
+	auto add_disk_list = [&](const char *key) {
+		for (int i = 0; ; ++i) {
+			const char *val = PrefsFindString(key, i);
+			if (!val) {
+				break;
+			}
+			if (!*val) {
+				continue;
+			}
+			bool ro = (val[0] == '*');
+			std::string resolved = resolve_pref_path(ro ? (val + 1) : val);
+			if (!resolved.empty()) {
+				(ro ? cfg.ro_paths : cfg.rw_paths).push_back(std::move(resolved));
+			}
+		}
+	};
+	add_disk_list("disk");
+	add_disk_list("floppy");
+
+	for (int i = 0; ; ++i) {
+		const char *val = PrefsFindString("cdrom", i);
+		if (!val) {
+			break;
+		}
+		std::string resolved = resolve_pref_path(val);
+		if (!resolved.empty()) {
+			cfg.ro_paths.push_back(std::move(resolved));
+		}
+	}
+
+	const char *rom = PrefsFindString("rom");
+	std::string rom_path = resolve_pref_path((rom && *rom) ? rom : "ROM");
+	if (!rom_path.empty()) {
+		cfg.ro_paths.push_back(std::move(rom_path));
+	}
+
+	std::string extfs = resolve_pref_path(PrefsFindString("extfs"));
+	if (!extfs.empty()) {
+		cfg.rw_paths.push_back(std::move(extfs));
+	}
+	std::string xpram = resolve_pref_path(PrefsFindString("xpram"));
+	if (!xpram.empty()) {
+		cfg.rw_paths.push_back(std::move(xpram));
+	}
+	std::string keycodes = resolve_pref_path(PrefsFindString("keycodefile"));
+	if (!keycodes.empty()) {
+		cfg.ro_paths.push_back(std::move(keycodes));
+	}
+	std::string etherconfig = resolve_pref_path(PrefsFindString("etherconfig"));
+	if (!etherconfig.empty()) {
+		cfg.ro_paths.push_back(std::move(etherconfig));
+	}
+	for (const char *pkey : {"portfile0", "portfile1", "seriala", "serialb"}) {
+		const char *raw = PrefsFindString(pkey);
+		if (raw && *raw && (std::strchr(raw, '/') != nullptr || std::strchr(raw, '\\') != nullptr)) {
+			std::string p = resolve_pref_path(raw);
+			if (!p.empty()) {
+				cfg.rw_paths.push_back(std::move(p));
+			}
+		}
+	}
+
+	const bool net_disabled = (is_ppc && PrefsFindBool("nonet"));
+	const char *ether = PrefsFindString("ether");
+	const bool udp_tunnel = PrefsFindBool("udptunnel");
+	cfg.allow_network = !net_disabled && ((ether && *ether) || udp_tunnel);
+	return cfg;
+}
+#endif // ENABLE_SANDBOX && (__APPLE__ || __linux__)
+
+void PlatformApplySelfSandbox(const std::vector<std::string> &orig_argv,
+                              const std::string &orig_cwd,
+                              const char *vmdir,
+                              bool is_ppc)
+{
+#ifndef ENABLE_SANDBOX
+	(void)orig_argv;
+	(void)orig_cwd;
+	(void)vmdir;
+	(void)is_ppc;
+	return;
+#else
+	if (PlatformIsProcessSandboxed()) {
+		return;
+	}
+	if (!PrefsFindBool("sandbox")) {
+		return;
+	}
+
+#if defined(__APPLE__)
+	VmSandboxConfig cfg = BuildSelfSandboxConfig(vmdir, is_ppc);
+	if (access("/usr/bin/sandbox-exec", X_OK) != 0) {
+		return;
+	}
+	std::string self_exe = ResolveSelfExecutablePath(orig_argv);
+	if (self_exe.empty()) {
+		return;
+	}
+	bool skipped_root = false;
+	std::string profile = BuildMacSandboxProfile(self_exe, cfg, &skipped_root);
+	if (skipped_root) {
+		std::fprintf(stderr, "Sandbox: WARNING skipped rw path '/' — set extfs to a subfolder\n");
+	}
+	std::vector<std::string> exec_args;
+	exec_args.reserve(orig_argv.size() + 7);
+	exec_args.push_back("/usr/bin/sandbox-exec");
+	exec_args.push_back("-p");
+	exec_args.push_back(std::move(profile));
+	exec_args.push_back(self_exe);
+	for (size_t i = 1; i < orig_argv.size(); ++i) {
+		exec_args.push_back(orig_argv[i]);
+	}
+	if (vmdir && *vmdir) {
+		exec_args.push_back("--vmdir");
+		exec_args.push_back(vmdir);
+	}
+	exec_args.push_back("--nogui");
+	exec_args.push_back("true");
+
+	if (!orig_cwd.empty()) {
+		(void)chdir(orig_cwd.c_str());
+	}
+	setenv("MACEMU_SANDBOXED", "1", 1);
+	auto argv = BuildArgv(exec_args);
+	execv("/usr/bin/sandbox-exec", argv.data());
+
+	// Only reached if execv failed
+	int err = errno;
+	unsetenv("MACEMU_SANDBOXED");
+	if (vmdir && *vmdir) {
+		(void)chdir(vmdir);
+	}
+	std::fprintf(stderr, "WARNING: failed to re-exec under sandbox-exec (%s); continuing unsandboxed\n",
+	             std::strerror(err));
+#elif defined(__linux__)
+	(void)orig_cwd;
+	VmSandboxConfig cfg = BuildSelfSandboxConfig(vmdir, is_ppc);
+	std::string self_exe = ResolveSelfExecutablePath(orig_argv);
+	LinuxLandlockPlan plan = PrepareLinuxLandlockPlan(self_exe, cfg);
+	if (plan.skipped_root) {
+		std::fprintf(stderr, "Sandbox: WARNING skipped rw path '/' — set extfs to a subfolder\n");
+	}
+	if (ApplyLinuxLandlockInChild(plan)) {
+		g_self_sandbox_active = true;
+	}
+#elif defined(_WIN32) && defined(JOB_OBJECT_LIMIT_ACTIVE_PROCESS)
+	(void)orig_argv;
+	(void)orig_cwd;
+	(void)vmdir;
+	(void)is_ppc;
+	static HANDLE s_self_job = nullptr;
+	if (!s_self_job) {
+		HANDLE hJob = CreateWindowsSandboxJob();
+		if (hJob) {
+			if (AssignProcessToJobObject(hJob, GetCurrentProcess())) {
+				s_self_job = hJob;
+				g_self_sandbox_active = true;
+			} else {
+				CloseHandle(hJob);
+			}
+		}
+	}
+#else
+	(void)orig_argv;
+	(void)orig_cwd;
+	(void)vmdir;
+	(void)is_ppc;
+#endif
+#endif // ENABLE_SANDBOX
 }

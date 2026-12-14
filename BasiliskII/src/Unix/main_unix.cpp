@@ -84,6 +84,10 @@ using std::string;
 #ifdef ENABLE_IMGUI
 #include "launcher_app.h"
 #endif
+#ifdef ENABLE_SANDBOX
+#include "vm_process.h"
+#include <vector>
+#endif
 #include "macos_util.h"
 #include "user_strings.h"
 #include "version.h"
@@ -353,6 +357,20 @@ int main(int argc, char **argv)
 		return RunMacEmuLauncher(argc, argv);
 	}
 #endif
+#ifdef ENABLE_SANDBOX
+	std::vector<std::string> orig_argv;
+	orig_argv.reserve(argc > 0 ? static_cast<size_t>(argc) : 0);
+	for (int i = 0; i < argc; ++i) {
+		orig_argv.emplace_back(argv[i] ? argv[i] : "");
+	}
+	std::string orig_cwd;
+	{
+		char cwd_buf[PATH_MAX];
+		if (getcwd(cwd_buf, sizeof(cwd_buf)) != NULL) {
+			orig_cwd = cwd_buf;
+		}
+	}
+#endif
 	const char *vmdir = NULL;
 	char str[256];
 
@@ -544,6 +562,10 @@ int main(int argc, char **argv)
 			QuitEmulator();
 		}
 	}
+#endif
+
+#ifdef ENABLE_SANDBOX
+	PlatformApplySelfSandbox(orig_argv, orig_cwd, vmdir, false);
 #endif
 
 	// Install the handler for SIGSEGV

@@ -67,4 +67,12 @@ std::string PlatformGetDocumentsDir();
 std::string PlatformGetHomeDir();
 bool PlatformRevealInFileManager(const std::string &path);
 
+// Cross-platform OS sandboxing helpers
+bool PlatformIsSandboxSupported();
+bool PlatformIsProcessSandboxed();
+void PlatformApplySelfSandbox(const std::vector<std::string> &orig_argv,
+                              const std::string &orig_cwd,
+                              const char *vmdir,
+                              bool is_ppc);
+
 #endif // VM_PROCESS_H

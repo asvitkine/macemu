@@ -590,7 +590,9 @@ void LauncherApp::LoadConfig()
 		std::string norm = CanonicalizeVmDir(entry.first.c_str());
 		for (auto &vm : vms_) {
 			if (vm.bundle_path == norm) {
-				vm.sandbox = entry.second;
+				if (vm.prefs && !vm.prefs->HasKey("sandbox")) {
+					vm.prefs->SetBool("sandbox", entry.second);
+				}
 				break;
 			}
 		}
@@ -631,9 +633,6 @@ void LauncherApp::SaveConfig() const
 			if (!vm.runner_name.empty()) {
 				f << "vm_runner " << SanitizeConfigField(vm.bundle_path)
 				  << "\t" << SanitizeConfigField(vm.runner_name) << "\n";
-			}
-			if (!vm.sandbox) {
-				f << "vm_sandbox " << SanitizeConfigField(vm.bundle_path) << "\t0\n";
 			}
 		}
 		f.flush();
@@ -1143,7 +1142,7 @@ static std::string ExtractLastErrorLine(const std::string &log)
 static VmSandboxConfig BuildVmSandboxConfig(const VmEntry &vm, const RunnerConfig &runner)
 {
 	VmSandboxConfig cfg;
-	cfg.enabled = vm.sandbox;
+	cfg.enabled = vm.prefs ? vm.prefs->GetBool("sandbox", true) : true;
 	if (!cfg.enabled) {
 		return cfg;
 	}
@@ -1258,15 +1257,35 @@ void LauncherApp::LaunchVm(VmEntry &vm)
 	vm.output_log = "# Runner: " + runner->name + "\n";
 
 	VmSandboxConfig sandbox_cfg = BuildVmSandboxConfig(vm, *runner);
+	std::vector<std::string> launch_args = {runner->path, "--nogui", "true"};
+	if (sandbox_cfg.enabled && PlatformIsSandboxSupported()) {
+		std::string base_title = vm.prefs ? vm.prefs->GetString("title") : std::string();
+		if (base_title.empty()) {
+			base_title = (vm.arch == VmArch::PPC) ? "SheepShaver" : "Basilisk II";
+		}
+		const std::string suffix = " (Sandboxed)";
+		if (base_title.size() < suffix.size() ||
+		    base_title.compare(base_title.size() - suffix.size(), suffix.size(), suffix) != 0) {
+			base_title += suffix;
+		}
+		launch_args.push_back("--title");
+		launch_args.push_back(std::move(base_title));
+	}
+	launch_args.push_back(vm.bundle_path);
+
 	std::string sandbox_note;
-	if (!vm.process.Spawn({runner->path, "--nogui", "true", vm.bundle_path}, &err, &sandbox_cfg, &sandbox_note)) {
+	if (!vm.process.Spawn(launch_args, &err, &sandbox_cfg, &sandbox_note)) {
 		vm.last_exit_error = true;
 		AppendVmLog(vm.output_log, "Failed to spawn process: " + err + "\n");
 		SetStatus("Failed to launch " + vm.display_name + ": " + err, true);
 		return;
 	}
 	AppendVmLog(vm.output_log, "# Sandbox: " + (sandbox_cfg.enabled ? sandbox_note : std::string("disabled")) + "\n");
-	AppendVmLog(vm.output_log, "$ \"" + runner->path + "\" --nogui true \"" + vm.bundle_path + "\"\n");
+	std::string cmd_log = "$";
+	for (const auto &a : launch_args) {
+		cmd_log += (a.find(' ') != std::string::npos) ? (" \"" + a + "\"") : (" " + a);
+	}
+	AppendVmLog(vm.output_log, cmd_log + "\n");
 	SetStatus("Launched " + vm.display_name + " with " + runner->name + ".");
 }
 
@@ -1907,8 +1926,9 @@ void LauncherApp::DrawVmWorkspacePane()
 
 #ifdef ENABLE_SANDBOX
 		ImGui::SameLine(0.0f, 12.0f * ui_s);
-		if (ImGui::Checkbox("Sandbox", &vm.sandbox)) {
-			SaveConfig();
+		bool vm_sandbox = vm.prefs->GetBool("sandbox", true);
+		if (ImGui::Checkbox("Sandbox", &vm_sandbox)) {
+			vm.prefs->SetBool("sandbox", vm_sandbox);
 		}
 		if (ImGui::IsItemHovered(kTooltipHoverFlags)) {
 			ImGui::SetTooltip("Isolate the launched emulator process using OS sandboxing:\n"

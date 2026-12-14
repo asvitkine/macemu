@@ -103,6 +103,10 @@
 #ifdef ENABLE_IMGUI
 #include "launcher_app.h"
 #endif
+#ifdef ENABLE_SANDBOX
+#include "vm_process.h"
+#include <vector>
+#endif
 #include "cpu_emulation.h"
 #include "emul_op.h"
 #include "xlowmem.h"
@@ -761,6 +765,20 @@ int main(int argc, char **argv)
 		return RunMacEmuLauncher(argc, argv);
 	}
 #endif
+#ifdef ENABLE_SANDBOX
+	std::vector<std::string> orig_argv;
+	orig_argv.reserve(argc > 0 ? static_cast<size_t>(argc) : 0);
+	for (int i = 0; i < argc; ++i) {
+		orig_argv.emplace_back(argv[i] ? argv[i] : "");
+	}
+	std::string orig_cwd;
+	{
+		char cwd_buf[PATH_MAX];
+		if (getcwd(cwd_buf, sizeof(cwd_buf)) != NULL) {
+			orig_cwd = cwd_buf;
+		}
+	}
+#endif
 	char str[256];
 	bool memory_mapped_from_zero, ram_rom_areas_contiguous;
 	const char *vmdir = NULL;
@@ -931,6 +949,10 @@ int main(int argc, char **argv)
 			goto quit;
 		}
 	}
+#endif
+
+#ifdef ENABLE_SANDBOX
+	PlatformApplySelfSandbox(orig_argv, orig_cwd, vmdir, true);
 #endif
 
 #if !EMULATED_PPC

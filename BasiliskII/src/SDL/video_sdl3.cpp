@@ -63,6 +63,9 @@
 #include "adb.h"
 #include "macos_util.h"
 #include "prefs.h"
+#ifdef ENABLE_SANDBOX
+#include "vm_process.h"
+#endif
 #include "user_strings.h"
 #include "video.h"
 #include "video_defs.h"
@@ -549,6 +552,14 @@ static void set_window_name() {
 	if (!sdl_window) return;
 	const char *title = PrefsFindString("title");
 	std::string s = title ? title : GetString(STR_WINDOW_TITLE);
+#ifdef ENABLE_SANDBOX
+	if (PlatformIsProcessSandboxed()) {
+		const std::string suffix = " (Sandboxed)";
+		if (s.size() < suffix.size() || s.compare(s.size() - suffix.size(), suffix.size(), suffix) != 0) {
+			s += suffix;
+		}
+	}
+#endif
     if (mouse_grabbed)
     {
         s += GetString(STR_WINDOW_TITLE_GRABBED_PRE);
