@@ -74,7 +74,6 @@ uint32 RAMSize;			// Size of Mac RAM
 uint32 ROMBase;			// Base address of Mac ROM
 uint32 KernelDataAddr;	// Address of Kernel Data
 uint32 BootGlobsAddr;	// Address of BootGlobs structure at top of Mac RAM
-uint32 DRCacheAddr;		// Address of DR Cache
 uint32 PVR;				// Theoretical PVR
 int64 CPUClockSpeed;	// Processor clock speed (Hz)
 int64 BusClockSpeed;	// Bus clock speed (Hz)
@@ -92,8 +91,6 @@ uint8 gKernelData[0x2000];
 static int kernel_area = -1;				// SHM ID of Kernel Data area
 static bool rom_area_mapped = false;		// Flag: Mac ROM mmap()ped
 static bool ram_area_mapped = false;		// Flag: Mac RAM mmap()ped
-static bool dr_cache_area_mapped = false;	// Flag: Mac DR Cache mmap()ped
-static bool dr_emulator_area_mapped = false;// Flag: Mac DR Emulator mmap()ped
 static KernelData *kernel_data;				// Pointer to Kernel Data
 static EmulatorData *emulator_data;
 
@@ -378,23 +375,6 @@ int main(int argc, char **argv)
 	KernelDataAddr = KERNEL_DATA_BASE;
 	D(bug("Kernel Data at %p (%08x)\n", kernel_data, KERNEL_DATA_BASE));
 	D(bug("Emulator Data at %p (%08x)\n", emulator_data, KERNEL_DATA_BASE + offsetof(KernelData, ed)));
-#if 0
-	// Create area for DR Cache
-	if (vm_mac_acquire(DR_EMULATOR_BASE, DR_EMULATOR_SIZE) < 0) {
-		snprintf(str, sizeof(str), GetString(STR_DR_EMULATOR_MMAP_ERR), strerror(errno));
-		ErrorAlert(str);
-		goto quit;
-	}
-	dr_emulator_area_mapped = true;
-	if (vm_mac_acquire(DR_CACHE_BASE, DR_CACHE_SIZE) < 0) {
-		snprintf(str, sizeof(str), GetString(STR_DR_CACHE_MMAP_ERR), strerror(errno));
-		ErrorAlert(str);
-		goto quit;
-	}
-	dr_cache_area_mapped = true;
-	DRCacheAddr = DR_CACHE_BASE;
-	D(bug("DR Cache at %08x (%08x)\n", DRCacheAddr, DR_CACHE_BASE));
-#endif
 	// Create area for SheepShaver data
 	if (!SheepMem::Init()) {
 		snprintf(str, sizeof(str), GetString(STR_SHEEP_MEM_MMAP_ERR), strerror(errno));
@@ -508,12 +488,6 @@ static void Quit(void)
 	if (rom_area_mapped)
 		vm_mac_release(ROMBase, ROM_AREA_SIZE);
 
-	// Delete DR cache areas
-	if (dr_emulator_area_mapped)
-		vm_mac_release(DR_EMULATOR_BASE, DR_EMULATOR_SIZE);
-	if (dr_cache_area_mapped)
-		vm_mac_release(DR_CACHE_BASE, DR_CACHE_SIZE);
-
 	// Delete Kernel Data area
 	kernel_data_exit();
 
@@ -610,21 +584,6 @@ void jump_to_rom(uint32 entry)
 void QuitEmulator(void)
 {
 	Quit();
-}
-
-
-/*
- *  Pause/resume emulator
- */
-
-void PauseEmulator(void)
-{
-	SuspendThread(emul_thread);
-}
-
-void ResumeEmulator(void)
-{
-	ResumeThread(emul_thread);
 }
 
 
