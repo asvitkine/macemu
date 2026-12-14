@@ -36,6 +36,7 @@
 #  ifndef WIN32_LEAN_AND_MEAN
 #    define WIN32_LEAN_AND_MEAN
 #  endif
+#  include <cwchar>
 #  include <windows.h>
 #  include <shellapi.h>
 #else
@@ -51,9 +52,12 @@
 #if defined(ENABLE_SANDBOX) && defined(__APPLE__)
 #  include <mach-o/dyld.h>
 #  include <limits.h>
+#  ifndef PATH_MAX
+#    define PATH_MAX 4096
+#  endif
 #endif
 
-#if defined(ENABLE_SANDBOX) && !defined(_WIN32)
+#if defined(ENABLE_SANDBOX) && (defined(__APPLE__) || defined(__linux__))
 extern char **environ;
 #endif
 
@@ -61,6 +65,9 @@ extern char **environ;
 #  include <sys/prctl.h>
 #  include <sys/syscall.h>
 #  include <limits.h>
+#  ifndef PATH_MAX
+#    define PATH_MAX 4096
+#  endif
 #endif
 
 namespace fs = std::filesystem;
@@ -796,24 +803,30 @@ static bool ApplyLinuxLandlockInChild(const LinuxLandlockPlan &plan)
 #endif // _WIN32
 
 #ifdef _WIN32
-#  include <cwchar>
 static std::vector<wchar_t> BuildWin32EnvBlock(bool set_sandboxed)
 {
-	std::vector<wchar_t> block;
+	std::vector<std::wstring> entries;
 	LPWCH env = GetEnvironmentStringsW();
 	if (env) {
 		for (const wchar_t *p = env; *p != L'\0'; ) {
 			size_t len = wcslen(p);
 			if (_wcsnicmp(p, L"MACEMU_SANDBOXED=", 17) != 0) {
-				block.insert(block.end(), p, p + len + 1);
+				entries.emplace_back(p, len);
 			}
 			p += len + 1;
 		}
 		FreeEnvironmentStringsW(env);
 	}
 	if (set_sandboxed) {
-		static const wchar_t kEntry[] = L"MACEMU_SANDBOXED=1";
-		block.insert(block.end(), kEntry, kEntry + wcslen(kEntry) + 1);
+		entries.emplace_back(L"MACEMU_SANDBOXED=1");
+	}
+	std::sort(entries.begin(), entries.end(), [](const std::wstring &a, const std::wstring &b) {
+		return _wcsicmp(a.c_str(), b.c_str()) < 0;
+	});
+	std::vector<wchar_t> block;
+	for (const auto &e : entries) {
+		block.insert(block.end(), e.begin(), e.end());
+		block.push_back(L'\0');
 	}
 	if (block.empty()) {
 		block.push_back(L'\0');
@@ -823,7 +836,7 @@ static std::vector<wchar_t> BuildWin32EnvBlock(bool set_sandboxed)
 }
 #endif
 
-#if defined(ENABLE_SANDBOX) && !defined(_WIN32)
+#if defined(ENABLE_SANDBOX) && (defined(__APPLE__) || defined(__linux__))
 static void BuildPosixEnvWithSandbox(bool set_sandboxed,
                                      std::vector<std::string> &storage,
                                      std::vector<char *> &envp)
@@ -1541,6 +1554,12 @@ static VmSandboxConfig BuildSelfSandboxConfig(const std::string &orig_cwd,
 				}
 #endif
 			}
+			if (Utf8ToFsPath(config_path).is_relative() && !base_dir.empty() && base_dir != cwd_base) {
+				std::string alt_cfg = resolve_pref_path(config_path, base_dir);
+				if (!alt_cfg.empty() && alt_cfg != resolved_cfg) {
+					cfg.rw_paths.push_back(std::move(alt_cfg));
+				}
+			}
 		}
 		std::string home = PlatformGetHomeDir();
 		if (!home.empty()) {
@@ -1702,11 +1721,26 @@ void PlatformApplySelfSandbox(const std::vector<std::string> &orig_argv,
 			}
 			continue;
 		}
-		if (prefs_editor_ran &&
-		    (arg == "--disk" || arg == "--floppy" || arg == "--cdrom" ||
-		     arg == "--redir" || arg == "--host_domain")) {
-			if (i + 1 < orig_argv.size()) {
-				++i;
+		if (prefs_editor_ran) {
+			// PrefsEditor() already saved all merged prefs (including CLI overrides and user edits).
+			// Only forward non-pref main_unix.cpp flags so stale CLI pref overrides don't revert edits.
+			if (arg == "--config" || arg == "--break" || arg == "--loadbreak" ||
+			    arg == "--switch" || arg == "--display" || arg == "--gui-connection") {
+				exec_args.push_back(arg);
+				if (i + 1 < orig_argv.size()) {
+					exec_args.push_back(orig_argv[++i]);
+				}
+				continue;
+			}
+			if (arg == "--rominfo" || arg == "--cdboot") {
+				exec_args.push_back(arg);
+				continue;
+			}
+			if (arg.rfind("--", 0) == 0) {
+				if (i + 1 < orig_argv.size()) {
+					++i;
+				}
+				continue;
 			}
 			continue;
 		}

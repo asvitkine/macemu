@@ -955,7 +955,9 @@ int main(int argc, char **argv)
 		if (!PrefsEditor()) {
 			goto quit;
 		}
+#ifdef ENABLE_SANDBOX
 		prefs_editor_ran = true;
+#endif
 	}
 #endif
 
