@@ -105,6 +105,10 @@
 #endif
 #ifdef ENABLE_SANDBOX
 #include "vm_process.h"
+#include <limits.h>
+#ifndef PATH_MAX
+#define PATH_MAX 4096
+#endif
 #include <vector>
 #endif
 #include "cpu_emulation.h"
@@ -943,16 +947,25 @@ int main(int argc, char **argv)
 	// Init system routines
 	SysInit();
 
+#ifdef ENABLE_SANDBOX
+	bool prefs_editor_ran = false;
+#endif
 #ifdef ENABLE_IMGUI
 	if (use_gui) {
 		if (!PrefsEditor()) {
 			goto quit;
 		}
+		prefs_editor_ran = true;
 	}
 #endif
 
 #ifdef ENABLE_SANDBOX
-	PlatformApplySelfSandbox(orig_argv, orig_cwd, vmdir, true);
+	{
+		extern std::string UserPrefsPath; // from prefs_unix.cpp
+		PlatformApplySelfSandbox(orig_argv, orig_cwd, vmdir,
+		                         UserPrefsPath.empty() ? nullptr : UserPrefsPath.c_str(),
+		                         true, prefs_editor_ran);
+	}
 #endif
 
 #if !EMULATED_PPC

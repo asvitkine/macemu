@@ -592,6 +592,9 @@ void LauncherApp::LoadConfig()
 			if (vm.bundle_path == norm) {
 				if (vm.prefs && !vm.prefs->HasKey("sandbox")) {
 					vm.prefs->SetBool("sandbox", entry.second);
+					if (!vm.missing) {
+						SaveVmPrefs(vm);
+					}
 				}
 				break;
 			}
@@ -1283,7 +1286,19 @@ void LauncherApp::LaunchVm(VmEntry &vm)
 	AppendVmLog(vm.output_log, "# Sandbox: " + (sandbox_cfg.enabled ? sandbox_note : std::string("disabled")) + "\n");
 	std::string cmd_log = "$";
 	for (const auto &a : launch_args) {
-		cmd_log += (a.find(' ') != std::string::npos) ? (" \"" + a + "\"") : (" " + a);
+		const bool needs_quote = a.empty() || (a.find_first_of(" \t\"()") != std::string::npos);
+		if (!needs_quote) {
+			cmd_log += " " + a;
+		} else {
+			cmd_log += " \"";
+			for (char c : a) {
+				if (c == '"' || c == '\\') {
+					cmd_log.push_back('\\');
+				}
+				cmd_log.push_back(c);
+			}
+			cmd_log.push_back('"');
+		}
 	}
 	AppendVmLog(vm.output_log, cmd_log + "\n");
 	SetStatus("Launched " + vm.display_name + " with " + runner->name + ".");

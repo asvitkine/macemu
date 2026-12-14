@@ -352,7 +352,7 @@ int main(int argc, char **argv)
 			QuitEmulator();
 
 #ifdef ENABLE_SANDBOX
-	PlatformApplySelfSandbox({}, {}, vmdir, false);
+	PlatformApplySelfSandbox({}, {}, vmdir, nullptr, false, false);
 #endif
 
 	// Install keyboard hook to block Windows key if enabled in prefs (after PrefsEditor so changes apply immediately)

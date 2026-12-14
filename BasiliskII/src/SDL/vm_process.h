@@ -73,6 +73,8 @@ bool PlatformIsProcessSandboxed();
 void PlatformApplySelfSandbox(const std::vector<std::string> &orig_argv,
                               const std::string &orig_cwd,
                               const char *vmdir,
-                              bool is_ppc);
+                              const char *config_path,
+                              bool is_ppc,
+                              bool prefs_editor_ran);
 
 #endif // VM_PROCESS_H
