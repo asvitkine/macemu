@@ -101,7 +101,6 @@ static HANDLE nvram_thread = NULL;			// NVRAM watchdog
 static bool tick_thread_active = false;		// Flag: MacOS thread installed
 static volatile bool tick_thread_cancel;	// Flag: Cancel 60Hz thread
 static HANDLE tick_thread = NULL;			// 60Hz thread
-static HANDLE emul_thread = NULL;			// MacOS thread
 static uintptr sig_stack = 0;				// Stack for PowerPC interrupt routine
 
 uint32  SheepMem::page_size;				// Size of a native page
@@ -441,8 +440,7 @@ int main(int argc, char **argv)
 	SetThreadPriority(nvram_thread, THREAD_PRIORITY_BELOW_NORMAL);
 	D(bug("NVRAM thread installed (%ld)\n", nvram_thread));
 
-	// Get my thread ID and jump to ROM boot routine
-	emul_thread = GetCurrentThread();
+	// Jump to ROM boot routine
 	D(bug("Jumping to ROM\n"));
 	jump_to_rom(ROMBase + 0x310000);
 	D(bug("Returned from ROM\n"));
