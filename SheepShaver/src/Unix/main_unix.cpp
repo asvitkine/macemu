@@ -770,6 +770,7 @@ int main(int argc, char **argv)
 	}
 #endif
 #ifdef ENABLE_SANDBOX
+	bool prefs_editor_ran = false;
 	std::vector<std::string> orig_argv;
 	orig_argv.reserve(argc > 0 ? static_cast<size_t>(argc) : 0);
 	for (int i = 0; i < argc; ++i) {
@@ -947,9 +948,6 @@ int main(int argc, char **argv)
 	// Init system routines
 	SysInit();
 
-#ifdef ENABLE_SANDBOX
-	bool prefs_editor_ran = false;
-#endif
 #ifdef ENABLE_IMGUI
 	if (use_gui) {
 		if (!PrefsEditor()) {
