@@ -2472,6 +2472,11 @@ static bool seek_from_leof(int fd, int32 offset)
 // Seek relative to current mark without allowing 64-bit hosts to seek past 0x7fffffff
 static bool seek_from_mark(int fd, int32 offset)
 {
+#ifdef WIN32
+	// my_lseek already uses _lseeki64, bounds results to [0, 0x7fffffff], and allows
+	// backward seeks from >0x7fffffff back into range without failing on SEEK_CUR(0).
+	return lseek(fd, (off_t)offset, SEEK_CUR) >= 0;
+#else
 	off_t cur = lseek(fd, 0, SEEK_CUR);
 	if (cur < 0)
 		return false;
@@ -2479,6 +2484,7 @@ static bool seek_from_mark(int fd, int32 offset)
 	if (target < 0 || target > (int64)0x7fffffff)
 		return false;
 	return lseek(fd, (off_t)target, SEEK_SET) >= 0;
+#endif
 }
 
 // Set current file position
