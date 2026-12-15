@@ -60,7 +60,7 @@ void PlatformApplySelfSandbox(const PlatformLaunchContext &ctx = PlatformLaunchC
 
 // Internal process-spawning hooks used by VmProcess::Spawn()
 #ifdef _WIN32
-void *VmSandboxCreateWindowsJob();
+void *VmSandboxCreateWindowsJob(std::string *note_out = nullptr);
 bool VmSandboxAssignWindowsJob(void *hJob, void *hProcess, std::string *note_out);
 bool VmSandboxBuildWin32EnvBlockIfNeeded(bool set_sandboxed, std::vector<wchar_t> &out_block);
 #else
@@ -78,7 +78,7 @@ public:
 
 	// Must be called in the child process AFTER fork(); applies any post-fork sandbox
 	// (e.g. Linux Landlock) and execs the target binary. Never returns.
-	[[noreturn]] void ExecInChild() const;
+	[[noreturn]] void ExecInChild();
 
 private:
 	struct Impl;
@@ -91,17 +91,18 @@ private:
 struct PlatformLaunchContext {};
 
 static inline bool PlatformIsSandboxSupported() { return false; }
-static inline void PlatformAppendSandboxedTitleSuffix(std::string &) {}
-static inline void PlatformDecorateSandboxedTitle(std::string &) {}
-static inline PlatformLaunchContext PlatformCaptureLaunchContext(int, char **)
+static inline void PlatformAppendSandboxedTitleSuffix([[maybe_unused]] std::string &title) {}
+static inline void PlatformDecorateSandboxedTitle([[maybe_unused]] std::string &title) {}
+static inline PlatformLaunchContext PlatformCaptureLaunchContext([[maybe_unused]] int argc,
+                                                                 [[maybe_unused]] char **argv)
 {
 	return PlatformLaunchContext();
 }
-static inline void PlatformApplySelfSandbox(const PlatformLaunchContext & = PlatformLaunchContext(),
-                                            const char * = NULL,
-                                            const char * = NULL,
-                                            bool = false,
-                                            bool = false) {}
+static inline void PlatformApplySelfSandbox([[maybe_unused]] const PlatformLaunchContext &ctx = PlatformLaunchContext(),
+                                            [[maybe_unused]] const char *vmdir = NULL,
+                                            [[maybe_unused]] const char *config_path = NULL,
+                                            [[maybe_unused]] bool is_ppc = false,
+                                            [[maybe_unused]] bool prefs_editor_ran = false) {}
 
 #endif // ENABLE_SANDBOX
 

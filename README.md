@@ -139,7 +139,7 @@ Builds with Dear ImGui enabled include optional OS sandboxing for emulator proce
 
 - **Runtime toggle:** Controlled per VM via the `sandbox` preference (`sandbox true`/`false`, `--sandbox false` on the command line, or the **Enable OS Sandbox** checkbox in the launcher / ImGui preferences editor).
 - **macOS (Seatbelt via `/usr/bin/sandbox-exec`):** Restricts writes and `$HOME`/`/Volumes` reads to the VM's configured bundle, disks, ROM, ExtFS, and prefs/XPRAM files, blocks child-process execution, and blocks IP networking when the VM has networking disabled.
-- **Linux (Landlock LSM, kernel 5.13+):** Uses `PR_SET_NO_NEW_PRIVS` and Landlock ABI v1–v4 to restrict filesystem access and binary execution to the VM's configured paths and system libraries, and blocks TCP when networking is disabled (kernel 6.7+, ABI v4). Falls back gracefully on older kernels.
+- **Linux (Landlock LSM, kernel 5.13+):** Requires Linux 5.13+ kernel headers (`<linux/landlock.h>`, e.g. Ubuntu 22.04+ / Debian 12+ / Fedora 35+; automatically disabled by `./configure` on older distros) and kernel 5.13+ at runtime. Uses `PR_SET_NO_NEW_PRIVS` and Landlock ABI v1–v4 to restrict filesystem access and binary execution to the VM's configured paths and system libraries, and blocks TCP when networking is disabled (kernel 6.7+, ABI v4). Falls back gracefully if Landlock is unavailable at runtime.
 - **Windows (Win32 Job Object):** Assigns the emulator process to a Job Object that blocks spawning child processes and restricts UI/desktop actions.
 
 ### Recommended key bindings for gnome

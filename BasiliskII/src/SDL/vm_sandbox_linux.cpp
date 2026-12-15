@@ -1,111 +1,48 @@
 // vm_sandbox_linux.cpp - Linux Landlock LSM (ABI v1-v4) sandboxing backend
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#ifndef _GNU_SOURCE
+#  define _GNU_SOURCE
+#endif
+#include "sysdeps.h"
+
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <fcntl.h>
-#include <limits.h>
+#include <filesystem>
+#include <linux/landlock.h>
 #include <sys/prctl.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <unistd.h>
 #include <unordered_set>
 
-#include "sysdeps.h"
 #include "prefs.h"
 #include "vm_process.h"
 #include "vm_sandbox_internal.h"
 
-#ifndef PATH_MAX
-#  define PATH_MAX 4096
-#endif
-
+namespace fs = std::filesystem;
 using namespace vm_sandbox_internal;
 
-// Self-contained Landlock LSM syscall definitions (Linux 5.13+, zero external header dependency)
-#if defined(__x86_64__) || defined(__i386__) || defined(__aarch64__) || \
-    defined(__arm__) || defined(__powerpc__) || defined(__riscv) || defined(__s390x__)
-#  ifndef __NR_landlock_create_ruleset
-#    define __NR_landlock_create_ruleset 444
-#  endif
-#  ifndef __NR_landlock_add_rule
-#    define __NR_landlock_add_rule 445
-#  endif
-#  ifndef __NR_landlock_restrict_self
-#    define __NR_landlock_restrict_self 446
-#  endif
-#endif
-
-#if defined(__NR_landlock_create_ruleset) && defined(__NR_landlock_add_rule) && \
-    defined(__NR_landlock_restrict_self) && defined(PR_SET_NO_NEW_PRIVS) && defined(O_PATH)
-#  define HAVE_LINUX_LANDLOCK_SYSCALLS 1
-#else
-#  define HAVE_LINUX_LANDLOCK_SYSCALLS 0
-#endif
-
-static constexpr uint32_t kLandlockCreateRulesetVersion = 1U << 0;
-static constexpr uint32_t kLandlockRulePathBeneath = 1U;
-
-static constexpr uint64_t kLlFsExecute    = 1ULL << 0;
-static constexpr uint64_t kLlFsWriteFile  = 1ULL << 1;
-static constexpr uint64_t kLlFsReadFile   = 1ULL << 2;
-static constexpr uint64_t kLlFsReadDir    = 1ULL << 3;
-static constexpr uint64_t kLlFsRemoveDir  = 1ULL << 4;
-static constexpr uint64_t kLlFsRemoveFile = 1ULL << 5;
-static constexpr uint64_t kLlFsMakeChar   = 1ULL << 6;
-static constexpr uint64_t kLlFsMakeDir    = 1ULL << 7;
-static constexpr uint64_t kLlFsMakeReg    = 1ULL << 8;
-static constexpr uint64_t kLlFsMakeSock   = 1ULL << 9;
-static constexpr uint64_t kLlFsMakeFifo   = 1ULL << 10;
-static constexpr uint64_t kLlFsMakeBlock  = 1ULL << 11;
-static constexpr uint64_t kLlFsMakeSym    = 1ULL << 12;
-static constexpr uint64_t kLlFsRefer      = 1ULL << 13; // ABI v2 (Linux 5.19+)
-static constexpr uint64_t kLlFsTruncate   = 1ULL << 14; // ABI v3 (Linux 6.2+)
-
-static constexpr uint64_t kLlNetBindTcp    = 1ULL << 0; // ABI v4 (Linux 6.7+)
-static constexpr uint64_t kLlNetConnectTcp = 1ULL << 1; // ABI v4 (Linux 6.7+)
-
-struct B2LandlockRulesetAttr {
-	uint64_t handled_access_fs;
-	uint64_t handled_access_net; // ABI v4+ (pass sizeof=8 for v1..v3, sizeof=16 for v4+)
-};
-
-struct B2LandlockPathBeneathAttr {
-	uint64_t allowed_access;
-	int32_t parent_fd;
-} __attribute__((packed));
-
-namespace vm_sandbox_internal {
-
-struct LinuxLandlockPlan {
-	int abi = -1;
-	bool block_tcp = false;
-	bool skipped_root = false;
-	std::vector<std::string> ro_exec_paths;
-	std::vector<std::string> ro_paths;
-	std::vector<std::string> rw_paths;
-};
-
-void LinuxLandlockPlanDeleter::operator()(LinuxLandlockPlan *p) const
+static int QueryLandlockAbi()
 {
-	delete p;
+	long abi = syscall(__NR_landlock_create_ruleset, nullptr, 0, LANDLOCK_CREATE_RULESET_VERSION);
+	return (abi > 0) ? static_cast<int>(abi) : -1;
 }
-
-} // namespace vm_sandbox_internal
 
 static LinuxLandlockPlan PrepareLinuxLandlockPlan(const std::string &runner_exe,
                                                   const VmSandboxConfig &cfg)
 {
 	LinuxLandlockPlan plan;
-#if HAVE_LINUX_LANDLOCK_SYSCALLS
-	long abi = syscall(__NR_landlock_create_ruleset, nullptr, 0, kLandlockCreateRulesetVersion);
-	plan.abi = (abi > 0) ? static_cast<int>(abi) : -1;
-#endif
+	plan.abi = QueryLandlockAbi();
 	if (plan.abi < 1) {
 		return plan;
 	}
+#if defined(LANDLOCK_ACCESS_NET_BIND_TCP) && defined(LANDLOCK_ACCESS_NET_CONNECT_TCP)
 	plan.block_tcp = (plan.abi >= 4 && !cfg.allow_network);
+#endif
 
 	std::string resolved_runner = ResolveExecutableOnPath(runner_exe);
 	std::string home = PlatformGetHomeDir();
@@ -114,7 +51,7 @@ static LinuxLandlockPlan PrepareLinuxLandlockPlan(const std::string &runner_exe,
 	// /bin, /sbin, and /usr/bin are intentionally excluded to block execve("/bin/sh", ...).
 	std::unordered_set<std::string> exec_seen;
 	static const char *kSysExecLibDirs[] = {
-		"/lib", "/lib64", "/lib32", "/usr/lib", "/usr/lib64", "/usr/lib32", "/usr/local/lib"
+		"/lib", "/lib64", "/lib32", "/usr/lib", "/usr/lib64", "/usr/lib32", "/usr/local/lib", "/usr/local/lib64"
 	};
 	for (const char *d : kSysExecLibDirs) {
 		AddPathVariants(d, plan.ro_exec_paths, exec_seen);
@@ -129,7 +66,7 @@ static LinuxLandlockPlan PrepareLinuxLandlockPlan(const std::string &runner_exe,
 
 	std::unordered_set<std::string> ro_seen;
 	static const char *kSysRoDirs[] = {
-		"/etc", "/proc", "/sys", "/run", "/usr/share", "/var/cache", "/var/lib", "/opt", "/nix/store"
+		"/etc", "/proc", "/sys", "/run", "/usr/share", "/usr/local/share", "/var/cache", "/var/lib", "/opt", "/nix/store"
 	};
 	for (const char *d : kSysRoDirs) {
 		AddPathVariants(d, plan.ro_paths, ro_seen);
@@ -175,16 +112,13 @@ static LinuxLandlockPlan PrepareLinuxLandlockPlan(const std::string &runner_exe,
 	return plan;
 }
 
-#if defined(PR_SET_NO_NEW_PRIVS) || HAVE_LINUX_LANDLOCK_SYSCALLS
 template <size_t N>
 static void WriteChildWarning(const char (&msg)[N])
 {
 	ssize_t ignored = write(STDERR_FILENO, msg, N - 1);
 	(void)ignored;
 }
-#endif
 
-#if HAVE_LINUX_LANDLOCK_SYSCALLS
 // Strictly async-signal-safe: may be called in child after fork() before execve()
 static void AddLandlockPathRule(int ruleset_fd,
                                 const char *path,
@@ -197,49 +131,123 @@ static void AddLandlockPathRule(int ruleset_fd,
 	}
 	struct stat st;
 	if (fstat(fd, &st) == 0) {
-		B2LandlockPathBeneathAttr attr;
+		struct landlock_path_beneath_attr attr = {};
 		attr.allowed_access = S_ISDIR(st.st_mode) ? dir_access : file_access;
 		attr.parent_fd = fd;
 		if (attr.allowed_access != 0) {
-			syscall(__NR_landlock_add_rule, ruleset_fd, kLandlockRulePathBeneath, &attr, 0);
+			syscall(__NR_landlock_add_rule, ruleset_fd, LANDLOCK_RULE_PATH_BENEATH, &attr, 0);
 		}
 	}
 	close(fd);
 }
-#endif
+
+static void EnsureFirstRunWritablePaths(const char *config_path, bool is_ppc)
+{
+	// Landlock requires paths to exist when opening O_PATH descriptors. Ensure emulator-owned
+	// config dirs and XPRAM/NVRAM files exist on first run outside a VM bundle.
+	std::error_code ec;
+	auto touch_if_parent_exists = [&](const fs::path &p) {
+		if (p.empty() || fs::exists(p, ec)) {
+			return;
+		}
+		fs::path parent = p.parent_path();
+		if (!parent.empty() && fs::is_directory(parent, ec)) {
+			int fd = open(p.c_str(), O_WRONLY | O_CREAT | O_CLOEXEC, 0600);
+			if (fd >= 0) {
+				close(fd);
+			}
+		}
+	};
+
+	const char *xpram_name = is_ppc ? ".sheepshaver_nvram" : ".basilisk_ii_xpram";
+	if (const char *custom_xpram = PrefsFindString("xpram"); custom_xpram && *custom_xpram) {
+		touch_if_parent_exists(Utf8ToFsPath(custom_xpram));
+	}
+	if (config_path && *config_path) {
+		fs::path cfg_dir = Utf8ToFsPath(config_path).parent_path();
+		if (!cfg_dir.empty()) {
+			touch_if_parent_exists(cfg_dir / xpram_name);
+		}
+	}
+	std::string home = PlatformGetHomeDir();
+	if (!home.empty()) {
+		const char *xdg = std::getenv("XDG_CONFIG_HOME");
+		std::string xdg_base = (xdg && *xdg) ? std::string(xdg) : (home + "/.config");
+		fs::create_directories(Utf8ToFsPath(xdg_base + (is_ppc ? "/SheepShaver" : "/BasiliskII")), ec);
+		touch_if_parent_exists(Utf8ToFsPath(home) / xpram_name);
+	}
+}
+
+namespace vm_sandbox_internal {
+
+LinuxLandlockPlan PrepareLinuxSandboxSpawn(const std::string &runner_exe,
+                                           const VmSandboxConfig &cfg,
+                                           bool *out_active,
+                                           std::string *note_out)
+{
+	LinuxLandlockPlan plan = PrepareLinuxLandlockPlan(runner_exe, cfg);
+	if (out_active) {
+		*out_active = (plan.abi >= 1);
+	}
+	if (note_out) {
+		if (plan.abi >= 1) {
+			*note_out = "Linux Landlock ABI v" + std::to_string(plan.abi) +
+			            " + no_new_privs (" + std::to_string(cfg.rw_paths.size()) +
+			            " rw, " + std::to_string(cfg.ro_paths.size()) + " ro VM paths";
+			if (!cfg.allow_network) {
+				*note_out += plan.block_tcp ? ", TCP blocked)" : ", network not restricted on ABI < 4)";
+			} else {
+				*note_out += ")";
+			}
+			if (plan.skipped_root) {
+				*note_out += std::string(" [WARNING: ") + kSkippedRootWarning + "]";
+			}
+		} else {
+			*note_out = "Linux no_new_privs only (kernel Landlock unavailable)";
+		}
+	}
+	return plan;
+}
 
 // Strictly async-signal-safe: may be called in child after fork() or in-process
-static bool ApplyLinuxLandlock(const LinuxLandlockPlan &plan)
+bool ApplyLinuxLandlock(const LinuxLandlockPlan &plan)
 {
-#ifdef PR_SET_NO_NEW_PRIVS
 	if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0) {
 		WriteChildWarning("WARNING: prctl(PR_SET_NO_NEW_PRIVS) failed; Landlock sandbox disabled\n");
 		return false;
 	}
-#endif
-#if HAVE_LINUX_LANDLOCK_SYSCALLS
 	if (plan.abi < 1) {
 		return false;
 	}
 
 	uint64_t handled =
-		kLlFsExecute | kLlFsWriteFile | kLlFsReadFile | kLlFsReadDir |
-		kLlFsRemoveDir | kLlFsRemoveFile | kLlFsMakeChar | kLlFsMakeDir |
-		kLlFsMakeReg | kLlFsMakeSock | kLlFsMakeFifo | kLlFsMakeBlock | kLlFsMakeSym;
+		LANDLOCK_ACCESS_FS_EXECUTE | LANDLOCK_ACCESS_FS_WRITE_FILE |
+		LANDLOCK_ACCESS_FS_READ_FILE | LANDLOCK_ACCESS_FS_READ_DIR |
+		LANDLOCK_ACCESS_FS_REMOVE_DIR | LANDLOCK_ACCESS_FS_REMOVE_FILE |
+		LANDLOCK_ACCESS_FS_MAKE_CHAR | LANDLOCK_ACCESS_FS_MAKE_DIR |
+		LANDLOCK_ACCESS_FS_MAKE_REG | LANDLOCK_ACCESS_FS_MAKE_SOCK |
+		LANDLOCK_ACCESS_FS_MAKE_FIFO | LANDLOCK_ACCESS_FS_MAKE_BLOCK |
+		LANDLOCK_ACCESS_FS_MAKE_SYM;
+#ifdef LANDLOCK_ACCESS_FS_REFER
 	if (plan.abi >= 2) {
-		handled |= kLlFsRefer;
+		handled |= LANDLOCK_ACCESS_FS_REFER;
 	}
+#endif
+#ifdef LANDLOCK_ACCESS_FS_TRUNCATE
 	if (plan.abi >= 3) {
-		handled |= kLlFsTruncate;
+		handled |= LANDLOCK_ACCESS_FS_TRUNCATE;
 	}
+#endif
 
-	B2LandlockRulesetAttr rs_attr = {};
+	struct landlock_ruleset_attr rs_attr = {};
 	rs_attr.handled_access_fs = handled;
 	size_t attr_size = sizeof(rs_attr.handled_access_fs);
+#if defined(LANDLOCK_ACCESS_NET_BIND_TCP) && defined(LANDLOCK_ACCESS_NET_CONNECT_TCP)
 	if (plan.block_tcp) {
-		rs_attr.handled_access_net = kLlNetBindTcp | kLlNetConnectTcp;
-		attr_size = sizeof(rs_attr);
+		rs_attr.handled_access_net = LANDLOCK_ACCESS_NET_BIND_TCP | LANDLOCK_ACCESS_NET_CONNECT_TCP;
+		attr_size = offsetof(struct landlock_ruleset_attr, handled_access_net) + sizeof(rs_attr.handled_access_net);
 	}
+#endif
 
 	int ruleset_fd = static_cast<int>(
 		syscall(__NR_landlock_create_ruleset, &rs_attr, attr_size, 0));
@@ -248,12 +256,16 @@ static bool ApplyLinuxLandlock(const LinuxLandlockPlan &plan)
 		return false;
 	}
 
-	const uint64_t ro_file = kLlFsReadFile;
-	const uint64_t ro_dir = kLlFsReadFile | kLlFsReadDir;
-	const uint64_t ro_exec_file = kLlFsReadFile | kLlFsExecute;
-	const uint64_t ro_exec_dir = kLlFsReadFile | kLlFsReadDir | kLlFsExecute;
-	const uint64_t rw_file = (kLlFsReadFile | kLlFsWriteFile | kLlFsTruncate) & handled;
-	const uint64_t rw_dir = (handled & ~kLlFsExecute);
+	const uint64_t ro_file = LANDLOCK_ACCESS_FS_READ_FILE;
+	const uint64_t ro_dir = LANDLOCK_ACCESS_FS_READ_FILE | LANDLOCK_ACCESS_FS_READ_DIR;
+	const uint64_t ro_exec_file = LANDLOCK_ACCESS_FS_READ_FILE | LANDLOCK_ACCESS_FS_EXECUTE;
+	const uint64_t ro_exec_dir = LANDLOCK_ACCESS_FS_READ_FILE | LANDLOCK_ACCESS_FS_READ_DIR | LANDLOCK_ACCESS_FS_EXECUTE;
+	uint64_t rw_file = LANDLOCK_ACCESS_FS_READ_FILE | LANDLOCK_ACCESS_FS_WRITE_FILE;
+#ifdef LANDLOCK_ACCESS_FS_TRUNCATE
+	rw_file |= LANDLOCK_ACCESS_FS_TRUNCATE;
+#endif
+	rw_file &= handled;
+	const uint64_t rw_dir = (handled & ~LANDLOCK_ACCESS_FS_EXECUTE);
 
 	for (const auto &p : plan.ro_exec_paths) {
 		AddLandlockPathRule(ruleset_fd, p.c_str(), ro_exec_dir, ro_exec_file);
@@ -272,72 +284,13 @@ static bool ApplyLinuxLandlock(const LinuxLandlockPlan &plan)
 	}
 	close(ruleset_fd);
 	return ok;
-#else
-	(void)plan;
-	return false;
-#endif
-}
-
-static std::string ResolveSelfExecutablePath(const std::vector<std::string> &orig_argv)
-{
-	char buf[PATH_MAX];
-	ssize_t len = readlink("/proc/self/exe", buf, sizeof(buf) - 1);
-	if (len > 0) {
-		buf[len] = '\0';
-		return std::string(buf);
-	}
-	return orig_argv.empty() ? std::string() : orig_argv[0];
-}
-
-namespace vm_sandbox_internal {
-
-LinuxLandlockPlanPtr PrepareLinuxSandboxSpawn(const std::string &runner_exe,
-                                              const VmSandboxConfig &cfg,
-                                              bool *out_active,
-                                              std::string *note_out)
-{
-	auto plan = LinuxLandlockPlanPtr(new LinuxLandlockPlan(PrepareLinuxLandlockPlan(runner_exe, cfg)));
-	if (out_active) {
-		*out_active = (plan->abi >= 1);
-	}
-	if (note_out) {
-		if (plan->abi >= 1) {
-			*note_out = "Linux Landlock ABI v" + std::to_string(plan->abi) +
-			            " + no_new_privs (" + std::to_string(cfg.rw_paths.size()) +
-			            " rw, " + std::to_string(cfg.ro_paths.size()) + " ro VM paths";
-			if (!cfg.allow_network) {
-				*note_out += plan->block_tcp ? ", TCP blocked)" : ", network not restricted on ABI < 4)";
-			} else {
-				*note_out += ")";
-			}
-			if (plan->skipped_root) {
-				*note_out += std::string(" [WARNING: ") + kSkippedRootWarning + "]";
-			}
-		} else {
-#ifdef PR_SET_NO_NEW_PRIVS
-			*note_out = "Linux no_new_privs only (kernel Landlock unavailable)";
-#else
-			*note_out = "unavailable (kernel Landlock and no_new_privs unavailable)";
-#endif
-		}
-	}
-	return plan;
-}
-
-bool ApplyLinuxSandboxInChild(const LinuxLandlockPlan &plan)
-{
-	return ApplyLinuxLandlock(plan);
 }
 
 } // namespace vm_sandbox_internal
 
 bool PlatformIsSandboxSupported()
 {
-#if HAVE_LINUX_LANDLOCK_SYSCALLS
-	return syscall(__NR_landlock_create_ruleset, nullptr, 0, kLandlockCreateRulesetVersion) > 0;
-#else
-	return false;
-#endif
+	return QueryLandlockAbi() > 0;
 }
 
 void PlatformApplySelfSandbox(const PlatformLaunchContext &ctx,
@@ -349,8 +302,11 @@ void PlatformApplySelfSandbox(const PlatformLaunchContext &ctx,
 	if (IsProcessSandboxed() || !PrefsFindBool("sandbox")) {
 		return;
 	}
+	if (!vmdir || !*vmdir) {
+		EnsureFirstRunWritablePaths(config_path, is_ppc);
+	}
 	VmSandboxConfig cfg = BuildSelfSandboxConfig(ctx.orig_cwd, vmdir, config_path, is_ppc);
-	std::string self_exe = ResolveSelfExecutablePath(ctx.orig_argv);
+	std::string self_exe = PlatformGetExecutablePath(ctx.orig_argv.empty() ? nullptr : ctx.orig_argv[0].c_str());
 	LinuxLandlockPlan plan = PrepareLinuxLandlockPlan(self_exe, cfg);
 	if (plan.skipped_root) {
 		std::fprintf(stderr, "Sandbox: WARNING %s\n", kSkippedRootWarning);

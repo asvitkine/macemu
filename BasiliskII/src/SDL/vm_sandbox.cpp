@@ -3,9 +3,12 @@
 
 #include "vm_sandbox.h"
 
+#include <cctype>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <optional>
 #ifndef _WIN32
 #  include <unistd.h>
 #endif
@@ -60,6 +63,57 @@ void PlatformDecorateSandboxedTitle(std::string &title)
 	}
 }
 
+static void AddCueTrackFiles(const std::string &cue_path, std::vector<std::string> &dst)
+{
+	if (cue_path.size() < 4) {
+		return;
+	}
+	std::string ext = cue_path.substr(cue_path.size() - 4);
+	for (char &c : ext) {
+		c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+	}
+	if (ext != ".cue") {
+		return;
+	}
+	std::ifstream f(Utf8ToFsPath(cue_path));
+	if (!f) {
+		return;
+	}
+	fs::path cue_dir = Utf8ToFsPath(cue_path).parent_path();
+	std::string line;
+	while (std::getline(f, line)) {
+		size_t pos = line.find_first_not_of(" \t");
+		if (pos == std::string::npos || line.size() - pos < 5) {
+			continue;
+		}
+		std::string head = line.substr(pos, 4);
+		for (char &c : head) {
+			c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+		}
+		if (head != "FILE" || (line[pos + 4] != ' ' && line[pos + 4] != '\t')) {
+			continue;
+		}
+		pos = line.find_first_not_of(" \t", pos + 4);
+		if (pos == std::string::npos) {
+			continue;
+		}
+		std::string track;
+		if (line[pos] == '"') {
+			size_t end = line.find('"', pos + 1);
+			if (end != std::string::npos) {
+				track = line.substr(pos + 1, end - pos - 1);
+			}
+		} else {
+			size_t end = line.find_first_of(" \t\r\n", pos);
+			track = line.substr(pos, end - pos);
+		}
+		std::string resolved = ResolvePrefPath(track, cue_dir);
+		if (!resolved.empty()) {
+			dst.push_back(std::move(resolved));
+		}
+	}
+}
+
 void PopulateVmSandboxConfigFromPrefs(VmSandboxConfig &cfg,
                                       const SandboxPrefsReader &prefs,
                                       const std::string &base_dir,
@@ -88,7 +142,13 @@ void PopulateVmSandboxConfigFromPrefs(VmSandboxConfig &cfg,
 		}
 	}
 
-	add_resolved(prefs.get_string("keycodefile"), cfg.ro_paths);
+	std::string keycodefile = prefs.get_string("keycodefile");
+	if (!keycodefile.empty()) {
+		add_resolved(keycodefile, cfg.ro_paths);
+	} else if (prefs.get_bool("keycodes", false)) {
+		add_resolved("keycodes", cfg.ro_paths);
+		add_resolved("BasiliskII_keycodes", cfg.ro_paths);
+	}
 	add_resolved(prefs.get_string("etherconfig"), cfg.ro_paths);
 	add_resolved(prefs.get_string("xpram"), cfg.rw_paths);
 	add_resolved(prefs.get_string("extfs"), cfg.rw_paths, /*dir_hint=*/true);
@@ -108,7 +168,11 @@ void PopulateVmSandboxConfigFromPrefs(VmSandboxConfig &cfg,
 		if (entry.empty()) {
 			continue;
 		}
-		add_resolved(entry[0] == '*' ? entry.substr(1) : entry, cfg.ro_paths);
+		std::string resolved = ResolvePrefPath(entry[0] == '*' ? entry.substr(1) : entry, base);
+		if (!resolved.empty()) {
+			cfg.ro_paths.push_back(resolved);
+			AddCueTrackFiles(resolved, cfg.ro_paths);
+		}
 	}
 
 	for (const char *pkey : {"portfile0", "portfile1", "seriala", "serialb"}) {
@@ -157,19 +221,6 @@ void SetSelfSandboxActive()
 {
 	g_self_sandbox_active = true;
 }
-
-#ifndef _WIN32
-std::vector<char *> BuildArgv(const std::vector<std::string> &args)
-{
-	std::vector<char *> argv;
-	argv.reserve(args.size() + 1);
-	for (const auto &a : args) {
-		argv.push_back(const_cast<char *>(a.c_str()));
-	}
-	argv.push_back(nullptr);
-	return argv;
-}
-#endif
 
 #if defined(__APPLE__) || defined(__linux__)
 std::string StripTrailingSlash(std::string p)
@@ -305,11 +356,10 @@ VmSandboxConfig BuildSelfSandboxConfig(const std::string &orig_cwd,
 	cfg.enabled = true;
 
 	std::error_code ec;
-	fs::path base_dir = (vmdir && *vmdir) ? Utf8ToFsPath(vmdir) : fs::current_path(ec);
+	const bool has_vmdir = (vmdir && *vmdir);
+	fs::path base_dir = has_vmdir ? Utf8ToFsPath(vmdir) : fs::current_path(ec);
 
-	if (vmdir && *vmdir) {
-		cfg.rw_paths.push_back(AppendDirHint(vmdir));
-	} else {
+	if (!has_vmdir) {
 		if (config_path && *config_path) {
 			fs::path cwd_base = !orig_cwd.empty() ? Utf8ToFsPath(orig_cwd) : base_dir;
 			std::string resolved_cfg = ResolvePrefPath(config_path, cwd_base);
@@ -360,7 +410,7 @@ VmSandboxConfig BuildSelfSandboxConfig(const std::string &orig_cwd,
 	reader.get_bool = [](const char *key, bool /*def*/) -> bool {
 		return PrefsFindBool(key);
 	};
-	PopulateVmSandboxConfigFromPrefs(cfg, reader, FsPathToUtf8(base_dir), is_ppc);
+	PopulateVmSandboxConfigFromPrefs(cfg, reader, FsPathToUtf8(base_dir), is_ppc, /*add_base_dir_rw=*/has_vmdir);
 	return cfg;
 }
 #endif // __APPLE__ || __linux__
@@ -373,14 +423,11 @@ struct PosixSandboxSpawnSession::Impl {
 	std::vector<char *> argv;
 #if defined(__APPLE__) || defined(__linux__)
 	bool mark_sandboxed_env = false;
-	bool parent_had_sandbox_env = false;
 	std::string resolved_exec_path;
-	std::vector<std::string> sandboxed_env_storage;
-	std::vector<char *> sandboxed_envp;
-	std::vector<std::string> clean_env_storage;
-	std::vector<char *> clean_envp;
+	std::vector<std::string> env_storage;
+	std::vector<char *> envp;
 #  ifdef __linux__
-	vm_sandbox_internal::LinuxLandlockPlanPtr ll_plan;
+	std::optional<vm_sandbox_internal::LinuxLandlockPlan> ll_plan;
 #  endif
 #endif
 };
@@ -414,27 +461,18 @@ void PosixSandboxSpawnSession::Prepare(const std::vector<std::string> &args,
 	}
 #endif
 
-	impl_->argv = vm_sandbox_internal::BuildArgv(impl_->exec_args);
+	impl_->argv = BuildPosixArgv(impl_->exec_args);
 #if defined(__APPLE__) || defined(__linux__)
-	impl_->parent_had_sandbox_env = (std::getenv(vm_sandbox_internal::kSandboxEnvVar) != nullptr);
-	if (impl_->mark_sandboxed_env || impl_->parent_had_sandbox_env) {
+	const bool parent_had_sandbox_env = (std::getenv(vm_sandbox_internal::kSandboxEnvVar) != nullptr);
+	if (impl_->mark_sandboxed_env || parent_had_sandbox_env) {
 		impl_->resolved_exec_path = vm_sandbox_internal::ResolveExecutableOnPath(impl_->exec_args[0]);
-		if (impl_->mark_sandboxed_env) {
-			vm_sandbox_internal::BuildPosixEnvWithSandbox(true, impl_->sandboxed_env_storage, impl_->sandboxed_envp);
-		}
-#ifdef __linux__
-		const bool need_clean_env = impl_->parent_had_sandbox_env;
-#else
-		const bool need_clean_env = (!impl_->mark_sandboxed_env && impl_->parent_had_sandbox_env);
-#endif
-		if (need_clean_env) {
-			vm_sandbox_internal::BuildPosixEnvWithSandbox(false, impl_->clean_env_storage, impl_->clean_envp);
-		}
+		vm_sandbox_internal::BuildPosixEnvWithSandbox(
+			impl_->mark_sandboxed_env, impl_->env_storage, impl_->envp);
 	}
 #endif
 }
 
-[[noreturn]] void PosixSandboxSpawnSession::ExecInChild() const
+[[noreturn]] void PosixSandboxSpawnSession::ExecInChild()
 {
 	if (impl_->argv.size() < 2) {
 		_exit(127);
@@ -443,14 +481,15 @@ void PosixSandboxSpawnSession::Prepare(const std::vector<std::string> &args,
 	bool sandbox_applied = impl_->mark_sandboxed_env;
 #  ifdef __linux__
 	if (impl_->ll_plan) {
-		sandbox_applied = vm_sandbox_internal::ApplyLinuxSandboxInChild(*impl_->ll_plan);
+		sandbox_applied = vm_sandbox_internal::ApplyLinuxLandlock(*impl_->ll_plan);
 	}
 #  endif
-	if (sandbox_applied && !impl_->resolved_exec_path.empty() && !impl_->sandboxed_envp.empty()) {
-		execve(impl_->resolved_exec_path.c_str(), impl_->argv.data(), impl_->sandboxed_envp.data());
-	} else if (!sandbox_applied && impl_->parent_had_sandbox_env &&
-	           !impl_->resolved_exec_path.empty() && !impl_->clean_envp.empty()) {
-		execve(impl_->resolved_exec_path.c_str(), impl_->argv.data(), impl_->clean_envp.data());
+	if (!sandbox_applied && impl_->mark_sandboxed_env && impl_->envp.size() >= 2) {
+		// Strip trailing MACEMU_SANDBOXED=1 entry if post-fork sandboxing failed (async-signal-safe)
+		impl_->envp[impl_->envp.size() - 2] = nullptr;
+	}
+	if (!impl_->resolved_exec_path.empty() && !impl_->envp.empty()) {
+		execve(impl_->resolved_exec_path.c_str(), impl_->argv.data(), impl_->envp.data());
 	} else {
 		execvp(impl_->argv[0], impl_->argv.data());
 	}
@@ -465,11 +504,11 @@ void PosixSandboxSpawnSession::Prepare(const std::vector<std::string> &args,
 #if !defined(__APPLE__) && !defined(__linux__) && !defined(_WIN32)
 bool PlatformIsSandboxSupported() { return false; }
 
-void PlatformApplySelfSandbox(const PlatformLaunchContext &,
-                              const char *,
-                              const char *,
-                              bool,
-                              bool)
+void PlatformApplySelfSandbox([[maybe_unused]] const PlatformLaunchContext &ctx,
+                              [[maybe_unused]] const char *vmdir,
+                              [[maybe_unused]] const char *config_path,
+                              [[maybe_unused]] bool is_ppc,
+                              [[maybe_unused]] bool prefs_editor_ran)
 {
 }
 #endif

@@ -49,7 +49,6 @@
 #include "launcher_app.h"
 #endif
 #include "vm_sandbox.h"
-//#include "kernel_windows.h"
 
 #define DEBUG 0
 #include "debug.h"
@@ -254,8 +253,6 @@ int main(int argc, char **argv)
 	}
 #endif
 
-	PlatformApplySelfSandbox();
-
 	// #chenchijung 2024/2/21: move vm_init(), memory allocation for Mac RAM and Mac ROM here to avoid "cannot map RAM: no Error" bug.
 	//   caused by MSI afterburner (RIVA Tuner statistic tuner Server?). It is a workaround since I don't know why. But it works in my test env.
 	//
@@ -377,6 +374,8 @@ int main(int argc, char **argv)
 		if (!PrefsEditor())
 			goto quit;
 #endif
+
+	PlatformApplySelfSandbox();
 
 #ifndef MEM_BULK
 	// Create areas for Kernel Data

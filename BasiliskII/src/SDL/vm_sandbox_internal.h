@@ -4,7 +4,6 @@
 #ifndef VM_SANDBOX_INTERNAL_H
 #define VM_SANDBOX_INTERNAL_H
 
-#include <memory>
 #include <string>
 #include <vector>
 #if defined(__APPLE__) || defined(__linux__)
@@ -20,10 +19,6 @@ inline constexpr char kSkippedRootWarning[] = "skipped rw path '/' — set extfs
 
 bool IsProcessSandboxed();
 void SetSelfSandboxActive();
-
-#ifndef _WIN32
-std::vector<char *> BuildArgv(const std::vector<std::string> &args);
-#endif
 
 #if defined(__APPLE__) || defined(__linux__)
 std::string StripTrailingSlash(std::string p);
@@ -48,17 +43,20 @@ bool PrepareMacSandboxSpawn(const std::vector<std::string> &args,
                             std::vector<std::string> &out_exec_args,
                             std::string *note_out);
 #elif defined(__linux__)
-struct LinuxLandlockPlan;
-struct LinuxLandlockPlanDeleter {
-	void operator()(LinuxLandlockPlan *p) const;
+struct LinuxLandlockPlan {
+	int abi = -1;
+	bool block_tcp = false;
+	bool skipped_root = false;
+	std::vector<std::string> ro_exec_paths;
+	std::vector<std::string> ro_paths;
+	std::vector<std::string> rw_paths;
 };
-using LinuxLandlockPlanPtr = std::unique_ptr<LinuxLandlockPlan, LinuxLandlockPlanDeleter>;
 
-LinuxLandlockPlanPtr PrepareLinuxSandboxSpawn(const std::string &runner_exe,
-                                              const VmSandboxConfig &cfg,
-                                              bool *out_active,
-                                              std::string *note_out);
-bool ApplyLinuxSandboxInChild(const LinuxLandlockPlan &plan);
+LinuxLandlockPlan PrepareLinuxSandboxSpawn(const std::string &runner_exe,
+                                           const VmSandboxConfig &cfg,
+                                           bool *out_active,
+                                           std::string *note_out);
+bool ApplyLinuxLandlock(const LinuxLandlockPlan &plan);
 #endif
 
 } // namespace vm_sandbox_internal

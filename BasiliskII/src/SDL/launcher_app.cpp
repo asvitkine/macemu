@@ -43,10 +43,6 @@
 #include <fstream>
 #include <unordered_set>
 
-#ifdef __APPLE__
-#include <mach-o/dyld.h>
-#endif
-
 namespace fs = std::filesystem;
 
 static fs::path Utf8ToPath(const std::string &s)
@@ -188,48 +184,6 @@ static std::string BundleDisplayName(const std::string &bundle_path)
 	}
 	std::string name = PathToUtf8(fp.filename());
 	return name.empty() ? p : name;
-}
-
-static std::string GetCurrentExecutablePath(const char *argv0)
-{
-	std::error_code ec;
-#ifdef __APPLE__
-	uint32_t size = 0;
-	_NSGetExecutablePath(nullptr, &size);
-	if (size > 0) {
-		std::string buf(size, '\0');
-		if (_NSGetExecutablePath(buf.data(), &size) == 0) {
-			fs::path p = Utf8ToPath(buf.c_str());
-			fs::path canon = fs::weakly_canonical(p, ec);
-			return (!ec && !canon.empty()) ? PathToUtf8(canon) : PathToUtf8(p);
-		}
-	}
-#elif defined(_WIN32)
-	std::wstring wbuf(1024, L'\0');
-	DWORD len = GetModuleFileNameW(nullptr, wbuf.data(), static_cast<DWORD>(wbuf.size()));
-	if (len > 0 && len < wbuf.size()) {
-		wbuf.resize(len);
-		int needed = WideCharToMultiByte(CP_UTF8, 0, wbuf.data(), static_cast<int>(wbuf.size()), nullptr, 0, nullptr, nullptr);
-		if (needed > 0) {
-			std::string utf8(static_cast<size_t>(needed), '\0');
-			WideCharToMultiByte(CP_UTF8, 0, wbuf.data(), static_cast<int>(wbuf.size()), utf8.data(), needed, nullptr, nullptr);
-			return utf8;
-		}
-	}
-#else
-	fs::path self = fs::read_symlink("/proc/self/exe", ec);
-	if (!ec && !self.empty()) {
-		return PathToUtf8(self);
-	}
-#endif
-	if (argv0 && *argv0) {
-		fs::path p = Utf8ToPath(argv0);
-		if (fs::is_regular_file(p, ec)) {
-			fs::path canon = fs::weakly_canonical(p, ec);
-			return (!ec && !canon.empty()) ? PathToUtf8(canon) : PathToUtf8(p);
-		}
-	}
-	return {};
 }
 
 static VmArch GetCurrentAppArch()
@@ -1347,7 +1301,7 @@ int LauncherApp::Run(int argc, char **argv)
 	std::signal(SIGINT, HandleLauncherSignal);
 	std::signal(SIGTERM, HandleLauncherSignal);
 
-	self_exe_path_ = GetCurrentExecutablePath((argc > 0 && argv) ? argv[0] : nullptr);
+	self_exe_path_ = PlatformGetExecutablePath((argc > 0 && argv) ? argv[0] : nullptr);
 	LoadConfig();
 	AutoDetectRunners();
 

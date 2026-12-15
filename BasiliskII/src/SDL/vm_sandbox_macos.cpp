@@ -1,25 +1,20 @@
 // vm_sandbox_macos.cpp - macOS Seatbelt (/usr/bin/sandbox-exec) sandboxing backend
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "sysdeps.h"
+
 #include <algorithm>
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
-#include <limits.h>
-#include <mach-o/dyld.h>
 #include <unistd.h>
 #include <unordered_set>
 
-#include "sysdeps.h"
 #include "prefs.h"
 #include "vm_process.h"
 #include "vm_sandbox_internal.h"
-
-#ifndef PATH_MAX
-#  define PATH_MAX 4096
-#endif
 
 namespace fs = std::filesystem;
 using namespace vm_sandbox_internal;
@@ -77,12 +72,16 @@ static std::string FindEnclosingAppBundle(const std::string &exe_path)
 #if defined(_CS_DARWIN_USER_TEMP_DIR) && defined(_CS_DARWIN_USER_CACHE_DIR)
 static std::string GetDarwinConfstrDir(int name)
 {
-	char buf[PATH_MAX];
-	size_t n = confstr(name, buf, sizeof(buf));
-	if (n == 0 || n >= sizeof(buf)) {
+	size_t n = confstr(name, nullptr, 0);
+	if (n <= 1) {
 		return {};
 	}
-	return StripTrailingSlash(std::string(buf));
+	std::string buf(n, '\0');
+	if (confstr(name, &buf[0], buf.size()) == 0) {
+		return {};
+	}
+	buf.resize(std::strlen(buf.c_str()));
+	return StripTrailingSlash(std::move(buf));
 }
 #endif
 
@@ -94,17 +93,13 @@ static void AddSbplPathVariants(const std::string &raw,
 		return;
 	}
 	const bool hint_dir = (raw.size() > 1 && raw.back() == '/');
-	std::string clean = StripTrailingSlash(raw);
-	const bool is_dir = hint_dir || IsDirectoryPath(clean);
-	if (IsValidSbplPath(clean) && seen.insert(clean).second) {
-		out.push_back({clean, is_dir});
-	}
-	std::error_code ec;
-	fs::path canon = fs::weakly_canonical(Utf8ToFsPath(clean), ec);
-	if (!ec && !canon.empty()) {
-		std::string cs = StripTrailingSlash(FsPathToUtf8(canon));
-		if (IsValidSbplPath(cs) && seen.insert(cs).second) {
-			out.push_back({cs, is_dir || IsDirectoryPath(cs)});
+	std::vector<std::string> variants;
+	AddPathVariants(raw, variants, seen);
+	bool is_dir = hint_dir;
+	for (const auto &v : variants) {
+		is_dir = is_dir || IsDirectoryPath(v);
+		if (IsValidSbplPath(v)) {
+			out.push_back({v, is_dir});
 		}
 	}
 }
@@ -241,24 +236,6 @@ static std::string BuildMacSandboxProfile(const std::string &runner_exe,
 	return prof;
 }
 
-static std::string ResolveSelfExecutablePath(const std::vector<std::string> &orig_argv)
-{
-	uint32_t size = 0;
-	_NSGetExecutablePath(nullptr, &size);
-	if (size > 0) {
-		std::string buf(size, '\0');
-		if (_NSGetExecutablePath(&buf[0], &size) == 0) {
-			buf.resize(std::strlen(buf.c_str()));
-			char resolved[PATH_MAX];
-			if (realpath(buf.c_str(), resolved)) {
-				return std::string(resolved);
-			}
-			return buf;
-		}
-	}
-	return orig_argv.empty() ? std::string() : orig_argv[0];
-}
-
 namespace vm_sandbox_internal {
 
 bool PrepareMacSandboxSpawn(const std::vector<std::string> &args,
@@ -266,7 +243,7 @@ bool PrepareMacSandboxSpawn(const std::vector<std::string> &args,
                             std::vector<std::string> &out_exec_args,
                             std::string *note_out)
 {
-	if (access(kMacSandboxExecPath, X_OK) != 0) {
+	if (!PlatformIsSandboxSupported()) {
 		if (note_out) {
 			*note_out = std::string("unavailable (") + kMacSandboxExecPath + " not found)";
 		}
@@ -306,10 +283,10 @@ void PlatformApplySelfSandbox(const PlatformLaunchContext &ctx,
 	if (IsProcessSandboxed() || !PrefsFindBool("sandbox")) {
 		return;
 	}
-	if (access(kMacSandboxExecPath, X_OK) != 0) {
+	if (!PlatformIsSandboxSupported()) {
 		return;
 	}
-	std::string self_exe = ResolveSelfExecutablePath(ctx.orig_argv);
+	std::string self_exe = PlatformGetExecutablePath(ctx.orig_argv.empty() ? nullptr : ctx.orig_argv[0].c_str());
 	if (self_exe.empty()) {
 		return;
 	}
@@ -381,7 +358,7 @@ void PlatformApplySelfSandbox(const PlatformLaunchContext &ctx,
 	if (!ctx.orig_cwd.empty()) {
 		(void)chdir(ctx.orig_cwd.c_str());
 	}
-	auto argv = BuildArgv(exec_args);
+	auto argv = BuildPosixArgv(exec_args);
 	std::vector<std::string> env_storage;
 	std::vector<char *> envp;
 	BuildPosixEnvWithSandbox(true, env_storage, envp);

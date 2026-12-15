@@ -34,6 +34,9 @@
 #  include <fcntl.h>
 #  include <sys/wait.h>
 #  include <unistd.h>
+#  ifdef __APPLE__
+#    include <mach-o/dyld.h>
+#  endif
 #endif
 
 #include "my_sdl.h"
@@ -105,17 +108,6 @@ static std::string BuildWin32CommandLine(const std::vector<std::string> &args)
 		cmdline.push_back('"');
 	}
 	return cmdline;
-}
-#else
-static std::vector<char *> BuildArgv(const std::vector<std::string> &args)
-{
-	std::vector<char *> argv;
-	argv.reserve(args.size() + 1);
-	for (const auto &a : args) {
-		argv.push_back(const_cast<char *>(a.c_str()));
-	}
-	argv.push_back(nullptr);
-	return argv;
 }
 #endif
 
@@ -206,11 +198,16 @@ bool VmProcess::Spawn(const std::vector<std::string> &args,
 		SetHandleInformation(hRead, HANDLE_FLAG_INHERIT, 0);
 	}
 
-#ifdef ENABLE_SANDBOX
-	HANDLE hJob = use_sandbox ? static_cast<HANDLE>(VmSandboxCreateWindowsJob()) : nullptr;
-#else
 	HANDLE hJob = nullptr;
+	if (use_sandbox) {
+#ifdef ENABLE_SANDBOX
+		hJob = static_cast<HANDLE>(VmSandboxCreateWindowsJob(sandbox_note_out));
+#else
+		if (sandbox_note_out) {
+			*sandbox_note_out = "disabled at build time";
+		}
 #endif
+	}
 
 	STARTUPINFOW si = {};
 	si.cb = sizeof(si);
@@ -220,22 +217,45 @@ bool VmProcess::Spawn(const std::vector<std::string> &args,
 		si.hStdError = hWrite;
 		si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
 	}
-	PROCESS_INFORMATION pi = {};
-	std::vector<wchar_t> mutable_cmd(wcmdline.begin(), wcmdline.end());
-	mutable_cmd.push_back(L'\0');
 
-	DWORD create_flags = hJob ? CREATE_SUSPENDED : 0;
-	LPVOID env_ptr = nullptr;
+	auto launch_proc = [&](HANDLE job, PROCESS_INFORMATION &pi_out, DWORD &err_out) -> bool {
+		std::vector<wchar_t> mutable_cmd(wcmdline.begin(), wcmdline.end());
+		mutable_cmd.push_back(L'\0');
+		DWORD create_flags = job ? CREATE_SUSPENDED : 0;
+		LPVOID env_ptr = nullptr;
 #ifdef ENABLE_SANDBOX
-	std::vector<wchar_t> env_block;
-	if (VmSandboxBuildWin32EnvBlockIfNeeded(hJob != nullptr, env_block)) {
-		env_ptr = env_block.data();
-		create_flags |= CREATE_UNICODE_ENVIRONMENT;
+		std::vector<wchar_t> env_block;
+		if (VmSandboxBuildWin32EnvBlockIfNeeded(job != nullptr, env_block)) {
+			env_ptr = env_block.data();
+			create_flags |= CREATE_UNICODE_ENVIRONMENT;
+		}
+#endif
+		BOOL ok = CreateProcessW(nullptr, mutable_cmd.data(), nullptr, nullptr, has_pipe ? TRUE : FALSE,
+		                         create_flags, env_ptr, nullptr, &si, &pi_out);
+		err_out = ok ? 0 : GetLastError();
+		return ok != 0;
+	};
+
+	PROCESS_INFORMATION pi = {};
+	DWORD create_err = 0;
+	bool ok = launch_proc(hJob, pi, create_err);
+#ifdef ENABLE_SANDBOX
+	if (ok && hJob) {
+		if (VmSandboxAssignWindowsJob(hJob, pi.hProcess, sandbox_note_out)) {
+			ResumeThread(pi.hThread);
+		} else {
+			// Do not resume an unsandboxed child that already inherited MACEMU_SANDBOXED=1;
+			// terminate it and respawn cleanly without the sandbox marker.
+			TerminateProcess(pi.hProcess, 1);
+			CloseHandle(pi.hThread);
+			CloseHandle(pi.hProcess);
+			CloseHandle(hJob);
+			hJob = nullptr;
+			pi = {};
+			ok = launch_proc(nullptr, pi, create_err);
+		}
 	}
 #endif
-	BOOL ok = CreateProcessW(nullptr, mutable_cmd.data(), nullptr, nullptr, has_pipe ? TRUE : FALSE,
-	                         create_flags, env_ptr, nullptr, &si, &pi);
-	DWORD create_err = ok ? 0 : GetLastError();
 	if (has_pipe) {
 		CloseHandle(hWrite);
 	}
@@ -252,22 +272,6 @@ bool VmProcess::Spawn(const std::vector<std::string> &args,
 		return false;
 	}
 
-#ifdef ENABLE_SANDBOX
-	if (hJob) {
-		if (!VmSandboxAssignWindowsJob(hJob, pi.hProcess, sandbox_note_out)) {
-			CloseHandle(hJob);
-			hJob = nullptr;
-		}
-		ResumeThread(pi.hThread);
-	} else if (use_sandbox && sandbox_note_out) {
-		*sandbox_note_out = "unavailable (CreateJobObject failed)";
-	}
-#else
-	if (use_sandbox && sandbox_note_out) {
-		*sandbox_note_out = "disabled at build time";
-	}
-#endif
-
 	CloseHandle(pi.hThread);
 	impl_->hProcess = pi.hProcess;
 	impl_->hJob = hJob;
@@ -281,7 +285,7 @@ bool VmProcess::Spawn(const std::vector<std::string> &args,
 	if (sandbox && sandbox->enabled && sandbox_note_out) {
 		*sandbox_note_out = "disabled at build time";
 	}
-	auto argv = BuildArgv(args);
+	auto argv = BuildPosixArgv(args);
 #endif
 
 	int pipefd[2] = {-1, -1};
@@ -362,7 +366,7 @@ bool VmProcess::SpawnDetached(const std::vector<std::string> &args)
 	CloseHandle(pi.hProcess);
 	return true;
 #else
-	auto argv = BuildArgv(args);
+	auto argv = BuildPosixArgv(args);
 
 	// Double-fork so init/launchd reaps the grandchild (no zombie processes)
 	pid_t pid = fork();
@@ -571,6 +575,43 @@ std::string PlatformGetDocumentsDir()
 	return fs::is_directory(docs, ec) ? FsPathToUtf8(docs) : home;
 }
 #endif
+
+std::string PlatformGetExecutablePath(const char *argv0)
+{
+	std::error_code ec;
+#ifdef __APPLE__
+	uint32_t size = 0;
+	_NSGetExecutablePath(nullptr, &size);
+	if (size > 0) {
+		std::string buf(size, '\0');
+		if (_NSGetExecutablePath(buf.data(), &size) == 0) {
+			fs::path p = Utf8ToFsPath(buf.c_str());
+			fs::path canon = fs::weakly_canonical(p, ec);
+			return (!ec && !canon.empty()) ? FsPathToUtf8(canon) : FsPathToUtf8(p);
+		}
+	}
+#elif defined(_WIN32)
+	std::wstring wbuf(1024, L'\0');
+	DWORD len = GetModuleFileNameW(nullptr, wbuf.data(), static_cast<DWORD>(wbuf.size()));
+	if (len > 0 && len < wbuf.size()) {
+		wbuf.resize(len);
+		return WideToUtf8(wbuf.c_str());
+	}
+#else
+	fs::path self = fs::read_symlink("/proc/self/exe", ec);
+	if (!ec && !self.empty()) {
+		return FsPathToUtf8(self);
+	}
+#endif
+	if (argv0 && *argv0) {
+		fs::path p = Utf8ToFsPath(argv0);
+		if (fs::is_regular_file(p, ec)) {
+			fs::path canon = fs::weakly_canonical(p, ec);
+			return (!ec && !canon.empty()) ? FsPathToUtf8(canon) : FsPathToUtf8(p);
+		}
+	}
+	return {};
+}
 
 std::string PlatformGetHomeDir()
 {

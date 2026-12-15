@@ -75,8 +75,22 @@ inline std::string FsPathToUtf8(const std::filesystem::path &p)
 #endif
 }
 
+#ifndef _WIN32
+inline std::vector<char *> BuildPosixArgv(const std::vector<std::string> &args)
+{
+	std::vector<char *> argv;
+	argv.reserve(args.size() + 1);
+	for (const auto &a : args) {
+		argv.push_back(const_cast<char *>(a.c_str()));
+	}
+	argv.push_back(nullptr);
+	return argv;
+}
+#endif
+
 std::string PlatformGetPrefPath(const char *org, const char *app);
 std::string PlatformGetBasePath();
+std::string PlatformGetExecutablePath(const char *argv0 = nullptr);
 std::string PlatformGetDocumentsDir();
 std::string PlatformGetHomeDir();
 bool PlatformRevealInFileManager(const std::string &path);

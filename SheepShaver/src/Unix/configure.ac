@@ -351,6 +351,16 @@ if [[ "x$WANT_IMGUI" = "xyes" ]]; then
   AC_DEFINE(ENABLE_IMGUI, 1, [Define if using Dear ImGui preferences editor.])
   UISRCS="../SDL/prefs_editor_imgui.cpp ../SDL/imgui_prefs_ui.cpp ../SDL/launcher_app.cpp ../SDL/vm_process.cpp ../third_party/imgui/imgui.cpp ../third_party/imgui/imgui_draw.cpp ../third_party/imgui/imgui_tables.cpp ../third_party/imgui/imgui_widgets.cpp ../third_party/imgui/misc/cpp/imgui_stdlib.cpp"
   if [[ "x$WANT_SANDBOX" = "xyes" ]]; then
+    case "$target_os" in
+    linux*)
+      AC_CHECK_HEADER([linux/landlock.h], [], [
+        AC_MSG_WARN([linux/landlock.h not found (requires Linux 5.13+ headers); disabling OS sandboxing.])
+        WANT_SANDBOX=no
+      ])
+      ;;
+    esac
+  fi
+  if [[ "x$WANT_SANDBOX" = "xyes" ]]; then
     AC_DEFINE(ENABLE_SANDBOX, 1, [Define if OS sandboxing is enabled for emulator processes.])
     UISRCS="$UISRCS ../SDL/vm_sandbox.cpp"
     case "$target_os" in

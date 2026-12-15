@@ -1,25 +1,45 @@
 // vm_sandbox_win.cpp - Windows Job Object sandboxing backend
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include <algorithm>
-#include <cstdlib>
-#include <cwchar>
 #ifndef WIN32_LEAN_AND_MEAN
 #  define WIN32_LEAN_AND_MEAN
 #endif
+#include "sysdeps.h"
+
+#include <algorithm>
+#include <cstdlib>
+#include <cwchar>
 #include <windows.h>
 
-#include "sysdeps.h"
 #include "prefs.h"
 #include "vm_sandbox_internal.h"
 
 using namespace vm_sandbox_internal;
 
-void *VmSandboxCreateWindowsJob()
+static int CompareWin32EnvNames(const std::wstring &a, const std::wstring &b)
+{
+	// Windows requires Unicode env blocks sorted case-insensitively by variable name (before '='),
+	// skipping a leading '=' at index 0 for per-drive current-directory entries (=C:=...).
+	size_t a_eq = a.find(L'=', (!a.empty() && a[0] == L'=') ? 1 : 0);
+	size_t b_eq = b.find(L'=', (!b.empty() && b[0] == L'=') ? 1 : 0);
+	size_t a_len = (a_eq == std::wstring::npos) ? a.size() : a_eq;
+	size_t b_len = (b_eq == std::wstring::npos) ? b.size() : b_eq;
+	size_t min_len = (a_len < b_len) ? a_len : b_len;
+	int cmp = _wcsnicmp(a.c_str(), b.c_str(), min_len);
+	if (cmp != 0) {
+		return cmp;
+	}
+	return (a_len < b_len) ? -1 : ((a_len > b_len) ? 1 : 0);
+}
+
+void *VmSandboxCreateWindowsJob(std::string *note_out)
 {
 #ifdef JOB_OBJECT_LIMIT_ACTIVE_PROCESS
 	HANDLE hJob = CreateJobObjectW(nullptr, nullptr);
 	if (!hJob) {
+		if (note_out) {
+			*note_out = "unavailable (CreateJobObject failed)";
+		}
 		return nullptr;
 	}
 
@@ -31,6 +51,9 @@ void *VmSandboxCreateWindowsJob()
 	ext.BasicLimitInformation.ActiveProcessLimit = 1;
 	if (!SetInformationJobObject(hJob, JobObjectExtendedLimitInformation, &ext, sizeof(ext))) {
 		CloseHandle(hJob);
+		if (note_out) {
+			*note_out = "unavailable (SetInformationJobObject failed)";
+		}
 		return nullptr;
 	}
 
@@ -42,22 +65,16 @@ void *VmSandboxCreateWindowsJob()
 #endif
 	return hJob;
 #else
+	if (note_out) {
+		*note_out = "unavailable (Job Objects unsupported by SDK)";
+	}
 	return nullptr;
 #endif
 }
 
 bool VmSandboxAssignWindowsJob(void *hJob, void *hProcess, std::string *note_out)
 {
-	if (!hJob) {
-		if (note_out) {
 #ifdef JOB_OBJECT_LIMIT_ACTIVE_PROCESS
-			*note_out = "unavailable (CreateJobObject failed)";
-#else
-			*note_out = "unavailable (Job Objects unsupported by SDK)";
-#endif
-		}
-		return false;
-	}
 	if (AssignProcessToJobObject(static_cast<HANDLE>(hJob), static_cast<HANDLE>(hProcess))) {
 		if (note_out) {
 			*note_out = "Win32 Job Object (no child processes, UI restrictions)";
@@ -67,6 +84,13 @@ bool VmSandboxAssignWindowsJob(void *hJob, void *hProcess, std::string *note_out
 	if (note_out) {
 		*note_out = "unavailable (AssignProcessToJobObject failed)";
 	}
+#else
+	(void)hJob;
+	(void)hProcess;
+	if (note_out) {
+		*note_out = "unavailable (Job Objects unsupported by SDK)";
+	}
+#endif
 	return false;
 }
 
@@ -92,7 +116,7 @@ bool VmSandboxBuildWin32EnvBlockIfNeeded(bool set_sandboxed, std::vector<wchar_t
 		entries.emplace_back(prefix_w + L"1");
 	}
 	std::sort(entries.begin(), entries.end(), [](const std::wstring &a, const std::wstring &b) {
-		return _wcsicmp(a.c_str(), b.c_str()) < 0;
+		return CompareWin32EnvNames(a, b) < 0;
 	});
 	out_block.clear();
 	for (const auto &e : entries) {
