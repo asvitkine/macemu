@@ -17,7 +17,6 @@
  */
 
 #include "vm_process.h"
-#include "my_sdl.h"
 
 #include <cstdlib>
 #include <filesystem>
@@ -36,6 +35,8 @@
 #  include <sys/wait.h>
 #  include <unistd.h>
 #endif
+
+#include "my_sdl.h"
 
 namespace fs = std::filesystem;
 
@@ -205,7 +206,11 @@ bool VmProcess::Spawn(const std::vector<std::string> &args,
 		SetHandleInformation(hRead, HANDLE_FLAG_INHERIT, 0);
 	}
 
+#ifdef ENABLE_SANDBOX
 	HANDLE hJob = use_sandbox ? static_cast<HANDLE>(VmSandboxCreateWindowsJob()) : nullptr;
+#else
+	HANDLE hJob = nullptr;
+#endif
 
 	STARTUPINFOW si = {};
 	si.cb = sizeof(si);
@@ -220,12 +225,14 @@ bool VmProcess::Spawn(const std::vector<std::string> &args,
 	mutable_cmd.push_back(L'\0');
 
 	DWORD create_flags = hJob ? CREATE_SUSPENDED : 0;
-	std::vector<wchar_t> env_block;
 	LPVOID env_ptr = nullptr;
+#ifdef ENABLE_SANDBOX
+	std::vector<wchar_t> env_block;
 	if (VmSandboxBuildWin32EnvBlockIfNeeded(hJob != nullptr, env_block)) {
 		env_ptr = env_block.data();
 		create_flags |= CREATE_UNICODE_ENVIRONMENT;
 	}
+#endif
 	BOOL ok = CreateProcessW(nullptr, mutable_cmd.data(), nullptr, nullptr, has_pipe ? TRUE : FALSE,
 	                         create_flags, env_ptr, nullptr, &si, &pi);
 	DWORD create_err = ok ? 0 : GetLastError();
@@ -245,26 +252,21 @@ bool VmProcess::Spawn(const std::vector<std::string> &args,
 		return false;
 	}
 
+#ifdef ENABLE_SANDBOX
 	if (hJob) {
-		if (AssignProcessToJobObject(hJob, pi.hProcess)) {
-			if (sandbox_note_out) {
-				*sandbox_note_out = "Win32 Job Object (no child processes, UI restrictions)";
-			}
-		} else {
+		if (!VmSandboxAssignWindowsJob(hJob, pi.hProcess, sandbox_note_out)) {
 			CloseHandle(hJob);
 			hJob = nullptr;
-			if (sandbox_note_out) {
-				*sandbox_note_out = "unavailable (AssignProcessToJobObject failed)";
-			}
 		}
 		ResumeThread(pi.hThread);
 	} else if (use_sandbox && sandbox_note_out) {
-#if defined(ENABLE_SANDBOX) && defined(JOB_OBJECT_LIMIT_ACTIVE_PROCESS)
 		*sandbox_note_out = "unavailable (CreateJobObject failed)";
-#else
-		*sandbox_note_out = "disabled at build time";
-#endif
 	}
+#else
+	if (use_sandbox && sandbox_note_out) {
+		*sandbox_note_out = "disabled at build time";
+	}
+#endif
 
 	CloseHandle(pi.hThread);
 	impl_->hProcess = pi.hProcess;
@@ -272,8 +274,15 @@ bool VmProcess::Spawn(const std::vector<std::string> &args,
 	impl_->hOutRead = has_pipe ? hRead : nullptr;
 	return true;
 #else
+#ifdef ENABLE_SANDBOX
 	PosixSandboxSpawnSession sandbox_session;
 	sandbox_session.Prepare(args, sandbox, sandbox_note_out);
+#else
+	if (sandbox && sandbox->enabled && sandbox_note_out) {
+		*sandbox_note_out = "disabled at build time";
+	}
+	auto argv = BuildArgv(args);
+#endif
 
 	int pipefd[2] = {-1, -1};
 	bool has_pipe = (pipe(pipefd) == 0);
@@ -298,27 +307,27 @@ bool VmProcess::Spawn(const std::vector<std::string> &args,
 			if (pipefd[0] != pipefd[1]) {
 				close(pipefd[0]);
 			}
-			if (pipefd[1] != STDOUT_FILENO) {
-				dup2(pipefd[1], STDOUT_FILENO);
-			} else {
-				int fdflags = fcntl(STDOUT_FILENO, F_GETFD, 0);
-				if (fdflags >= 0) {
-					fcntl(STDOUT_FILENO, F_SETFD, fdflags & ~FD_CLOEXEC);
-				}
-			}
-			if (pipefd[1] != STDERR_FILENO) {
-				dup2(pipefd[1], STDERR_FILENO);
-			} else {
-				int fdflags = fcntl(STDERR_FILENO, F_GETFD, 0);
-				if (fdflags >= 0) {
-					fcntl(STDERR_FILENO, F_SETFD, fdflags & ~FD_CLOEXEC);
+			const int targets[2] = {STDOUT_FILENO, STDERR_FILENO};
+			for (int target : targets) {
+				if (pipefd[1] != target) {
+					dup2(pipefd[1], target);
+				} else {
+					int fdflags = fcntl(target, F_GETFD, 0);
+					if (fdflags >= 0) {
+						fcntl(target, F_SETFD, fdflags & ~FD_CLOEXEC);
+					}
 				}
 			}
 			if (pipefd[1] != STDOUT_FILENO && pipefd[1] != STDERR_FILENO) {
 				close(pipefd[1]);
 			}
 		}
+#ifdef ENABLE_SANDBOX
 		sandbox_session.ExecInChild();
+#else
+		execvp(argv[0], argv.data());
+		_exit(127);
+#endif
 	}
 	if (has_pipe) {
 		close(pipefd[1]);

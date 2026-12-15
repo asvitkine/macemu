@@ -1147,23 +1147,15 @@ static VmSandboxConfig BuildVmSandboxConfig(const VmEntry &vm)
 {
 	VmSandboxConfig cfg;
 	cfg.enabled = vm.prefs ? vm.prefs->GetBool("sandbox", true) : true;
-	if (!cfg.enabled) {
-		return cfg;
-	}
-
-	std::string bundle_dir = vm.bundle_path;
-	if (!bundle_dir.empty() && bundle_dir.back() != '/' && bundle_dir.back() != '\\') {
-		bundle_dir.push_back('/');
-	}
-	cfg.rw_paths.push_back(std::move(bundle_dir));
-
-	if (vm.prefs) {
+#ifdef ENABLE_SANDBOX
+	if (cfg.enabled && vm.prefs) {
 		SandboxPrefsReader reader;
 		reader.get_string = [&](const char *key) { return vm.prefs->GetString(key); };
 		reader.get_strings = [&](const char *key) { return vm.prefs->GetStrings(key); };
 		reader.get_bool = [&](const char *key, bool def) { return vm.prefs->GetBool(key, def); };
-		PopulateVmSandboxConfigFromPrefs(cfg, reader, vm.bundle_path, vm.arch == VmArch::PPC);
+		PopulateVmSandboxConfigFromPrefs(cfg, reader, vm.bundle_path, vm.arch == VmArch::PPC, /*add_base_dir_rw=*/true);
 	}
+#endif
 	return cfg;
 }
 

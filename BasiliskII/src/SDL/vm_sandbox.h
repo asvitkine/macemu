@@ -11,10 +11,6 @@
 #include <string>
 #include <vector>
 
-#ifdef ENABLE_IMGUI
-#include <functional>
-#include <memory>
-
 struct VmSandboxConfig {
 	// Whether OS sandboxing is enabled for this VM.
 	bool enabled = false;
@@ -26,10 +22,19 @@ struct VmSandboxConfig {
 	bool allow_network = true;
 };
 
+#ifdef ENABLE_SANDBOX
+#include <functional>
+#include <memory>
+
 struct SandboxPrefsReader {
 	std::function<std::string(const char *key)> get_string;
 	std::function<std::vector<std::string>(const char *key)> get_strings;
 	std::function<bool(const char *key, bool default_val)> get_bool;
+};
+
+struct PlatformLaunchContext {
+	std::vector<std::string> orig_argv;
+	std::string orig_cwd;
 };
 
 constexpr const char *kPlatformSandboxTooltip =
@@ -39,16 +44,24 @@ constexpr const char *kPlatformSandboxTooltip =
 	"- Windows Job Object: blocks child processes and restricts UI/desktop actions";
 
 bool PlatformIsSandboxSupported();
-bool PlatformIsProcessSandboxed();
 void PlatformAppendSandboxedTitleSuffix(std::string &title);
+void PlatformDecorateSandboxedTitle(std::string &title);
 void PopulateVmSandboxConfigFromPrefs(VmSandboxConfig &cfg,
                                       const SandboxPrefsReader &prefs,
                                       const std::string &base_dir,
-                                      bool is_ppc);
+                                      bool is_ppc,
+                                      bool add_base_dir_rw = false);
+PlatformLaunchContext PlatformCaptureLaunchContext(int argc, char **argv);
+void PlatformApplySelfSandbox(const PlatformLaunchContext &ctx = PlatformLaunchContext(),
+                              const char *vmdir = NULL,
+                              const char *config_path = NULL,
+                              bool is_ppc = false,
+                              bool prefs_editor_ran = false);
 
 // Internal process-spawning hooks used by VmProcess::Spawn()
 #ifdef _WIN32
 void *VmSandboxCreateWindowsJob();
+bool VmSandboxAssignWindowsJob(void *hJob, void *hProcess, std::string *note_out);
 bool VmSandboxBuildWin32EnvBlockIfNeeded(bool set_sandboxed, std::vector<wchar_t> &out_block);
 #else
 class PosixSandboxSpawnSession {
@@ -72,34 +85,24 @@ private:
 	std::unique_ptr<Impl> impl_;
 };
 #endif
-#endif // ENABLE_IMGUI
 
-#ifdef ENABLE_SANDBOX
-struct PlatformLaunchContext {
-	std::vector<std::string> orig_argv;
-	std::string orig_cwd;
-};
+#else // !ENABLE_SANDBOX
 
-void PlatformDecorateSandboxedTitle(std::string &title);
-PlatformLaunchContext PlatformCaptureLaunchContext(int argc, char **argv);
-void PlatformApplySelfSandbox(const PlatformLaunchContext &ctx,
-                              const char *vmdir,
-                              const char *config_path,
-                              bool is_ppc,
-                              bool prefs_editor_ran);
-#else
 struct PlatformLaunchContext {};
 
+static inline bool PlatformIsSandboxSupported() { return false; }
+static inline void PlatformAppendSandboxedTitleSuffix(std::string &) {}
 static inline void PlatformDecorateSandboxedTitle(std::string &) {}
 static inline PlatformLaunchContext PlatformCaptureLaunchContext(int, char **)
 {
 	return PlatformLaunchContext();
 }
-static inline void PlatformApplySelfSandbox(const PlatformLaunchContext &,
-                                            const char *,
-                                            const char *,
-                                            bool,
-                                            bool) {}
+static inline void PlatformApplySelfSandbox(const PlatformLaunchContext & = PlatformLaunchContext(),
+                                            const char * = NULL,
+                                            const char * = NULL,
+                                            bool = false,
+                                            bool = false) {}
+
 #endif // ENABLE_SANDBOX
 
 #endif // VM_SANDBOX_H

@@ -349,7 +349,7 @@ int main(int argc, char **argv)
 		if (!PrefsEditor())
 			QuitEmulator();
 
-	PlatformApplySelfSandbox(PlatformLaunchContext(), vmdir, NULL, false, false);
+	PlatformApplySelfSandbox();
 
 	// Install keyboard hook to block Windows key if enabled in prefs (after PrefsEditor so changes apply immediately)
 	if (PrefsFindBool("reservewindowskey"))
