@@ -59,24 +59,6 @@ static constexpr char kSkippedRootWarning[] = "skipped rw path '/' — set extfs
 #  endif
 #endif
 
-static fs::path Utf8ToFsPath(const std::string &s)
-{
-#ifdef _WIN32
-	return fs::u8path(s);
-#else
-	return fs::path(s);
-#endif
-}
-
-static std::string FsPathToUtf8(const fs::path &p)
-{
-#ifdef _WIN32
-	return p.u8string();
-#else
-	return p.string();
-#endif
-}
-
 static std::string AppendDirHint(std::string p)
 {
 	if (!p.empty() && p.back() != '/' && p.back() != '\\') {
