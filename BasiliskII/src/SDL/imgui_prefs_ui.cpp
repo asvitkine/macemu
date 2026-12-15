@@ -2216,10 +2216,7 @@ void ImGuiPrefsPanel::DrawJitMiscTab(const DrawContext &ctx)
 #ifdef ENABLE_SANDBOX
 	PrefCheckbox(doc, "Enable OS Sandbox (sandbox)", "sandbox", true);
 	if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
-		ImGui::SetTooltip("Isolate the emulator process using OS sandboxing:\n"
-		                  "- macOS Seatbelt: restricts writes, home/Volumes reads, child exec, and offline IP\n"
-		                  "- Linux Landlock: restricts filesystem access, exec, and offline TCP (kernel 6.7+)\n"
-		                  "- Windows Job Object: blocks child processes and restricts UI/desktop actions");
+		ImGui::SetTooltip("%s", kPlatformSandboxTooltip);
 	}
 #endif
 

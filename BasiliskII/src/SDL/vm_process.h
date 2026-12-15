@@ -19,16 +19,11 @@
 #ifndef VM_PROCESS_H
 #define VM_PROCESS_H
 
+#include "vm_sandbox.h"
+
 #include <memory>
 #include <string>
 #include <vector>
-
-struct VmSandboxConfig {
-	bool enabled = false;
-	std::vector<std::string> rw_paths; // Allowed read-write files/directories (VM bundle, disks, ExtFS)
-	std::vector<std::string> ro_paths; // Allowed read-only files/directories (ROM, CD-ROMs, keycodes, runner)
-	bool allow_network = true;         // Allow host networking (SLiRP / Ethernet / UDP tunnel)
-};
 
 class VmProcess {
 public:
@@ -66,15 +61,5 @@ std::string PlatformGetBasePath();
 std::string PlatformGetDocumentsDir();
 std::string PlatformGetHomeDir();
 bool PlatformRevealInFileManager(const std::string &path);
-
-// Cross-platform OS sandboxing helpers
-bool PlatformIsSandboxSupported();
-bool PlatformIsProcessSandboxed();
-void PlatformApplySelfSandbox(const std::vector<std::string> &orig_argv,
-                              const std::string &orig_cwd,
-                              const char *vmdir,
-                              const char *config_path,
-                              bool is_ppc,
-                              bool prefs_editor_ran);
 
 #endif // VM_PROCESS_H

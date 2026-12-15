@@ -49,7 +49,7 @@
 #include "launcher_app.h"
 #endif
 #ifdef ENABLE_SANDBOX
-#include "vm_process.h"
+#include "vm_sandbox.h"
 #endif
 //#include "kernel_windows.h"
 
@@ -257,7 +257,7 @@ int main(int argc, char **argv)
 #endif
 
 #ifdef ENABLE_SANDBOX
-	PlatformApplySelfSandbox({}, {}, vmdir, nullptr, true, false);
+	PlatformApplySelfSandbox({}, vmdir, nullptr, true, false);
 #endif
 
 	// #chenchijung 2024/2/21: move vm_init(), memory allocation for Mac RAM and Mac ROM here to avoid "cannot map RAM: no Error" bug.

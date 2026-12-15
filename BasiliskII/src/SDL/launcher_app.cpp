@@ -512,7 +512,6 @@ void LauncherApp::LoadConfig()
 	}
 
 	std::vector<std::pair<std::string, std::string>> pending_vm_runners;
-	std::vector<std::pair<std::string, bool>> pending_vm_sandboxes;
 	std::string line;
 	while (std::getline(f, line)) {
 		while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) {
@@ -566,12 +565,6 @@ void LauncherApp::LoadConfig()
 			if (tab != std::string::npos) {
 				pending_vm_runners.emplace_back(val.substr(0, tab), TrimWhitespace(val.substr(tab + 1)));
 			}
-		} else if (key == "vm_sandbox") {
-			size_t tab = val.find('\t');
-			if (tab != std::string::npos) {
-				std::string flag = TrimWhitespace(val.substr(tab + 1));
-				pending_vm_sandboxes.emplace_back(val.substr(0, tab), flag != "0" && ToLowerStr(flag) != "false");
-			}
 		}
 	}
 
@@ -582,20 +575,6 @@ void LauncherApp::LoadConfig()
 		for (auto &vm : vms_) {
 			if (vm.bundle_path == norm) {
 				vm.runner_name = entry.second;
-				break;
-			}
-		}
-	}
-	for (const auto &entry : pending_vm_sandboxes) {
-		std::string norm = CanonicalizeVmDir(entry.first.c_str());
-		for (auto &vm : vms_) {
-			if (vm.bundle_path == norm) {
-				if (vm.prefs && !vm.prefs->HasKey("sandbox")) {
-					vm.prefs->SetBool("sandbox", entry.second);
-					if (!vm.missing) {
-						SaveVmPrefs(vm);
-					}
-				}
 				break;
 			}
 		}
@@ -1142,7 +1121,28 @@ static std::string ExtractLastErrorLine(const std::string &log)
 	return best;
 }
 
-static VmSandboxConfig BuildVmSandboxConfig(const VmEntry &vm, const RunnerConfig &runner)
+static std::string FormatCommandLineForLog(const std::vector<std::string> &args)
+{
+	std::string out = "$";
+	for (const auto &a : args) {
+		const bool needs_quote = a.empty() || (a.find_first_of(" \t\"()") != std::string::npos);
+		if (!needs_quote) {
+			out += " " + a;
+			continue;
+		}
+		out += " \"";
+		for (char c : a) {
+			if (c == '"' || c == '\\') {
+				out.push_back('\\');
+			}
+			out.push_back(c);
+		}
+		out.push_back('"');
+	}
+	return out;
+}
+
+static VmSandboxConfig BuildVmSandboxConfig(const VmEntry &vm)
 {
 	VmSandboxConfig cfg;
 	cfg.enabled = vm.prefs ? vm.prefs->GetBool("sandbox", true) : true;
@@ -1150,77 +1150,18 @@ static VmSandboxConfig BuildVmSandboxConfig(const VmEntry &vm, const RunnerConfi
 		return cfg;
 	}
 
-	auto resolve_pref_path = [&](const std::string &raw) -> std::string {
-		if (raw.empty()) {
-			return {};
-		}
-		fs::path p = Utf8ToPath(raw);
-		if (p.is_relative()) {
-			p = Utf8ToPath(vm.bundle_path) / p;
-		}
-		return PathToUtf8(p.lexically_normal());
-	};
-
-	auto ensure_dir_hint = [](std::string p) -> std::string {
-		if (!p.empty() && p.back() != '/' && p.back() != '\\') {
-			p.push_back('/');
-		}
-		return p;
-	};
-
-	cfg.rw_paths.push_back(ensure_dir_hint(vm.bundle_path));
-	cfg.ro_paths.push_back(runner.path);
+	std::string bundle_dir = vm.bundle_path;
+	if (!bundle_dir.empty() && bundle_dir.back() != '/' && bundle_dir.back() != '\\') {
+		bundle_dir.push_back('/');
+	}
+	cfg.rw_paths.push_back(std::move(bundle_dir));
 
 	if (vm.prefs) {
-		std::string rom = resolve_pref_path(vm.prefs->GetString("rom"));
-		if (!rom.empty()) {
-			cfg.ro_paths.push_back(rom);
-		}
-		std::string keycodes = resolve_pref_path(vm.prefs->GetString("keycodefile"));
-		if (!keycodes.empty()) {
-			cfg.ro_paths.push_back(keycodes);
-		}
-		std::string xpram = resolve_pref_path(vm.prefs->GetString("xpram"));
-		if (!xpram.empty()) {
-			cfg.rw_paths.push_back(xpram);
-		}
-		std::string extfs = resolve_pref_path(vm.prefs->GetString("extfs"));
-		if (!extfs.empty()) {
-			cfg.rw_paths.push_back(ensure_dir_hint(extfs));
-		}
-
-		for (const char *key : {"disk", "floppy"}) {
-			for (const auto &entry : vm.prefs->GetStrings(key)) {
-				if (entry.empty()) {
-					continue;
-				}
-				const bool read_only = (entry[0] == '*');
-				std::string resolved = resolve_pref_path(read_only ? entry.substr(1) : entry);
-				if (!resolved.empty()) {
-					(read_only ? cfg.ro_paths : cfg.rw_paths).push_back(resolved);
-				}
-			}
-		}
-		for (const auto &entry : vm.prefs->GetStrings("cdrom")) {
-			if (entry.empty()) {
-				continue;
-			}
-			std::string resolved = resolve_pref_path(entry[0] == '*' ? entry.substr(1) : entry);
-			if (!resolved.empty()) {
-				cfg.ro_paths.push_back(resolved);
-			}
-		}
-		for (const char *skey : {"seriala", "serialb"}) {
-			std::string sp = vm.prefs->GetString(skey);
-			if (!sp.empty() && (sp[0] == '/' || sp.find('\\') != std::string::npos)) {
-				cfg.rw_paths.push_back(resolve_pref_path(sp));
-			}
-		}
-
-		const bool net_disabled = (vm.arch == VmArch::PPC && vm.prefs->GetBool("nonet", false));
-		const std::string ether = vm.prefs->GetString("ether");
-		const bool udp_tunnel = vm.prefs->GetBool("udptunnel", false);
-		cfg.allow_network = !net_disabled && (!ether.empty() || udp_tunnel);
+		SandboxPrefsReader reader;
+		reader.get_string = [&](const char *key) { return vm.prefs->GetString(key); };
+		reader.get_strings = [&](const char *key) { return vm.prefs->GetStrings(key); };
+		reader.get_bool = [&](const char *key, bool def) { return vm.prefs->GetBool(key, def); };
+		PopulateVmSandboxConfigFromPrefs(cfg, reader, vm.bundle_path, vm.arch == VmArch::PPC);
 	}
 	return cfg;
 }
@@ -1259,18 +1200,15 @@ void LauncherApp::LaunchVm(VmEntry &vm)
 	vm.stop_requested = false;
 	vm.output_log = "# Runner: " + runner->name + "\n";
 
-	VmSandboxConfig sandbox_cfg = BuildVmSandboxConfig(vm, *runner);
+	VmSandboxConfig sandbox_cfg = BuildVmSandboxConfig(vm);
 	std::vector<std::string> launch_args = {runner->path, "--nogui", "true"};
 	if (sandbox_cfg.enabled && PlatformIsSandboxSupported()) {
+		// Pass --title so older/external runner binaries also show "(Sandboxed)"
 		std::string base_title = vm.prefs ? vm.prefs->GetString("title") : std::string();
 		if (base_title.empty()) {
 			base_title = (vm.arch == VmArch::PPC) ? "SheepShaver" : "Basilisk II";
 		}
-		const std::string suffix = " (Sandboxed)";
-		if (base_title.size() < suffix.size() ||
-		    base_title.compare(base_title.size() - suffix.size(), suffix.size(), suffix) != 0) {
-			base_title += suffix;
-		}
+		PlatformAppendSandboxedTitleSuffix(base_title);
 		launch_args.push_back("--title");
 		launch_args.push_back(std::move(base_title));
 	}
@@ -1284,23 +1222,7 @@ void LauncherApp::LaunchVm(VmEntry &vm)
 		return;
 	}
 	AppendVmLog(vm.output_log, "# Sandbox: " + (sandbox_cfg.enabled ? sandbox_note : std::string("disabled")) + "\n");
-	std::string cmd_log = "$";
-	for (const auto &a : launch_args) {
-		const bool needs_quote = a.empty() || (a.find_first_of(" \t\"()") != std::string::npos);
-		if (!needs_quote) {
-			cmd_log += " " + a;
-		} else {
-			cmd_log += " \"";
-			for (char c : a) {
-				if (c == '"' || c == '\\') {
-					cmd_log.push_back('\\');
-				}
-				cmd_log.push_back(c);
-			}
-			cmd_log.push_back('"');
-		}
-	}
-	AppendVmLog(vm.output_log, cmd_log + "\n");
+	AppendVmLog(vm.output_log, FormatCommandLineForLog(launch_args) + "\n");
 	SetStatus("Launched " + vm.display_name + " with " + runner->name + ".");
 }
 
@@ -1893,10 +1815,13 @@ void LauncherApp::DrawVmWorkspacePane()
 			runner_preview = vm.runner_name + " (missing)";
 		}
 #ifdef ENABLE_SANDBOX
-		const float sandbox_w = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x +
-		                        ImGui::CalcTextSize("Sandbox").x + 12.0f * ui_s;
-		const float runner_w = std::clamp(ImGui::GetContentRegionAvail().x - sandbox_w,
-		                                  110.0f * ui_s, 220.0f * ui_s);
+		const float sandbox_gap = 12.0f * ui_s;
+		const float checkbox_box_w = ImGui::GetFrameHeight();
+		const float checkbox_label_w = ImGui::CalcTextSize("Sandbox").x;
+		const float sandbox_w = checkbox_box_w + ImGui::GetStyle().ItemInnerSpacing.x +
+		                        checkbox_label_w + sandbox_gap;
+		const float avail_for_runner = ImGui::GetContentRegionAvail().x - sandbox_w;
+		const float runner_w = std::clamp(avail_for_runner, 110.0f * ui_s, 220.0f * ui_s);
 		ImGui::SetNextItemWidth(runner_w);
 #else
 		ImGui::SetNextItemWidth(220.0f * ui_s);
@@ -1940,16 +1865,13 @@ void LauncherApp::DrawVmWorkspacePane()
 		}
 
 #ifdef ENABLE_SANDBOX
-		ImGui::SameLine(0.0f, 12.0f * ui_s);
+		ImGui::SameLine(0.0f, sandbox_gap);
 		bool vm_sandbox = vm.prefs->GetBool("sandbox", true);
 		if (ImGui::Checkbox("Sandbox", &vm_sandbox)) {
 			vm.prefs->SetBool("sandbox", vm_sandbox);
 		}
 		if (ImGui::IsItemHovered(kTooltipHoverFlags)) {
-			ImGui::SetTooltip("Isolate the launched emulator process using OS sandboxing:\n"
-			                  "- macOS Seatbelt: restricts writes, home/Volumes reads, child exec, and offline IP\n"
-			                  "- Linux Landlock: restricts filesystem access, exec, and offline TCP (kernel 6.7+)\n"
-			                  "- Windows Job Object: blocks child processes and restricts UI/desktop actions");
+			ImGui::SetTooltip("%s", kPlatformSandboxTooltip);
 		}
 #endif
 		ImGui::EndDisabled();

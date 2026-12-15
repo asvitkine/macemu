@@ -104,12 +104,7 @@
 #include "launcher_app.h"
 #endif
 #ifdef ENABLE_SANDBOX
-#include "vm_process.h"
-#include <limits.h>
-#ifndef PATH_MAX
-#define PATH_MAX 4096
-#endif
-#include <vector>
+#include "vm_sandbox.h"
 #endif
 #include "cpu_emulation.h"
 #include "emul_op.h"
@@ -770,19 +765,8 @@ int main(int argc, char **argv)
 	}
 #endif
 #ifdef ENABLE_SANDBOX
+	PlatformLaunchContext launch_ctx = PlatformCaptureLaunchContext(argc, argv);
 	bool prefs_editor_ran = false;
-	std::vector<std::string> orig_argv;
-	orig_argv.reserve(argc > 0 ? static_cast<size_t>(argc) : 0);
-	for (int i = 0; i < argc; ++i) {
-		orig_argv.emplace_back(argv[i] ? argv[i] : "");
-	}
-	std::string orig_cwd;
-	{
-		char cwd_buf[PATH_MAX];
-		if (getcwd(cwd_buf, sizeof(cwd_buf)) != NULL) {
-			orig_cwd = cwd_buf;
-		}
-	}
 #endif
 	char str[256];
 	bool memory_mapped_from_zero, ram_rom_areas_contiguous;
@@ -962,7 +946,7 @@ int main(int argc, char **argv)
 #ifdef ENABLE_SANDBOX
 	{
 		extern std::string UserPrefsPath; // from prefs_unix.cpp
-		PlatformApplySelfSandbox(orig_argv, orig_cwd, vmdir,
+		PlatformApplySelfSandbox(launch_ctx, vmdir,
 		                         UserPrefsPath.empty() ? nullptr : UserPrefsPath.c_str(),
 		                         true, prefs_editor_ran);
 	}

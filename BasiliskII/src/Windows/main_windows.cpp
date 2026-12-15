@@ -47,7 +47,7 @@ typedef std::basic_string<TCHAR> tstring;
 #include "launcher_app.h"
 #endif
 #ifdef ENABLE_SANDBOX
-#include "vm_process.h"
+#include "vm_sandbox.h"
 #endif
 #include "macos_util.h"
 #include "user_strings.h"
@@ -352,7 +352,7 @@ int main(int argc, char **argv)
 			QuitEmulator();
 
 #ifdef ENABLE_SANDBOX
-	PlatformApplySelfSandbox({}, {}, vmdir, nullptr, false, false);
+	PlatformApplySelfSandbox({}, vmdir, nullptr, false, false);
 #endif
 
 	// Install keyboard hook to block Windows key if enabled in prefs (after PrefsEditor so changes apply immediately)

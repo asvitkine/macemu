@@ -85,12 +85,7 @@ using std::string;
 #include "launcher_app.h"
 #endif
 #ifdef ENABLE_SANDBOX
-#include "vm_process.h"
-#include <limits.h>
-#ifndef PATH_MAX
-#define PATH_MAX 4096
-#endif
-#include <vector>
+#include "vm_sandbox.h"
 #endif
 #include "macos_util.h"
 #include "user_strings.h"
@@ -362,18 +357,8 @@ int main(int argc, char **argv)
 	}
 #endif
 #ifdef ENABLE_SANDBOX
-	std::vector<std::string> orig_argv;
-	orig_argv.reserve(argc > 0 ? static_cast<size_t>(argc) : 0);
-	for (int i = 0; i < argc; ++i) {
-		orig_argv.emplace_back(argv[i] ? argv[i] : "");
-	}
-	std::string orig_cwd;
-	{
-		char cwd_buf[PATH_MAX];
-		if (getcwd(cwd_buf, sizeof(cwd_buf)) != NULL) {
-			orig_cwd = cwd_buf;
-		}
-	}
+	PlatformLaunchContext launch_ctx = PlatformCaptureLaunchContext(argc, argv);
+	bool prefs_editor_ran = false;
 #endif
 	const char *vmdir = NULL;
 	char str[256];
@@ -560,9 +545,6 @@ int main(int argc, char **argv)
 	}
 #endif
 
-#ifdef ENABLE_SANDBOX
-	bool prefs_editor_ran = false;
-#endif
 #ifdef ENABLE_IMGUI
 	if (use_gui) {
 		if (!PrefsEditor()) {
@@ -577,7 +559,7 @@ int main(int argc, char **argv)
 #ifdef ENABLE_SANDBOX
 	{
 		extern string UserPrefsPath; // from prefs_unix.cpp
-		PlatformApplySelfSandbox(orig_argv, orig_cwd, vmdir,
+		PlatformApplySelfSandbox(launch_ctx, vmdir,
 		                         UserPrefsPath.empty() ? nullptr : UserPrefsPath.c_str(),
 		                         false, prefs_editor_ran);
 	}

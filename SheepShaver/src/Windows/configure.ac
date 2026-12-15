@@ -41,9 +41,9 @@ if [[ "x$WANT_IMGUI" = "xyes" ]]; then
   CXXFLAGS="$CXXFLAGS -std=gnu++17 -DNOMINMAX"
   AC_DEFINE(ENABLE_IMGUI, 1, [Define if using Dear ImGui preferences editor.])
   if [[ "x$WANT_SANDBOX" = "xyes" ]]; then
-    AC_DEFINE(ENABLE_SANDBOX, 1, [Define if OS sandboxing is enabled for launcher child VM processes.])
+    AC_DEFINE(ENABLE_SANDBOX, 1, [Define if OS sandboxing is enabled for emulator processes.])
   fi
-  PREFS_EDITOR_SRCS="../SDL/prefs_editor_imgui.cpp ../SDL/imgui_prefs_ui.cpp ../SDL/launcher_app.cpp ../SDL/vm_process.cpp ../third_party/imgui/imgui.cpp ../third_party/imgui/imgui_draw.cpp ../third_party/imgui/imgui_tables.cpp ../third_party/imgui/imgui_widgets.cpp ../third_party/imgui/misc/cpp/imgui_stdlib.cpp"
+  PREFS_EDITOR_SRCS="../SDL/prefs_editor_imgui.cpp ../SDL/imgui_prefs_ui.cpp ../SDL/launcher_app.cpp ../SDL/vm_process.cpp ../SDL/vm_sandbox.cpp ../third_party/imgui/imgui.cpp ../third_party/imgui/imgui_draw.cpp ../third_party/imgui/imgui_tables.cpp ../third_party/imgui/imgui_widgets.cpp ../third_party/imgui/misc/cpp/imgui_stdlib.cpp"
   LIBS="$LIBS -lshell32"
   if [[ "$WANT_SDL_VERSION_MAJOR" = "3" ]]; then
     PREFS_EDITOR_SRCS="$PREFS_EDITOR_SRCS ../SDL/imgui_backend_sdl3.cpp ../SDL/imgui_file_dialog.cpp ../third_party/imgui/backends/imgui_impl_sdl3.cpp ../third_party/imgui/backends/imgui_impl_sdlrenderer3.cpp"

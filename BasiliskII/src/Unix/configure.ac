@@ -469,14 +469,16 @@ if [[ "x$WANT_IMGUI" = "xyes" ]]; then
   CXXFLAGS="$CXXFLAGS -std=c++17"
   AC_DEFINE(ENABLE_IMGUI, 1, [Define if using Dear ImGui preferences editor.])
   if [[ "x$WANT_SANDBOX" = "xyes" ]]; then
-    AC_DEFINE(ENABLE_SANDBOX, 1, [Define if OS sandboxing is enabled for launcher child VM processes.])
+    AC_DEFINE(ENABLE_SANDBOX, 1, [Define if OS sandboxing is enabled for emulator processes.])
   fi
-  UISRCS="../SDL/prefs_editor_imgui.cpp ../SDL/imgui_prefs_ui.cpp ../SDL/launcher_app.cpp ../SDL/vm_process.cpp ../third_party/imgui/imgui.cpp ../third_party/imgui/imgui_draw.cpp ../third_party/imgui/imgui_tables.cpp ../third_party/imgui/imgui_widgets.cpp ../third_party/imgui/misc/cpp/imgui_stdlib.cpp"
+  UISRCS="../SDL/prefs_editor_imgui.cpp ../SDL/imgui_prefs_ui.cpp ../SDL/launcher_app.cpp ../SDL/vm_process.cpp ../SDL/vm_sandbox.cpp ../third_party/imgui/imgui.cpp ../third_party/imgui/imgui_draw.cpp ../third_party/imgui/imgui_tables.cpp ../third_party/imgui/imgui_widgets.cpp ../third_party/imgui/misc/cpp/imgui_stdlib.cpp"
   if [[ "$WANT_SDL_VERSION_MAJOR" = "3" ]]; then
     UISRCS="$UISRCS ../SDL/imgui_backend_sdl3.cpp ../SDL/imgui_file_dialog.cpp ../third_party/imgui/backends/imgui_impl_sdl3.cpp ../third_party/imgui/backends/imgui_impl_sdlrenderer3.cpp"
   else
     UISRCS="$UISRCS ../SDL/imgui_backend_sdl2.cpp ../SDL/imgui_file_dialog_sdl2.cpp ../third_party/imgui/backends/imgui_impl_sdl2.cpp ../third_party/imgui/backends/imgui_impl_sdlrenderer2.cpp"
   fi
+else
+  WANT_SANDBOX=no
 fi
 
 dnl We use ESD if possible.
@@ -1929,7 +1931,7 @@ echo fbdev DGA support ...................... : $WANT_FBDEV_DGA
 echo Enable video on SEGV signals ........... : $WANT_VOSF
 echo ESD sound support ...................... : $WANT_ESD
 echo Dear ImGui user interface .............. : $WANT_IMGUI
-echo Launcher VM sandboxing ................. : $WANT_SANDBOX
+echo OS process sandboxing .................. : $WANT_SANDBOX
 echo mon debugger support ................... : $WANT_MON
 echo Running m68k code natively ............. : $WANT_NATIVE_M68K
 echo Use JIT compiler ....................... : $WANT_JIT
