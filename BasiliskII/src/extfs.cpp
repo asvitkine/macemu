@@ -2403,6 +2403,23 @@ static int16 fs_set_eof(uint32 pb)
 	return noErr;
 }
 
+static bool query_clamped_fpos(int fd, uint32 &pos_out)
+{
+	errno = 0;
+	off_t raw_pos = lseek(fd, 0, SEEK_CUR);
+	if (raw_pos < 0) {
+#ifdef EOVERFLOW
+		if (errno == EOVERFLOW) {
+			pos_out = 0x7fffffffU;
+			return true;
+		}
+#endif
+		return false;
+	}
+	pos_out = ((int64)raw_pos > (int64)0x7fffffff) ? 0x7fffffffU : (uint32)raw_pos;
+	return true;
+}
+
 // Query current file position
 static int16 fs_get_fpos(uint32 pb)
 {
@@ -2428,10 +2445,9 @@ static int16 fs_get_fpos(uint32 pb)
 	}
 
 	// Get file position
-	off_t raw_pos = lseek(fd, 0, SEEK_CUR);
-	if (raw_pos < 0)
+	uint32 pos = 0;
+	if (!query_clamped_fpos(fd, pos))
 		return ioErr;
-	uint32 pos = ((int64)raw_pos > (int64)0x7fffffff) ? 0x7fffffffU : (uint32)raw_pos;
 	WriteMacInt32(fcb + fcbCrPs, pos);
 	WriteMacInt32(pb + ioPosOffset, pos);
 	return noErr;
@@ -2450,18 +2466,16 @@ static bool seek_from_leof(int fd, int32 offset)
 	return lseek(fd, (off_t)target, SEEK_SET) >= 0;
 }
 
-static uint32 query_clamped_fpos(int fd)
+// Seek relative to current mark without allowing 64-bit hosts to seek past 0x7fffffff
+static bool seek_from_mark(int fd, int32 offset)
 {
-	errno = 0;
-	off_t raw_pos = lseek(fd, 0, SEEK_CUR);
-	if (raw_pos < 0) {
-#ifdef EOVERFLOW
-		if (errno == EOVERFLOW)
-			return 0x7fffffffU;
-#endif
-		return 0;
-	}
-	return ((int64)raw_pos > (int64)0x7fffffff) ? 0x7fffffffU : (uint32)raw_pos;
+	off_t cur = lseek(fd, 0, SEEK_CUR);
+	if (cur < 0)
+		return false;
+	int64 target = (int64)cur + (int64)offset;
+	if (target < 0 || target > (int64)0x7fffffff)
+		return false;
+	return lseek(fd, (off_t)target, SEEK_SET) >= 0;
 }
 
 // Set current file position
@@ -2495,13 +2509,14 @@ static int16 fs_set_fpos(uint32 pb)
 				return posErr;
 			break;
 		case fsFromMark:
-			if (lseek(fd, (off_t)(int32)ReadMacInt32(pb + ioPosOffset), SEEK_CUR) < 0)
+			if (!seek_from_mark(fd, (int32)ReadMacInt32(pb + ioPosOffset)))
 				return posErr;
 			break;
 		default:
 			break;
 	}
-	uint32 pos = query_clamped_fpos(fd);
+	uint32 pos = 0;
+	query_clamped_fpos(fd, pos);
 	WriteMacInt32(fcb + fcbCrPs, pos);
 	WriteMacInt32(pb + ioPosOffset, pos);
 	return noErr;
@@ -2552,7 +2567,7 @@ static int16 prepare_fcb_io(uint32 pb, bool is_write, uint32 &out_fcb, int &out_
 			}
 			break;
 		case fsFromMark:
-			if (lseek(fd, (off_t)(int32)ReadMacInt32(pb + ioPosOffset), SEEK_CUR) < 0) {
+			if (!seek_from_mark(fd, (int32)ReadMacInt32(pb + ioPosOffset))) {
 				WriteMacInt32(pb + ioActCount, 0);
 				return posErr;
 			}
@@ -2576,7 +2591,8 @@ static int16 prepare_fcb_io(uint32 pb, bool is_write, uint32 &out_fcb, int &out_
 static void finish_fcb_pos(uint32 pb, uint32 fcb, int fd, ssize_t actual)
 {
 	WriteMacInt32(pb + ioActCount, actual >= 0 ? (uint32)actual : 0);
-	uint32 pos = query_clamped_fpos(fd);
+	uint32 pos = 0;
+	query_clamped_fpos(fd, pos);
 	WriteMacInt32(fcb + fcbCrPs, pos);
 	WriteMacInt32(pb + ioPosOffset, pos);
 }
