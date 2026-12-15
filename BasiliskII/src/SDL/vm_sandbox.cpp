@@ -50,15 +50,7 @@ static constexpr char kSandboxedTitleSuffix[] = " (Sandboxed)";
 
 #ifdef ENABLE_SANDBOX
 static bool g_self_sandbox_active = false;
-#  ifdef _WIN32
-static constexpr wchar_t kSandboxEnvVarW[] = L"MACEMU_SANDBOXED";
-static constexpr wchar_t kSandboxEnvPrefixW[] = L"MACEMU_SANDBOXED=";
-static constexpr wchar_t kSandboxEnvEntryW[] = L"MACEMU_SANDBOXED=1";
-#  else
 static constexpr char kSandboxEnvVar[] = "MACEMU_SANDBOXED";
-static constexpr char kSandboxEnvPrefix[] = "MACEMU_SANDBOXED=";
-static constexpr char kSandboxEnvEntry[] = "MACEMU_SANDBOXED=1";
-#  endif
 #  ifdef __APPLE__
 static constexpr char kMacSandboxExecPath[] = "/usr/bin/sandbox-exec";
 #  endif
@@ -218,16 +210,16 @@ void *VmSandboxCreateWindowsJob()
 bool VmSandboxBuildWin32EnvBlockIfNeeded(bool set_sandboxed, std::vector<wchar_t> &out_block)
 {
 #ifdef ENABLE_SANDBOX
-	if (!set_sandboxed && _wgetenv(kSandboxEnvVarW) == nullptr) {
+	if (!set_sandboxed && std::getenv(kSandboxEnvVar) == nullptr) {
 		return false;
 	}
+	const std::wstring prefix_w = std::wstring(kSandboxEnvVar, kSandboxEnvVar + sizeof(kSandboxEnvVar) - 1) + L"=";
 	std::vector<std::wstring> entries;
 	LPWCH env = GetEnvironmentStringsW();
-	constexpr size_t kPrefixLen = (sizeof(kSandboxEnvPrefixW) / sizeof(wchar_t)) - 1;
 	if (env) {
 		for (const wchar_t *p = env; *p != L'\0'; ) {
 			size_t len = wcslen(p);
-			if (_wcsnicmp(p, kSandboxEnvPrefixW, kPrefixLen) != 0) {
+			if (_wcsnicmp(p, prefix_w.c_str(), prefix_w.size()) != 0) {
 				entries.emplace_back(p, len);
 			}
 			p += len + 1;
@@ -235,7 +227,7 @@ bool VmSandboxBuildWin32EnvBlockIfNeeded(bool set_sandboxed, std::vector<wchar_t
 		FreeEnvironmentStringsW(env);
 	}
 	if (set_sandboxed) {
-		entries.emplace_back(kSandboxEnvEntryW);
+		entries.emplace_back(prefix_w + L"1");
 	}
 	std::sort(entries.begin(), entries.end(), [](const std::wstring &a, const std::wstring &b) {
 		return _wcsicmp(a.c_str(), b.c_str()) < 0;
@@ -380,16 +372,16 @@ static void BuildPosixEnvWithSandbox(bool set_sandboxed,
 {
 	storage.clear();
 	envp.clear();
-	constexpr size_t kPrefixLen = sizeof(kSandboxEnvPrefix) - 1;
+	const std::string prefix = std::string(kSandboxEnvVar) + "=";
 	if (environ) {
 		for (char **ep = environ; *ep != nullptr; ++ep) {
-			if (std::strncmp(*ep, kSandboxEnvPrefix, kPrefixLen) != 0) {
+			if (std::strncmp(*ep, prefix.c_str(), prefix.size()) != 0) {
 				storage.emplace_back(*ep);
 			}
 		}
 	}
 	if (set_sandboxed) {
-		storage.emplace_back(kSandboxEnvEntry);
+		storage.emplace_back(prefix + "1");
 	}
 	envp.reserve(storage.size() + 1);
 	for (auto &s : storage) {
@@ -1144,13 +1136,8 @@ bool PlatformIsProcessSandboxed()
 	if (g_self_sandbox_active) {
 		return true;
 	}
-#  ifdef _WIN32
-	const wchar_t *v = _wgetenv(kSandboxEnvVarW);
-	return v != nullptr && wcscmp(v, L"1") == 0;
-#  else
 	const char *v = std::getenv(kSandboxEnvVar);
 	return v != nullptr && std::strcmp(v, "1") == 0;
-#  endif
 #else
 	return false;
 #endif
