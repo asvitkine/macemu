@@ -208,9 +208,8 @@ bool VmProcess::Spawn(const std::vector<std::string> &args,
 		return false;
 	}
 
-	const bool use_sandbox = (sandbox != nullptr && sandbox->enabled);
-
 #ifdef _WIN32
+	const bool use_sandbox = (sandbox != nullptr && sandbox->enabled);
 	std::wstring wcmdline = Utf8ToWide(BuildWin32CommandLine(args));
 	SECURITY_ATTRIBUTES sa = {};
 	sa.nLength = sizeof(sa);

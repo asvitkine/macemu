@@ -16,9 +16,9 @@
  *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
  */
 
+#include "sysdeps.h"
 #include "vm_sandbox.h"
 #include "vm_process.h"
-#include "sysdeps.h"
 #include "prefs.h"
 
 #include <cstdint>
@@ -1032,6 +1032,9 @@ void PosixSandboxSpawnSession::Prepare(const std::vector<std::string> &args,
                                        const VmSandboxConfig *sandbox,
                                        std::string *sandbox_note_out)
 {
+	if (args.empty()) {
+		return;
+	}
 	impl_->exec_args = args;
 	const bool use_sandbox = (sandbox != nullptr && sandbox->enabled);
 
@@ -1113,6 +1116,9 @@ void PosixSandboxSpawnSession::Prepare(const std::vector<std::string> &args,
 
 [[noreturn]] void PosixSandboxSpawnSession::ExecInChild() const
 {
+	if (impl_->argv.size() < 2) {
+		_exit(127);
+	}
 #if defined(ENABLE_SANDBOX) && (defined(__APPLE__) || defined(__linux__))
 	bool sandbox_applied = impl_->mark_sandboxed_env;
 #  ifdef __linux__

@@ -51,6 +51,8 @@ if [[ "x$WANT_IMGUI" = "xyes" ]]; then
     PREFS_EDITOR_SRCS="$PREFS_EDITOR_SRCS ../SDL/imgui_backend_sdl2.cpp ../SDL/imgui_file_dialog_sdl2.cpp ../third_party/imgui/backends/imgui_impl_sdl2.cpp ../third_party/imgui/backends/imgui_impl_sdlrenderer2.cpp"
     LIBS="$LIBS -lcomdlg32 -lole32 -luuid"
   fi
+else
+  WANT_SANDBOX=no
 fi
 AC_SUBST(PREFS_EDITOR_SRCS)
 
