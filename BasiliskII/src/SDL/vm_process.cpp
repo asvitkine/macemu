@@ -39,24 +39,6 @@
 
 namespace fs = std::filesystem;
 
-[[maybe_unused]] static fs::path Utf8ToFsPath(const std::string &s)
-{
-#ifdef _WIN32
-	return fs::u8path(s);
-#else
-	return fs::path(s);
-#endif
-}
-
-[[maybe_unused]] static std::string FsPathToUtf8(const fs::path &p)
-{
-#ifdef _WIN32
-	return p.u8string();
-#else
-	return p.string();
-#endif
-}
-
 #ifdef _WIN32
 static std::wstring Utf8ToWide(const std::string &s)
 {
@@ -573,8 +555,13 @@ std::string PlatformGetDocumentsDir()
 		return {};
 	}
 	std::error_code ec;
-	fs::path docs = Utf8ToFsPath(home) / "Documents";
-	return fs::is_directory(docs, ec) ? FsPathToUtf8(docs) : home;
+#ifdef _WIN32
+	fs::path docs = fs::u8path(home) / "Documents";
+	return fs::is_directory(docs, ec) ? docs.u8string() : home;
+#else
+	fs::path docs = fs::path(home) / "Documents";
+	return fs::is_directory(docs, ec) ? docs.string() : home;
+#endif
 }
 #endif
 
@@ -615,9 +602,9 @@ bool PlatformRevealInFileManager(const std::string &path)
 	return reinterpret_cast<intptr_t>(res) > 32;
 #else
 	std::error_code ec;
-	fs::path p = Utf8ToFsPath(path);
+	fs::path p(path);
 	fs::path target = fs::is_directory(p, ec) ? p : p.parent_path();
-	std::string dir = target.empty() ? std::string(".") : FsPathToUtf8(target);
+	std::string dir = target.empty() ? std::string(".") : target.string();
 	return VmProcess::SpawnDetached({"xdg-open", dir});
 #endif
 }

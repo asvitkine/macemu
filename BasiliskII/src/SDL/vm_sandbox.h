@@ -4,6 +4,10 @@
 #ifndef VM_SANDBOX_H
 #define VM_SANDBOX_H
 
+#ifdef HAVE_CONFIG_H
+#include "config.h"
+#endif
+
 #include <string>
 #include <vector>
 
