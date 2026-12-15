@@ -19,11 +19,11 @@
 #ifndef VM_PROCESS_H
 #define VM_PROCESS_H
 
-#include "vm_sandbox.h"
-
 #include <memory>
 #include <string>
 #include <vector>
+
+#include "vm_sandbox.h"
 
 class VmProcess {
 public:
