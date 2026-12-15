@@ -1121,6 +1121,7 @@ static std::string ExtractLastErrorLine(const std::string &log)
 	return best;
 }
 
+// Format a process argv list as a shell-quoted "$ ..." line for the launcher's VM output log.
 static std::string FormatCommandLineForLog(const std::vector<std::string> &args)
 {
 	std::string out = "$";
