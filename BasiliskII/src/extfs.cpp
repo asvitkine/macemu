@@ -2128,6 +2128,8 @@ static int16 fs_open(uint32 pb, uint32 dirID, uint32 vcb, bool resource_fork)
 				errno = saved_errno;
 				return errno2oserr();
 			}
+			// Re-check actual fork size after open; if >2 GB, mark read-only and
+			// downgrade fsCurPerm to O_RDONLY (or reject explicit write opens).
 			if ((int64)st.st_size > (int64)EXTFS_MAX_FORK_SIZE) {
 				write_ok = false;
 				if (flag == O_WRONLY || flag == O_RDWR) {
@@ -2165,6 +2167,7 @@ static int16 fs_open(uint32 pb, uint32 dirID, uint32 vcb, bool resource_fork)
 			errno = saved_errno;
 			return errno2oserr();
 		}
+		// Re-check actual file size after open (guards against growth between stat and open).
 		if ((int64)st.st_size > (int64)EXTFS_MAX_FORK_SIZE) {
 			write_ok = false;
 			if (flag == O_WRONLY || flag == O_RDWR) {
@@ -2632,6 +2635,8 @@ static int16 fs_write(uint32 pb)
 	if (prep_err != noErr || fd < 0)
 		return prep_err;
 
+	// Refuse writes to files that grew >2 GB externally, and refuse extending
+	// a fork beyond EXTFS_MAX_FORK_SIZE (~2 GB) where Classic Mac OS EOF clamps.
 	struct stat pre_st;
 	if (fstat(fd, &pre_st) < 0) {
 		int saved_errno = errno;
