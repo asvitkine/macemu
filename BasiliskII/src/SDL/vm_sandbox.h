@@ -8,6 +8,7 @@
 #include "config.h"
 #endif
 
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -90,19 +91,27 @@ private:
 
 struct PlatformLaunchContext {};
 
-static inline bool PlatformIsSandboxSupported() { return false; }
-static inline void PlatformAppendSandboxedTitleSuffix([[maybe_unused]] std::string &title) {}
-static inline void PlatformDecorateSandboxedTitle([[maybe_unused]] std::string &title) {}
-static inline PlatformLaunchContext PlatformCaptureLaunchContext([[maybe_unused]] int argc,
-                                                                 [[maybe_unused]] char **argv)
+inline bool PlatformIsSandboxSupported() { return false; }
+inline void PlatformAppendSandboxedTitleSuffix(std::string &title) { (void)title; }
+inline void PlatformDecorateSandboxedTitle(std::string &title) { (void)title; }
+inline PlatformLaunchContext PlatformCaptureLaunchContext(int argc, char **argv)
 {
+	(void)argc;
+	(void)argv;
 	return PlatformLaunchContext();
 }
-static inline void PlatformApplySelfSandbox([[maybe_unused]] const PlatformLaunchContext &ctx = PlatformLaunchContext(),
-                                            [[maybe_unused]] const char *vmdir = NULL,
-                                            [[maybe_unused]] const char *config_path = NULL,
-                                            [[maybe_unused]] bool is_ppc = false,
-                                            [[maybe_unused]] bool prefs_editor_ran = false) {}
+inline void PlatformApplySelfSandbox(const PlatformLaunchContext &ctx = PlatformLaunchContext(),
+                                     const char *vmdir = NULL,
+                                     const char *config_path = NULL,
+                                     bool is_ppc = false,
+                                     bool prefs_editor_ran = false)
+{
+	(void)ctx;
+	(void)vmdir;
+	(void)config_path;
+	(void)is_ppc;
+	(void)prefs_editor_ran;
+}
 
 #endif // ENABLE_SANDBOX
 

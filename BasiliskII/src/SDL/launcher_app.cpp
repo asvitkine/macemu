@@ -1149,8 +1149,10 @@ void LauncherApp::LaunchVm(VmEntry &vm)
 
 	VmSandboxConfig sandbox_cfg = BuildVmSandboxConfig(vm);
 	std::vector<std::string> launch_args = {runner->path, "--nogui", "true"};
+#ifdef __APPLE__
 	if (sandbox_cfg.enabled && PlatformIsSandboxSupported()) {
-		// Pass --title so older/external runner binaries also show "(Sandboxed)"
+		// Pass --title so older/external macOS runners also show "(Sandboxed)"
+		// (Linux/Windows decorate titles dynamically via MACEMU_SANDBOXED=1 once active)
 		std::string base_title = vm.prefs ? vm.prefs->GetString("title") : std::string();
 		if (base_title.empty()) {
 			base_title = (vm.arch == VmArch::PPC) ? "SheepShaver" : "Basilisk II";
@@ -1159,6 +1161,7 @@ void LauncherApp::LaunchVm(VmEntry &vm)
 		launch_args.push_back("--title");
 		launch_args.push_back(std::move(base_title));
 	}
+#endif
 	launch_args.push_back(vm.bundle_path);
 
 	std::string sandbox_note;

@@ -141,18 +141,23 @@ static void AddLandlockPathRule(int ruleset_fd,
 	close(fd);
 }
 
-static void EnsureFirstRunWritablePaths(const char *config_path, bool is_ppc)
+static void EnsureFirstRunWritablePaths(const std::string &orig_cwd, const char *config_path, bool is_ppc)
 {
 	// Landlock requires paths to exist when opening O_PATH descriptors. Ensure emulator-owned
 	// config dirs and XPRAM/NVRAM files exist on first run outside a VM bundle.
 	std::error_code ec;
+	fs::path cwd = !orig_cwd.empty() ? Utf8ToFsPath(orig_cwd) : fs::current_path(ec);
+	auto resolve_path = [&](const char *raw) -> fs::path {
+		fs::path p = Utf8ToFsPath(raw);
+		return (p.is_relative() && !cwd.empty()) ? (cwd / p) : p;
+	};
 	auto touch_if_parent_exists = [&](const fs::path &p) {
-		if (p.empty() || fs::exists(p, ec)) {
+		if (p.empty()) {
 			return;
 		}
 		fs::path parent = p.parent_path();
 		if (!parent.empty() && fs::is_directory(parent, ec)) {
-			int fd = open(p.c_str(), O_WRONLY | O_CREAT | O_CLOEXEC, 0600);
+			int fd = open(p.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
 			if (fd >= 0) {
 				close(fd);
 			}
@@ -160,11 +165,12 @@ static void EnsureFirstRunWritablePaths(const char *config_path, bool is_ppc)
 	};
 
 	const char *xpram_name = is_ppc ? ".sheepshaver_nvram" : ".basilisk_ii_xpram";
+	const char *prefs_name = is_ppc ? ".sheepshaver_prefs" : ".basilisk_ii_prefs";
 	if (const char *custom_xpram = PrefsFindString("xpram"); custom_xpram && *custom_xpram) {
-		touch_if_parent_exists(Utf8ToFsPath(custom_xpram));
+		touch_if_parent_exists(resolve_path(custom_xpram));
 	}
 	if (config_path && *config_path) {
-		fs::path cfg_dir = Utf8ToFsPath(config_path).parent_path();
+		fs::path cfg_dir = resolve_path(config_path).parent_path();
 		if (!cfg_dir.empty()) {
 			touch_if_parent_exists(cfg_dir / xpram_name);
 		}
@@ -174,7 +180,9 @@ static void EnsureFirstRunWritablePaths(const char *config_path, bool is_ppc)
 		const char *xdg = std::getenv("XDG_CONFIG_HOME");
 		std::string xdg_base = (xdg && *xdg) ? std::string(xdg) : (home + "/.config");
 		fs::create_directories(Utf8ToFsPath(xdg_base + (is_ppc ? "/SheepShaver" : "/BasiliskII")), ec);
-		touch_if_parent_exists(Utf8ToFsPath(home) / xpram_name);
+		if ((!config_path || !*config_path) && fs::exists(Utf8ToFsPath(home) / prefs_name, ec)) {
+			touch_if_parent_exists(Utf8ToFsPath(home) / xpram_name);
+		}
 	}
 }
 
@@ -195,7 +203,13 @@ LinuxLandlockPlan PrepareLinuxSandboxSpawn(const std::string &runner_exe,
 			            " + no_new_privs (" + std::to_string(cfg.rw_paths.size()) +
 			            " rw, " + std::to_string(cfg.ro_paths.size()) + " ro VM paths";
 			if (!cfg.allow_network) {
-				*note_out += plan.block_tcp ? ", TCP blocked)" : ", network not restricted on ABI < 4)";
+				if (plan.block_tcp) {
+					*note_out += ", TCP blocked)";
+				} else if (plan.abi < 4) {
+					*note_out += ", network not restricted on ABI < 4)";
+				} else {
+					*note_out += ", network not restricted (built without Landlock v4 headers))";
+				}
 			} else {
 				*note_out += ")";
 			}
@@ -303,7 +317,7 @@ void PlatformApplySelfSandbox(const PlatformLaunchContext &ctx,
 		return;
 	}
 	if (!vmdir || !*vmdir) {
-		EnsureFirstRunWritablePaths(config_path, is_ppc);
+		EnsureFirstRunWritablePaths(ctx.orig_cwd, config_path, is_ppc);
 	}
 	VmSandboxConfig cfg = BuildSelfSandboxConfig(ctx.orig_cwd, vmdir, config_path, is_ppc);
 	std::string self_exe = PlatformGetExecutablePath(ctx.orig_argv.empty() ? nullptr : ctx.orig_argv[0].c_str());

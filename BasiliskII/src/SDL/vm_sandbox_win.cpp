@@ -18,18 +18,14 @@ using namespace vm_sandbox_internal;
 
 static int CompareWin32EnvNames(const std::wstring &a, const std::wstring &b)
 {
-	// Windows requires Unicode env blocks sorted case-insensitively by variable name (before '='),
-	// skipping a leading '=' at index 0 for per-drive current-directory entries (=C:=...).
+	// Windows requires Unicode env blocks sorted in locale-independent uppercase ordinal order
+	// by variable name (before '='), skipping a leading '=' for per-drive entries (=C:=...).
 	size_t a_eq = a.find(L'=', (!a.empty() && a[0] == L'=') ? 1 : 0);
 	size_t b_eq = b.find(L'=', (!b.empty() && b[0] == L'=') ? 1 : 0);
 	size_t a_len = (a_eq == std::wstring::npos) ? a.size() : a_eq;
 	size_t b_len = (b_eq == std::wstring::npos) ? b.size() : b_eq;
-	size_t min_len = (a_len < b_len) ? a_len : b_len;
-	int cmp = _wcsnicmp(a.c_str(), b.c_str(), min_len);
-	if (cmp != 0) {
-		return cmp;
-	}
-	return (a_len < b_len) ? -1 : ((a_len > b_len) ? 1 : 0);
+	return CompareStringOrdinal(a.c_str(), static_cast<int>(a_len),
+	                            b.c_str(), static_cast<int>(b_len), TRUE) - CSTR_EQUAL;
 }
 
 void *VmSandboxCreateWindowsJob(std::string *note_out)

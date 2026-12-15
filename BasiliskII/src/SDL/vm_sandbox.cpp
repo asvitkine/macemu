@@ -10,6 +10,7 @@
 #include <fstream>
 #include <optional>
 #ifndef _WIN32
+#  include <sys/stat.h>
 #  include <unistd.h>
 #endif
 
@@ -81,7 +82,17 @@ static void AddCueTrackFiles(const std::string &cue_path, std::vector<std::strin
 	}
 	fs::path cue_dir = Utf8ToFsPath(cue_path).parent_path();
 	std::string line;
+	bool first_line = true;
 	while (std::getline(f, line)) {
+		if (first_line) {
+			first_line = false;
+			if (line.size() >= 3 &&
+			    static_cast<unsigned char>(line[0]) == 0xEF &&
+			    static_cast<unsigned char>(line[1]) == 0xBB &&
+			    static_cast<unsigned char>(line[2]) == 0xBF) {
+				line.erase(0, 3);
+			}
+		}
 		size_t pos = line.find_first_not_of(" \t");
 		if (pos == std::string::npos || line.size() - pos < 5) {
 			continue;
@@ -251,7 +262,8 @@ std::string ResolveExecutableOnPath(const std::string &exe)
 			dir = ".";
 		}
 		std::string candidate = StripTrailingSlash(dir) + "/" + exe;
-		if (access(candidate.c_str(), X_OK) == 0) {
+		struct stat st;
+		if (access(candidate.c_str(), X_OK) == 0 && stat(candidate.c_str(), &st) == 0 && S_ISREG(st.st_mode)) {
 			return candidate;
 		}
 		if (colon == std::string::npos) {
