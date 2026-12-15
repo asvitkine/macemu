@@ -159,16 +159,19 @@ struct VmProcess::Impl {
 
 std::string VmProcess::DrainOutputTail()
 {
-	constexpr size_t kMaxTail = 65536;
+	// Cap total drained chunks (64 * 64 KB = 4 MB) so a noisy child or an inherited
+	// pipe handle cannot stall the launcher UI thread on process exit.
+	constexpr size_t kMaxTailBytes = 65536;
+	constexpr int kMaxDrainIterations = 64;
 	std::string out;
-	for (int iter = 0; iter < 64; ++iter) {
+	for (int iter = 0; iter < kMaxDrainIterations; ++iter) {
 		std::string chunk = ReadOutput();
 		if (chunk.empty()) {
 			break;
 		}
 		out += chunk;
-		if (out.size() > kMaxTail) {
-			out.erase(0, out.size() - kMaxTail);
+		if (out.size() > kMaxTailBytes) {
+			out.erase(0, out.size() - kMaxTailBytes);
 		}
 	}
 	return out;
