@@ -61,9 +61,7 @@
 #include "adb.h"
 #include "macos_util.h"
 #include "prefs.h"
-#ifdef ENABLE_SANDBOX
 #include "vm_sandbox.h"
-#endif
 #include "user_strings.h"
 #include "video.h"
 #include "video_defs.h"
@@ -530,9 +528,7 @@ static void set_window_name(bool mouse_grabbed)
 {
 	const char *title = PrefsFindString("title");
 	std::string s = title ? title : GetString(STR_WINDOW_TITLE);
-#ifdef ENABLE_SANDBOX
 	PlatformDecorateSandboxedTitle(s);
-#endif
 	int grabbed = 0;
 	if (mouse_grabbed)
 	{

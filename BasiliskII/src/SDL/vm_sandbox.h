@@ -19,10 +19,12 @@
 #ifndef VM_SANDBOX_H
 #define VM_SANDBOX_H
 
-#include <functional>
-#include <memory>
 #include <string>
 #include <vector>
+
+#ifdef ENABLE_IMGUI
+#include <functional>
+#include <memory>
 
 struct VmSandboxConfig {
 	// Whether OS sandboxing is enabled for this VM.
@@ -41,32 +43,19 @@ struct SandboxPrefsReader {
 	std::function<bool(const char *key, bool default_val)> get_bool;
 };
 
-struct PlatformLaunchContext {
-	std::vector<std::string> orig_argv;
-	std::string orig_cwd;
-};
-
 constexpr const char *kPlatformSandboxTooltip =
 	"Isolate the emulator process using OS sandboxing:\n"
 	"- macOS Seatbelt: restricts writes, home/Volumes reads, child exec, and offline IP\n"
 	"- Linux Landlock: restricts filesystem access, exec, and offline TCP (kernel 6.7+)\n"
 	"- Windows Job Object: blocks child processes and restricts UI/desktop actions";
 
-// Public cross-platform sandboxing API
 bool PlatformIsSandboxSupported();
 bool PlatformIsProcessSandboxed();
 void PlatformAppendSandboxedTitleSuffix(std::string &title);
-void PlatformDecorateSandboxedTitle(std::string &title);
 void PopulateVmSandboxConfigFromPrefs(VmSandboxConfig &cfg,
                                       const SandboxPrefsReader &prefs,
                                       const std::string &base_dir,
                                       bool is_ppc);
-PlatformLaunchContext PlatformCaptureLaunchContext(int argc, char **argv);
-void PlatformApplySelfSandbox(const PlatformLaunchContext &ctx,
-                              const char *vmdir,
-                              const char *config_path,
-                              bool is_ppc,
-                              bool prefs_editor_ran);
 
 // Internal process-spawning hooks used by VmProcess::Spawn()
 #ifdef _WIN32
@@ -94,5 +83,34 @@ private:
 	std::unique_ptr<Impl> impl_;
 };
 #endif
+#endif // ENABLE_IMGUI
+
+#ifdef ENABLE_SANDBOX
+struct PlatformLaunchContext {
+	std::vector<std::string> orig_argv;
+	std::string orig_cwd;
+};
+
+void PlatformDecorateSandboxedTitle(std::string &title);
+PlatformLaunchContext PlatformCaptureLaunchContext(int argc, char **argv);
+void PlatformApplySelfSandbox(const PlatformLaunchContext &ctx,
+                              const char *vmdir,
+                              const char *config_path,
+                              bool is_ppc,
+                              bool prefs_editor_ran);
+#else
+struct PlatformLaunchContext {};
+
+static inline void PlatformDecorateSandboxedTitle(std::string &) {}
+static inline PlatformLaunchContext PlatformCaptureLaunchContext(int, char **)
+{
+	return PlatformLaunchContext();
+}
+static inline void PlatformApplySelfSandbox(const PlatformLaunchContext &,
+                                            const char *,
+                                            const char *,
+                                            bool,
+                                            bool) {}
+#endif // ENABLE_SANDBOX
 
 #endif // VM_SANDBOX_H

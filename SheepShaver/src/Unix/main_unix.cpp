@@ -103,9 +103,7 @@
 #ifdef ENABLE_IMGUI
 #include "launcher_app.h"
 #endif
-#ifdef ENABLE_SANDBOX
 #include "vm_sandbox.h"
-#endif
 #include "cpu_emulation.h"
 #include "emul_op.h"
 #include "xlowmem.h"
@@ -764,10 +762,8 @@ int main(int argc, char **argv)
 		return RunMacEmuLauncher(argc, argv);
 	}
 #endif
-#ifdef ENABLE_SANDBOX
 	PlatformLaunchContext launch_ctx = PlatformCaptureLaunchContext(argc, argv);
 	bool prefs_editor_ran = false;
-#endif
 	char str[256];
 	bool memory_mapped_from_zero, ram_rom_areas_contiguous;
 	const char *vmdir = NULL;
@@ -937,20 +933,16 @@ int main(int argc, char **argv)
 		if (!PrefsEditor()) {
 			goto quit;
 		}
-#ifdef ENABLE_SANDBOX
 		prefs_editor_ran = true;
-#endif
 	}
 #endif
 
-#ifdef ENABLE_SANDBOX
 	{
 		extern std::string UserPrefsPath; // from prefs_unix.cpp
 		PlatformApplySelfSandbox(launch_ctx, vmdir,
-		                         UserPrefsPath.empty() ? nullptr : UserPrefsPath.c_str(),
+		                         UserPrefsPath.empty() ? NULL : UserPrefsPath.c_str(),
 		                         true, prefs_editor_ran);
 	}
-#endif
 
 #if !EMULATED_PPC
 	// Check some things

@@ -129,16 +129,14 @@ void PlatformAppendSandboxedTitleSuffix(std::string &title)
 	}
 }
 
+#ifdef ENABLE_SANDBOX
 void PlatformDecorateSandboxedTitle(std::string &title)
 {
-#ifdef ENABLE_SANDBOX
 	if (PlatformIsProcessSandboxed()) {
 		PlatformAppendSandboxedTitleSuffix(title);
 	}
-#else
-	(void)title;
-#endif
 }
+#endif
 
 void PopulateVmSandboxConfigFromPrefs(VmSandboxConfig &cfg,
                                       const SandboxPrefsReader &prefs,
@@ -1173,11 +1171,12 @@ bool PlatformIsProcessSandboxed()
 #endif
 }
 
+#ifdef ENABLE_SANDBOX
 PlatformLaunchContext PlatformCaptureLaunchContext([[maybe_unused]] int argc,
                                                    [[maybe_unused]] char **argv)
 {
 	PlatformLaunchContext ctx;
-#if defined(ENABLE_SANDBOX) && (defined(__APPLE__) || defined(__linux__))
+#if defined(__APPLE__) || defined(__linux__)
 	ctx.orig_argv.reserve(argc > 0 ? static_cast<size_t>(argc) : 0);
 	for (int i = 0; i < argc; ++i) {
 		ctx.orig_argv.emplace_back(argv[i] ? argv[i] : "");
@@ -1196,7 +1195,6 @@ void PlatformApplySelfSandbox([[maybe_unused]] const PlatformLaunchContext &ctx,
                               [[maybe_unused]] bool is_ppc,
                               [[maybe_unused]] bool prefs_editor_ran)
 {
-#ifdef ENABLE_SANDBOX
 	if (PlatformIsProcessSandboxed() || !PrefsFindBool("sandbox")) {
 		return;
 	}
@@ -1318,5 +1316,5 @@ void PlatformApplySelfSandbox([[maybe_unused]] const PlatformLaunchContext &ctx,
 		}
 	}
 #endif
-#endif // ENABLE_SANDBOX
 }
+#endif // ENABLE_SANDBOX
