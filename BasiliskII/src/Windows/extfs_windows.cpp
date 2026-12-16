@@ -24,6 +24,7 @@
 #include "extfs_defs.h"
 #include "posix_emu.h"
 
+#include <algorithm>
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <stdio.h>
@@ -342,7 +343,7 @@ uint32 get_rfork_size(const char *path)
 	close(fd);
 	if (!ok)
 		return 0;
-	return (int64)st.st_size > (int64)0x7fffffff ? 0x7fffffffU : (uint32)st.st_size;
+	return static_cast<uint32>(std::min<int64>(st.st_size, 0x7fffffff));
 }
 
 int open_rfork(const char *path, int flag)
