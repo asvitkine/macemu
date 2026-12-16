@@ -202,6 +202,7 @@ static void (*video_refresh)(void);
 static int redraw_func(void *arg);
 #else
 static void handle_events(void);
+static void do_toggle_fullscreen(void);
 #endif
 static int present_sdl_video();
 static int SDLCALL on_sdl_event_generated(void *userdata, SDL_Event * event);
@@ -1703,6 +1704,20 @@ void VideoExit(void)
 void VideoQuitFullScreen(void)
 {
 	D(bug("VideoQuitFullScreen()\n"));
+#ifdef SDL_REFRESH_AFTER_VBL
+	// Without a separate redraw thread, release mouse grab and exit fullscreen
+	// immediately when called on the UI/emulator thread so blocking alerts or
+	// the debugger don't leave input trapped.
+	if (sdl_renderer_thread_id != 0 && SDL_ThreadID() == sdl_renderer_thread_id) {
+		if (drv) {
+			drv->ungrab_mouse();
+		}
+		if (display_type == DISPLAY_SCREEN && drv && sdl_window) {
+			do_toggle_fullscreen();
+		}
+		return;
+	}
+#endif
 	quit_full_screen = true;
 }
 
@@ -1771,9 +1786,9 @@ static void do_toggle_fullscreen(void)
 	// while SetVideoMode is happening, control key up may be missed
 	ADBKeyUp(0x36);
 	
-	// resume redraw thread
 	toggle_fullscreen = false;
 #ifdef SDL_REDRAW_THREAD
+	// resume redraw thread
 	thread_stop_req = false;
 #endif
 }
