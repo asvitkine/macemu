@@ -1743,6 +1743,11 @@ static void ApplyGammaRamp() {
 
 static void do_toggle_fullscreen(void)
 {
+	static bool in_toggle_fullscreen = false;
+	if (in_toggle_fullscreen) {
+		return;
+	}
+	in_toggle_fullscreen = true;
 #ifdef SDL_REDRAW_THREAD
 	// pause redraw thread
 	thread_stop_ack = false;
@@ -1791,6 +1796,7 @@ static void do_toggle_fullscreen(void)
 	// resume redraw thread
 	thread_stop_req = false;
 #endif
+	in_toggle_fullscreen = false;
 }
 
 /*

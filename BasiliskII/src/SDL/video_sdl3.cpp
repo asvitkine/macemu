@@ -922,7 +922,7 @@ static SDL_Surface *init_sdl_video(int width, int height, int depth, Uint32 flag
 			shutdown_sdl_video();
 			return NULL;
 		}
-		sdl_renderer_thread_id = SDL_ThreadID();
+		sdl_renderer_thread_id = SDL_GetCurrentThreadID();
 
 		printf("Using SDL_Renderer driver: %s\n", SDL_GetRendererName(sdl_renderer));
 	}
@@ -1025,7 +1025,7 @@ static int present_sdl_video()
 	//
 	// This was added as part of a fix for https://github.com/DavidLudwig/macemu/issues/21
 	// "BasiliskII, Win32: resizing a window does not stretch "
-	SDL_assert(SDL_ThreadID() == sdl_renderer_thread_id);
+	SDL_assert(SDL_GetCurrentThreadID() == sdl_renderer_thread_id);
 
 	// Make sure the display's internal (to SDL, possibly the OS) buffer gets
 	// cleared.  Not doing so can, if and when letterboxing is applied (whereby
@@ -1790,7 +1790,7 @@ void VideoQuitFullScreen(void)
 	// Without a separate redraw thread, release mouse grab and exit fullscreen
 	// immediately when called on the UI/emulator thread so blocking alerts or
 	// the debugger don't leave input trapped.
-	if (sdl_renderer_thread_id != 0 && SDL_ThreadID() == sdl_renderer_thread_id) {
+	if (sdl_renderer_thread_id != 0 && SDL_GetCurrentThreadID() == sdl_renderer_thread_id) {
 		if (drv) {
 			drv->ungrab_mouse();
 		}
