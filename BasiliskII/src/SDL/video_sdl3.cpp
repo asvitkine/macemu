@@ -121,11 +121,14 @@ static uint8 *the_buffer = NULL;					// Mac frame buffer (where MacOS draws into
 static uint8 *the_buffer_copy = NULL;				// Copy of Mac frame buffer (for refreshed modes)
 static uint32 the_buffer_size;						// Size of allocated the_buffer
 
-static bool redraw_thread_active = false;			// Flag: Redraw thread installed
+static bool redraw_thread_active = false;			// Display ready for refresh
+#ifndef SDL_REFRESH_AFTER_VBL
+#define SDL_REDRAW_THREAD
 static volatile bool redraw_thread_cancel;			// Flag: Cancel Redraw thread
 static SDL_Thread *redraw_thread = NULL;			// Redraw thread
 static volatile bool thread_stop_req = false;
 static volatile bool thread_stop_ack = false;		// Acknowledge for thread_stop_req
+#endif
 
 #ifdef ENABLE_VOSF
 static bool use_vosf = false;						// Flag: VOSF enabled
@@ -191,7 +194,11 @@ static void (*video_refresh)(void);
 
 
 // Prototypes
+#ifdef SDL_REDRAW_THREAD
 static int redraw_func(void *arg);
+#else
+static void handle_events(void);
+#endif
 static int present_sdl_video();
 static bool SDLCALL on_sdl_event_generated(void *userdata, SDL_Event *event);
 static bool is_fullscreen(SDL_Window *);
@@ -1483,6 +1490,7 @@ bool SDL_monitor_desc::video_open(void)
 	// Lock down frame buffer
 	LOCK_FRAME_BUFFER;
 
+#ifdef SDL_REDRAW_THREAD
 	// Start redraw/input thread
 	redraw_thread_cancel = false;
 	redraw_thread_active = ((redraw_thread = SDL_CreateThread(redraw_func, "Redraw Thread", NULL)) != NULL);
@@ -1490,6 +1498,9 @@ bool SDL_monitor_desc::video_open(void)
 		printf("FATAL: cannot create redraw thread\n");
 		return false;
 	}
+#else
+	redraw_thread_active = true;
+#endif
 	return true;
 }
 
@@ -1729,11 +1740,13 @@ void SDL_monitor_desc::video_close(void)
 	SetWindowLongPtr(the_window, GWLP_WNDPROC, (LONG_PTR)sdl_window_proc);
 #endif
 
+#ifdef SDL_REDRAW_THREAD
 	// Stop redraw thread
 	if (redraw_thread_active) {
 		redraw_thread_cancel = true;
 		SDL_WaitThread(redraw_thread, NULL);
 	}
+#endif
 	redraw_thread_active = false;
 
 	// Unlock frame buffer
@@ -1781,10 +1794,12 @@ static void ApplyGammaRamp() {
 
 static void do_toggle_fullscreen(void)
 {
+#ifdef SDL_REDRAW_THREAD
 	// pause redraw thread
 	thread_stop_ack = false;
 	thread_stop_req = true;
 	while (!thread_stop_ack) ;
+#endif
 
 	// Apply fullscreen
 	if (sdl_window) {
@@ -1831,7 +1846,9 @@ static void do_toggle_fullscreen(void)
 	
 	// resume redraw thread
 	toggle_fullscreen = false;
+#ifdef SDL_REDRAW_THREAD
 	thread_stop_req = false;
+#endif
 }
 
 /*
@@ -1899,10 +1916,23 @@ void VideoInterrupt(void)
 #ifdef WIN32
 	sync_sdl_focus();
 #endif
+#ifdef SDL_REFRESH_AFTER_VBL
+	// Drain input events in queue order before DoVBLTask runs.
+	handle_events();
+#endif
 
 	// Emergency quit requested? Then quit
 	if (emerg_quit)
 		QuitEmulator();
+
+#ifdef SDL_REFRESH_AFTER_VBL
+	// Deliver pending ADB input before DoVBLTask so the guest can draw the
+	// updated cursor position on this tick instead of the next one.
+	if (InterruptFlags & INTFLAG_ADB) {
+		ClearInterruptFlag(INTFLAG_ADB);
+		ADBInterrupt();
+	}
+#endif
 
 #ifdef VIDEO_CHROMAKEY
 	if (display_type == DISPLAY_CHROMAKEY)
@@ -1912,7 +1942,9 @@ void VideoInterrupt(void)
 	if (toggle_fullscreen)
 		do_toggle_fullscreen();
 
+#ifndef SDL_REFRESH_AFTER_VBL
 	present_sdl_video();
+#endif
 
 	// Temporarily give up frame buffer lock (this is the point where
 	// we are suspended when the user presses Ctrl-Tab)
@@ -2900,8 +2932,10 @@ static void VideoRefreshInit(void)
 
 static inline void do_video_refresh(void)
 {
+#ifndef SDL_REFRESH_AFTER_VBL
 	// Handle SDL events
 	handle_events();
+#endif
 
 	// Update display
 	video_refresh();
@@ -2911,18 +2945,21 @@ static inline void do_video_refresh(void)
 	handle_palette_changes();
 }
 
-// This function is called on non-threaded platforms from a timer interrupt
+// Called from a timer interrupt on non-threaded platforms, or on the emulator
+// thread after the guest VBL task when SDL_REFRESH_AFTER_VBL is enabled.
 void VideoRefresh(void)
 {
-	// We need to check redraw_thread_active to inhibit refreshed during
-	// mode changes on non-threaded platforms
+	// Skip the interval between closing and reopening a display mode
 	if (!redraw_thread_active)
 		return;
 
-	// Process pending events and update display
 	do_video_refresh();
+#ifdef SDL_REFRESH_AFTER_VBL
+	present_sdl_video();
+#endif
 }
 
+#ifdef SDL_REDRAW_THREAD
 const int VIDEO_REFRESH_HZ = 60;
 const int VIDEO_REFRESH_DELAY = 1000000 / VIDEO_REFRESH_HZ;
 
@@ -2959,6 +2996,7 @@ static int redraw_func(void *arg)
 #endif
 	return 0;
 }
+#endif // SDL_REDRAW_THREAD
 
 
 /*

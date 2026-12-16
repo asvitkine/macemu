@@ -473,8 +473,22 @@ void EmulOp(uint16 opcode, M68kRegisters *r)
 						Execute68kTrap(0xa072, &r2);
 					}
 
+#ifdef SDL_REFRESH_AFTER_VBL
+					// Mac OS draws the cursor during DoVBLTask. Refresh and
+					// present now so the new cursor position shows up on this
+					// tick instead of waiting for the next one.
+					VideoRefresh();
+#endif
+
 					r->d[0] = 1;			// Flag: 68k interrupt routine executes VBLTasks etc.
 				}
+#ifdef SDL_REFRESH_AFTER_VBL
+				else {
+					// Keep the boot display updating before the ROM writes the
+					// warm-start flag.
+					VideoRefresh();
+				}
+#endif
 			}
 
 			if (InterruptFlags & INTFLAG_1HZ) {
