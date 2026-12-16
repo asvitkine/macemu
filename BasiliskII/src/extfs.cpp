@@ -2065,7 +2065,6 @@ static int16 fs_make_fsspec(uint32 pb, uint32 dirID, uint32 vcb)
 	return (result == fnfErr) ? dirNFErr : result;
 }
 
-// Open file (data or resource fork)
 // True when open_rfork() failed only because no resource fork exists yet or the
 // host filesystem does not support resource forks (safe to treat as a 0-byte pseudo fork).
 static bool is_rfork_absent_errno(int err)
@@ -2091,6 +2090,7 @@ static bool is_rfork_absent_errno(int err)
 	return false;
 }
 
+// Open file (data or resource fork)
 static int16 fs_open(uint32 pb, uint32 dirID, uint32 vcb, bool resource_fork)
 {
 	D(bug(" fs_open(%08x), %s, vRefNum %d, dirID %u, perm %d\n", pb, resource_fork ? "rsrc" : "data", (int16)ReadMacInt16(pb + ioVRefNum), dirID, ReadMacInt8(pb + ioPermssn)));
@@ -2513,12 +2513,12 @@ static bool seek_from_leof(int fd, int32 offset)
 	return lseek(fd, (off_t)target, SEEK_SET) >= 0;
 }
 
-// Seek relative to current mark without allowing 64-bit hosts to seek past 0x7fffffff
+// Seek relative to current mark without allowing 64-bit hosts to seek past EXTFS_MAX_FPOS
 static bool seek_from_mark(int fd, int32 offset)
 {
 #ifdef WIN32
-	// my_lseek already uses _lseeki64, bounds results to [0, 0x7fffffff], and allows
-	// backward seeks from >0x7fffffff back into range without failing on SEEK_CUR(0).
+	// my_lseek already uses _lseeki64, bounds results to [0, EXTFS_MAX_FPOS], and allows
+	// backward seeks from >EXTFS_MAX_FPOS back into range without failing on SEEK_CUR(0).
 	return lseek(fd, (off_t)offset, SEEK_CUR) >= 0;
 #else
 	off_t cur = lseek(fd, 0, SEEK_CUR);
@@ -2560,12 +2560,14 @@ static int16 fs_set_fpos(uint32 pb)
 				return posErr;
 			break;
 		case fsFromLEOF:
-			if (!seek_from_leof(fd, (int32)ReadMacInt32(pb + ioPosOffset)))
+			if (!seek_from_leof(fd, (int32)ReadMacInt32(pb + ioPosOffset))) {
 				return posErr;
+			}
 			break;
 		case fsFromMark:
-			if (!seek_from_mark(fd, (int32)ReadMacInt32(pb + ioPosOffset)))
+			if (!seek_from_mark(fd, (int32)ReadMacInt32(pb + ioPosOffset))) {
 				return posErr;
+			}
 			break;
 		default:
 			break;

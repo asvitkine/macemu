@@ -341,8 +341,9 @@ uint32 get_rfork_size(const char *path)
 	struct stat st;
 	bool ok = (fstat(fd, &st) == 0 && st.st_size > 0);
 	close(fd);
-	if (!ok)
+	if (!ok) {
 		return 0;
+	}
 	return static_cast<uint32>(std::min<int64>(st.st_size, 0x7fffffff));
 }
 
