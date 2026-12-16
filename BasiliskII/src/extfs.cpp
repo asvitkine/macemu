@@ -608,6 +608,8 @@ static FSItem *resolve_child_by_guest_name(FSItem *parent, const char *guest_nam
 
 // Maximum fork size representable in Classic Mac OS (positive SInt32, allocation-block aligned)
 static const int64 EXTFS_MAX_FORK_SIZE = 0x7fffc000LL;
+// Maximum file position representable in Classic Mac OS (positive SInt32)
+static const int64 EXTFS_MAX_FPOS = 0x7fffffffLL;
 
 static void calc_fork_sizes(off_t raw_size, uint32 &logical_out, uint32 &physical_out)
 {
@@ -2452,13 +2454,13 @@ static bool query_clamped_fpos(int fd, uint32 &pos_out)
 	if (raw_pos < 0) {
 #ifdef EOVERFLOW
 		if (errno == EOVERFLOW) {
-			pos_out = 0x7fffffffU;
+			pos_out = (uint32)EXTFS_MAX_FPOS;
 			return true;
 		}
 #endif
 		return false;
 	}
-	pos_out = static_cast<uint32>(std::min<int64>(raw_pos, 0x7fffffff));
+	pos_out = static_cast<uint32>(std::min<int64>(raw_pos, EXTFS_MAX_FPOS));
 	return true;
 }
 
@@ -2505,7 +2507,7 @@ static bool seek_from_leof(int fd, int32 offset)
 	}
 	int64 leof = std::min<int64>(st.st_size, EXTFS_MAX_FORK_SIZE);
 	int64 target = leof + (int64)offset;
-	if (target < 0 || target > (int64)0x7fffffff) {
+	if (target < 0 || target > EXTFS_MAX_FPOS) {
 		return false;
 	}
 	return lseek(fd, (off_t)target, SEEK_SET) >= 0;
@@ -2524,7 +2526,7 @@ static bool seek_from_mark(int fd, int32 offset)
 		return false;
 	}
 	int64 target = (int64)cur + (int64)offset;
-	if (target < 0 || target > (int64)0x7fffffff) {
+	if (target < 0 || target > EXTFS_MAX_FPOS) {
 		return false;
 	}
 	return lseek(fd, (off_t)target, SEEK_SET) >= 0;
