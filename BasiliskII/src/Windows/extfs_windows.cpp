@@ -19,10 +19,6 @@
  */
 
 #include "sysdeps.h"
-#include "main.h"
-#include "extfs.h"
-#include "extfs_defs.h"
-#include "posix_emu.h"
 
 #include <algorithm>
 #include <sys/types.h>
@@ -30,6 +26,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <errno.h>
+
+#include "main.h"
+#include "extfs.h"
+#include "extfs_defs.h"
+#include "posix_emu.h"
 
 
 #define DEBUG 0
