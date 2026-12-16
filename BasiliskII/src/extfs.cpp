@@ -2458,7 +2458,7 @@ static bool query_clamped_fpos(int fd, uint32 &pos_out)
 #endif
 		return false;
 	}
-	pos_out = static_cast<uint32>((std::min)(static_cast<int64>(raw_pos), static_cast<int64>(0x7fffffff)));
+	pos_out = static_cast<uint32>(std::min<int64>(raw_pos, 0x7fffffff));
 	return true;
 }
 
@@ -2503,7 +2503,7 @@ static bool seek_from_leof(int fd, int32 offset)
 	if (fstat(fd, &st) < 0) {
 		return false;
 	}
-	int64 leof = (std::min)(static_cast<int64>(st.st_size), static_cast<int64>(EXTFS_MAX_FORK_SIZE));
+	int64 leof = std::min<int64>(st.st_size, EXTFS_MAX_FORK_SIZE);
 	int64 target = leof + (int64)offset;
 	if (target < 0 || target > (int64)0x7fffffff) {
 		return false;
