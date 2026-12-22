@@ -203,20 +203,17 @@ extern uint64 GetTicks_usec(void);
 extern void Delay_usec(uint64 usec);
 
 /* Spinlocks */
-#ifdef __GNUC__
-#define HAVE_TEST_AND_SET 1
-static inline int testandset(volatile int *p)
-{
-	return __atomic_exchange_n(p, 1, __ATOMIC_ACQUIRE);
-}
-#endif /* __GNUC__ */
-
 typedef volatile int spinlock_t;
 
 static const spinlock_t SPIN_LOCK_UNLOCKED = 0;
 
-#if HAVE_TEST_AND_SET
 #define HAVE_SPINLOCKS 1
+
+static inline int testandset(volatile int *p)
+{
+	return __atomic_exchange_n(p, 1, __ATOMIC_ACQUIRE);
+}
+
 static inline void spin_lock(spinlock_t *lock)
 {
 	while (testandset(lock)) {
@@ -225,31 +222,13 @@ static inline void spin_lock(spinlock_t *lock)
 
 static inline void spin_unlock(spinlock_t *lock)
 {
-#ifdef __GNUC__
 	__atomic_store_n(lock, 0, __ATOMIC_RELEASE);
-#else
-	*lock = 0;
-#endif
 }
 
 static inline int spin_trylock(spinlock_t *lock)
 {
 	return !testandset(lock);
 }
-#else
-static inline void spin_lock(spinlock_t *lock)
-{
-}
-
-static inline void spin_unlock(spinlock_t *lock)
-{
-}
-
-static inline int spin_trylock(spinlock_t *lock)
-{
-	return 1;
-}
-#endif
 
 /* X11 display fast locks */
 #ifdef HAVE_SPINLOCKS

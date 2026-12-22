@@ -261,21 +261,17 @@ static inline uint64 tswap64(uint64 x) { return bswap_64(x); }
 #endif
 
 // spin locks
-#ifdef __GNUC__
-#define HAVE_TEST_AND_SET 1
-static inline int testandset(volatile int *p)
-{
-	return __atomic_exchange_n(p, 1, __ATOMIC_ACQUIRE);
-}
-#endif /* __GNUC__ */
-
 typedef volatile int spinlock_t;
 
 static const spinlock_t SPIN_LOCK_UNLOCKED = 0;
 
-#if defined(HAVE_TEST_AND_SET)
-// There is nothing to lock if we are not in an multithreaded environment
 #define HAVE_SPINLOCKS 1
+
+static inline int testandset(volatile int *p)
+{
+	return __atomic_exchange_n(p, 1, __ATOMIC_ACQUIRE);
+}
+
 static inline void spin_lock(spinlock_t *lock)
 {
 	while (testandset(lock)) {
@@ -284,31 +280,13 @@ static inline void spin_lock(spinlock_t *lock)
 
 static inline void spin_unlock(spinlock_t *lock)
 {
-#ifdef __GNUC__
 	__atomic_store_n(lock, 0, __ATOMIC_RELEASE);
-#else
-	*lock = 0;
-#endif
 }
 
 static inline int spin_trylock(spinlock_t *lock)
 {
 	return !testandset(lock);
 }
-#else
-static inline void spin_lock(spinlock_t *lock)
-{
-}
-
-static inline void spin_unlock(spinlock_t *lock)
-{
-}
-
-static inline int spin_trylock(spinlock_t *lock)
-{
-	return 1;
-}
-#endif
 
 // Time data type for Time Manager emulation
 #if defined(__MACH__)
