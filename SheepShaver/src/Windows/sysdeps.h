@@ -40,7 +40,7 @@
 #include <tchar.h>
 #undef _TEXT
 #include <time.h>
-#ifdef __WIN32__
+#if defined(__WIN32__) || defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <WinSock2.h>
