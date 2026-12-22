@@ -2388,8 +2388,8 @@ bool ROMSetMachineType(int mach)
 	// The ROM area is write-protected once Mac OS runs: lift that for the page
 	// that holds the box flag while it is changed. Under EMULATED_PPC, ROM is
 	// guest data rather than host-executed code, so avoid requesting RWX.
-	uintptr_t page_size = vm_get_page_size();
-	char *page = (char *)((uintptr_t)p & ~(page_size - 1));
+	uintptr page_size = vm_get_page_size();
+	char *page = (char *)((uintptr)p & ~(page_size - 1));
 #if EMULATED_PPC
 	const int rw_prot = VM_PAGE_READ | VM_PAGE_WRITE;
 	const int ro_prot = VM_PAGE_READ;
