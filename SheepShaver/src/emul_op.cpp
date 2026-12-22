@@ -46,6 +46,7 @@
 #include "user_strings.h"
 #include "emul_op.h"
 #include "thunks.h"
+#include "nanokernel2.h"
 
 #define DEBUG 0
 #include "debug.h"
@@ -293,6 +294,8 @@ void EmulOp(M68kRegisters *r, uint32 pc, int selector)
 			TimerReset();
 			MacOSUtilReset();
 			EtherResetCachedAllocation();
+			NK2Reset();
+			ROMResetMachineType();
 			ether_reset();
 			AudioReset();
 			ResetExtFSInstallGuard();

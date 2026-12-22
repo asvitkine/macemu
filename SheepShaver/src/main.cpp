@@ -47,6 +47,7 @@
 #include "vm_alloc.h"
 #include "sigsegv.h"
 #include "thunks.h"
+#include "nanokernel2.h"
 
 #define DEBUG 0
 #include "debug.h"
@@ -164,6 +165,9 @@ bool InitAll(const char *vmdir)
 		ErrorAlert(GetString(STR_UNSUPPORTED_ROM_TYPE_ERR));
 		return false;
 	}
+
+	// NanoKernel 2 services for Mac OS 9.1 and later
+	NK2Init();
 
 	// Initialize Kernel Data
 	Mac_memset(KERNEL_DATA_BASE, 0, sizeof(KernelData));

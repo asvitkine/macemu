@@ -40,6 +40,7 @@
 #ifdef SHEEPSHAVER
 #include "main.h"
 #include "prefs.h"
+#include "nanokernel2.h"
 #endif
 
 #if ENABLE_MON
@@ -972,7 +973,13 @@ void powerpc_cpu::execute_fp_round(uint32 opcode)
 void powerpc_cpu::execute_syscall(uint32 opcode)
 {
 #ifdef SHEEPSHAVER
-	execute_illegal(opcode);
+	// Mac OS 9.1+ NanoKernel 2 calls, see nanokernel2.cpp
+	int cr0 = SS_NS NK2Syscall(regs().gpr);
+	if (cr0 < 0) {
+		execute_illegal(opcode);
+	} else if (cr0 < 16) {
+		cr().set(0, cr0);
+	}
 #else
 	cr().set_so(0, execute_do_syscall && !execute_do_syscall(this));
 #endif

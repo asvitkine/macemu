@@ -40,6 +40,12 @@ extern bool DecodeROM(uint8 *data, uint32 size);
 extern bool PatchROM(void);
 extern void InstallDrivers(void);
 
+// Machine type (Gestalt 'mach') the patched ROM reports, and changing it while
+// Mac OS boots (NewWorld ROMs only)
+extern int ROMMachineType(void);
+extern bool ROMSetMachineType(int mach);
+extern void ROMResetMachineType(void);
+
 extern void AddSifter(uint32 type, int16 id);
 extern bool FindSifter(uint32 type, int16 id);
 
