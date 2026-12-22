@@ -81,7 +81,6 @@ static const uint32 kAllOptionalFeatures =
 	(1u << 3)  | // TextureColor
 	(1u << 4)  | // Blend
 	(1u << 5)  | // BlendAlpha
-	(1u << 6)  | // Antialias
 	(1u << 7)  | // ZSorted
 	(1u << 9)  | // OpenGL
 	(1u << 13) | // CL4
@@ -103,7 +102,7 @@ static const uint32 kAllOptionalFeatures2 =
 	(1u << 3) | (1u << 4) | (1u << 8) | (1u << 10); // Busy | SwapBuffers | PriorityBits | BitmapScale
 
 static const uint32 kAllFastFeatures =
-	(1u << 13) - 1u; // Line..BitmapScale (bits 0..12)
+	((1u << 13) - 1u) & ~(1u << 5); // Line..BitmapScale (bits 0..12), excluding Antialiasing (bit 5)
 
 // Resource handle table -- 1-based handles (same pattern as draw context table)
 static RaveResourceEntry rave_resource_table[RAVE_MAX_RESOURCES] = {};
@@ -633,8 +632,10 @@ static bool RaveCreateImageResource(uint32_t flags, uint32_t pixelType, uint32 i
 			Mac2Host_memcpy(entry->cpu_pixel_data, img.pixmap, cpuBufSize);
 		}
 	}
+	entry->pixmap_mac_addr = img.pixmap;
+	entry->detached = false;
+	entry->last_refresh_gen = 0;
 	if (!RaveIsIndexedPixelType(pixelType)) {
-		entry->pixmap_mac_addr = img.pixmap;
 		RaveConvertAndUploadDirectPixels(entry, pixelType, img.pixmap, img.rowBytes,
 										 isTexture, true, !isTexture);
 	}
@@ -723,6 +724,36 @@ static void RaveReExpandWithCLUT(RaveResourceEntry *texEntry, RaveResourceEntry 
 	RaveExpandAndUploadIndexedPixels(texEntry, texEntry->cpu_pixel_data, clutEntry, true);
 }
 
+void RaveRefreshResourceFromGuest(RaveResourceEntry *entry)
+{
+	if (!entry || entry->detached || entry->pixmap_mac_addr == 0) {
+		return;
+	}
+	const uint64_t needed = (uint64_t)entry->row_bytes * (uint64_t)entry->height;
+	if (needed == 0 || !RaveGuestRangeValid(entry->pixmap_mac_addr, needed)) {
+		return;
+	}
+	const uint8_t *guestPixels = Mac2HostAddr(entry->pixmap_mac_addr);
+	if (entry->cpu_pixel_data && entry->cpu_pixel_data_size >= needed) {
+		if (memcmp(entry->cpu_pixel_data, guestPixels, (size_t)needed) == 0) {
+			return;
+		}
+		memcpy(entry->cpu_pixel_data, guestPixels, (size_t)needed);
+	}
+	if (RaveIsIndexedPixelType(entry->pixel_type)) {
+		if (entry->bound_clut != 0 && entry->cpu_pixel_data) {
+			RaveResourceEntry *clutEntry = RaveResourceGet(entry->bound_clut);
+			if (clutEntry && clutEntry->clut_data) {
+				RaveExpandAndUploadIndexedPixels(entry, entry->cpu_pixel_data, clutEntry, true);
+			}
+		}
+	} else {
+		const bool isTexture = (entry->type == kRaveResourceTexture);
+		RaveConvertAndUploadDirectPixels(entry, entry->pixel_type, entry->pixmap_mac_addr,
+										 entry->row_bytes, isTexture, true, false);
+	}
+}
+
 template <typename InitFn>
 static int32_t RaveAllocAndInitResource(RaveResourceType type, uint32_t outPtr, InitFn init)
 {
@@ -764,6 +795,16 @@ void NativeEngineResourceDelete(uint32_t addr)
 	}
 }
 
+int32_t NativeEngineResourceDetach(uint32_t resAddr, RaveResourceType expectedType)
+{
+	RaveResourceEntry *entry = RaveLookupResource(resAddr, expectedType);
+	if (entry) {
+		RaveRefreshResourceFromGuest(entry);
+		entry->detached = true;
+	}
+	return kQANoErr;
+}
+
 int32_t NativeEngineBindColorTable(uint32_t resAddr, uint32_t colorTableAddr)
 {
 	uint32_t resHandle = RaveResourceFindByAddr(resAddr);
@@ -777,6 +818,7 @@ int32_t NativeEngineBindColorTable(uint32_t resAddr, uint32_t colorTableAddr)
 		(resEntry->type != kRaveResourceTexture && resEntry->type != kRaveResourceBitmap)) {
 		return kQANotSupported;
 	}
+	RaveRefreshResourceFromGuest(resEntry);
 	resEntry->bound_clut = clutHandle;
 	if (RaveIsIndexedPixelType(resEntry->pixel_type)) {
 		RaveReExpandWithCLUT(resEntry, clutEntry);
@@ -820,6 +862,7 @@ int32_t NativeEngineAccessResourceEnd(uint32_t resAddr, RaveResourceType expecte
 		return kQANotSupported;
 	}
 
+	entry->detached = true;
 	if (RaveIsIndexedPixelType(entry->pixel_type)) {
 		if (entry->bound_clut != 0 && entry->gpu_texture) {
 			RaveResourceEntry *clutEntry = RaveResourceGet(entry->bound_clut);
@@ -1353,6 +1396,7 @@ int32_t NativeATITextureUpdate(uint32_t, uint32_t pixelType, uint32_t imagesAddr
 	}
 	entry->pixel_type = pixelType;
 	entry->row_bytes = img.rowBytes;
+	entry->detached = true;
 	const uint32_t neededBytes = (uint32_t)img.imgBytes;
 	if (entry->cpu_pixel_mac_addr != 0) {
 		RaveReallocGuestBuffer(&entry->cpu_pixel_mac_addr, &entry->cpu_pixel_data,

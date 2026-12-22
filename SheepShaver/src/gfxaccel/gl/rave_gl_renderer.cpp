@@ -851,6 +851,8 @@ static void configure_bound_texture(RaveDrawPrivate *priv,
 					priv->state[kQATag_MipmapBias].f - 0.5f);
 }
 
+static uint32_t s_render_pass_gen = 0;
+
 static RaveResourceEntry *resolve_gpu_texture_entry(uint32_t mac_addr)
 {
 	if (!mac_addr) {
@@ -859,6 +861,10 @@ static RaveResourceEntry *resolve_gpu_texture_entry(uint32_t mac_addr)
 	RaveResourceEntry *entry = RaveResourceGet(RaveResourceFindByAddr(mac_addr));
 	if (!entry) {
 		return NULL;
+	}
+	if (!entry->detached && entry->last_refresh_gen != s_render_pass_gen) {
+		entry->last_refresh_gen = s_render_pass_gen;
+		RaveRefreshResourceFromGuest(entry);
 	}
 	if (!entry->gpu_texture && (entry->cpu_pixel_mac_addr != 0 || entry->pixmap_mac_addr != 0)) {
 		RaveRealizeDeferredTexture(entry);
@@ -1426,6 +1432,9 @@ int32_t NativeRenderStart(uint32_t drawContextAddr, uint32_t, uint32_t initialCo
 	// precede the logical display snapshot becoming current.
 	set_compositor_destination_rect(priv->left, priv->top,
 									priv->width, priv->height);
+	if (++s_render_pass_gen == 0) {
+		s_render_pass_gen = 1;
+	}
 
 	// Flush and close any prior active render pass cleanly on nested RenderStart.
 	const bool closed_prior_pass = (s_active_render_pass != NULL);
