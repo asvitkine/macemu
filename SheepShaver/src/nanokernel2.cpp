@@ -93,7 +93,7 @@ struct Message {
 struct Object {
 	ObjClass cls;
 	uint32 label;					// tasks: SomeLabelField (MPCall 63)
-	int32 value, max;				// semaphores
+	uint32 value, max;				// semaphores (MPSemaphoreCount is UInt32)
 	uint32 flags;					// events
 	uint32 owner;					// critical regions: entry count
 	std::deque<Message> messages;	// queues
@@ -126,6 +126,9 @@ static uint32 make_fe13_thunk(void)
 	if (disp & 0x02000000)
 		disp -= 0x04000000;
 	uint32 target = tbl + 4 + disp;				// ROM offset of the FE02 handler
+	if (target < ROM_SIZE - 0x100000 || target >= ROM_SIZE) {
+		return 0;
+	}
 	// The emulator runs from the copy of the ROM's last MB placed after the ROM
 	uint32 run = ROMBase + ROM_SIZE + (target - (ROM_SIZE - 0x100000));
 
@@ -169,6 +172,11 @@ bool NK2Active(void)
 
 void NK2Activate(void)
 {
+	// CheckLoad remains hooked for the whole session; ignore later 'boot' 3
+	// loads (e.g. installers or ResEdit) so we don't wipe live MP objects.
+	if (active) {
+		return;
+	}
 	NK2Reset();
 
 	saved_info[0] = ReadMacInt32(NK_INFO_NANOKERNEL);
@@ -339,7 +347,7 @@ int NK2Syscall(uint32 *gpr)
 		break;
 	case 19:			// MPQueryQueue -> r4 message count
 		if ((o = lookup(gpr[3], OBJ_QUEUE)) != NULL)
-			gpr[4] = o->messages.size();
+			gpr[4] = (uint32)o->messages.size();
 		else
 			status = kMPInvalidIDErr;
 		break;
@@ -349,7 +357,7 @@ int NK2Syscall(uint32 *gpr)
 
 	// Semaphores
 	case 20:			// MPCreateSemaphore(max, initial) -> r5
-		if ((int32)gpr[4] > (int32)gpr[3])
+		if (gpr[4] > gpr[3])
 			status = kMPInsufficientResourcesErr;
 		else {
 			gpr[5] = new_id(OBJ_SEMAPHORE);
@@ -491,7 +499,7 @@ int NK2Syscall(uint32 *gpr)
 	default:
 		if (call < 256 && !warned[call]) {
 			warned[call] = true;
-			D(bug("NK2: unimplemented MP call %d (r3=%08x r4=%08x)\n", call, gpr[3], gpr[4]));
+			D(bug("NK2: unimplemented MP call %u (r3=%08x r4=%08x)\n", call, gpr[3], gpr[4]));
 		}
 		status = kMPCallBad;
 		break;

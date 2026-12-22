@@ -224,7 +224,7 @@ void CheckLoad(uint32 type, int16 id, uint16 *p, uint32 size)
 				p[11] = htons(0x4a81);	// tst.l	d1
 				p[12] = htons(0x670e);	// beq.s	<SysError #dsOldSystem>
 				D(bug(" patch 9 applied\n"));
-			} else if (PM(0,0x3d7c) && PM(1,0x4000) && PM(3,0x3d7c) && PM(4,0x0002) && PM(6,0x2d7c) && PM(7,0x6e6c) && PM(8,0x6962)) {
+			} else if (size >= 8 && PM(0,0x3d7c) && PM(1,0x4000) && PM(3,0x3d7c) && PM(4,0x0002) && PM(6,0x2d7c) && PM(7,0x6e6c) && PM(8,0x6962)) {
 				// Table of required boot fragments with MPLibrary ('nlib' 2) (9.1 and later):
 				// this System needs NanoKernel 2 services
 				NK2Activate();
@@ -254,9 +254,9 @@ void CheckLoad(uint32 type, int16 id, uint16 *p, uint32 size)
 		// become that.
 		int mach = ROMMachineType();
 		if (mach > 0 && size >= 8) {
-			int n = ntohs(p[3]) + 1;
+			uint32 n = (uint32)ntohs(p[3]) + 1;
 			bool have_current = false, have_g4 = false;
-			for (int i = 0; i < n && 8 + 4 * i + 4 <= (int)size; i++) {
+			for (uint32 i = 0; i < n && 8 + 4 * i + 4 <= size; i++) {
 				int m = ntohs(p[4 + 2 * i]);
 				if (m == mach) {
 					have_current = true;
@@ -266,9 +266,10 @@ void CheckLoad(uint32 type, int16 id, uint16 *p, uint32 size)
 				}
 			}
 			if (!have_current && have_g4) {
-				ROMSetMachineType(510);
-				set_gestalt_value(FOURCC('m','a','c','h'), 510);
-				D(bug(" patch 1 applied\n"));
+				if (ROMSetMachineType(510)) {
+					set_gestalt_value(FOURCC('m','a','c','h'), 510);
+					D(bug(" patch 1 applied\n"));
+				}
 			}
 		}
 
