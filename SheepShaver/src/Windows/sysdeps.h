@@ -262,60 +262,18 @@ inline uint16 sysdeps_inline_bswap_16(uint16 x)
  */
 
 #ifdef __GNUC__
-
-#if defined(__powerpc__) || defined(__ppc__)
 #define HAVE_TEST_AND_SET 1
 static inline int testandset(volatile int *p)
 {
-	int ret;
-	__asm__ __volatile__("0:    lwarx	%0,0,%1\n"
-						 "      xor.	%0,%3,%0\n"
-						 "      bne		1f\n"
-						 "      stwcx.	%2,0,%1\n"
-						 "      bne-	0b\n"
-						 "1:    "
-						 : "=&r" (ret)
-						 : "r" (p), "r" (1), "r" (0)
-						 : "cr0", "memory");
-	return ret;
+	return __atomic_exchange_n(p, 1, __ATOMIC_ACQUIRE);
 }
-#endif
-
-#if defined(__i386__) || defined(__x86_64__)
+#elif defined(_MSC_VER)
 #define HAVE_TEST_AND_SET 1
 static inline int testandset(volatile int *p)
 {
-	long int ret;
-	/* Note: the "xchg" instruction does not need a "lock" prefix */
-	__asm__ __volatile__("xchgl %k0, %1"
-						 : "=r" (ret), "=m" (*p)
-						 : "0" (1), "m" (*p)
-						 : "memory");
-	return ret;
+	return (int)InterlockedExchange((volatile LONG *)p, 1);
 }
 #endif
-
-#ifdef __alpha__
-#define HAVE_TEST_AND_SET 1
-static inline int testandset(volatile int *p)
-{
-	int ret;
-	unsigned long one;
-
-	__asm__ __volatile__("0:	mov 1,%2\n"
-						 "	ldl_l %0,%1\n"
-						 "	stl_c %2,%1\n"
-						 "	beq %2,1f\n"
-						 ".subsection 2\n"
-						 "1:	br 0b\n"
-						 ".previous"
-						 : "=r" (ret), "=m" (*p), "=r" (one)
-						 : "m" (*p));
-	return ret;
-}
-#endif
-
-#endif /* __GNUC__ */
 
 typedef volatile int spinlock_t;
 
@@ -325,12 +283,19 @@ static const spinlock_t SPIN_LOCK_UNLOCKED = 0;
 #define HAVE_SPINLOCKS 1
 static inline void spin_lock(spinlock_t *lock)
 {
-	while (testandset(lock));
+	while (testandset(lock)) {
+	}
 }
 
 static inline void spin_unlock(spinlock_t *lock)
 {
+#ifdef __GNUC__
+	__atomic_store_n(lock, 0, __ATOMIC_RELEASE);
+#elif defined(_MSC_VER)
+	InterlockedExchange((volatile LONG *)lock, 0);
+#else
 	*lock = 0;
+#endif
 }
 
 static inline int spin_trylock(spinlock_t *lock)

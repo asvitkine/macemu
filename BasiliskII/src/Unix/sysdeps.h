@@ -204,88 +204,11 @@ extern void Delay_usec(uint64 usec);
 
 /* Spinlocks */
 #ifdef __GNUC__
-
-#if defined(__powerpc__) || defined(__ppc__)
 #define HAVE_TEST_AND_SET 1
 static inline int testandset(volatile int *p)
 {
-	int ret;
-	__asm__ __volatile__("0:    lwarx	%0,0,%1\n"
-						 "      xor.	%0,%3,%0\n"
-						 "      bne		1f\n"
-						 "      stwcx.	%2,0,%1\n"
-						 "      bne-	0b\n"
-						 "1:    "
-						 : "=&r" (ret)
-						 : "r" (p), "r" (1), "r" (0)
-						 : "cr0", "memory");
-	return ret;
+	return __atomic_exchange_n(p, 1, __ATOMIC_ACQUIRE);
 }
-#endif
-
-#ifdef __s390__
-#define HAVE_TEST_AND_SET 1
-static inline int testandset(volatile int *p)
-{
-	int ret;
-
-	__asm__ __volatile__("0: cs    %0,%1,0(%2)\n"
-						 "   jl    0b"
-						 : "=&d" (ret)
-						 : "r" (1), "a" (p), "0" (*p)
-						 : "cc", "memory" );
-	return ret;
-}
-#endif
-
-#ifdef __alpha__
-#define HAVE_TEST_AND_SET 1
-static inline int testandset(volatile int *p)
-{
-	int ret;
-	unsigned long one;
-
-	__asm__ __volatile__("0:	mov 1,%2\n"
-						 "	ldl_l %0,%1\n"
-						 "	stl_c %2,%1\n"
-						 "	beq %2,1f\n"
-						 ".subsection 2\n"
-						 "1:	br 0b\n"
-						 ".previous"
-						 : "=r" (ret), "=m" (*p), "=r" (one)
-						 : "m" (*p));
-	return ret;
-}
-#endif
-
-#ifdef __sparc__
-#define HAVE_TEST_AND_SET 1
-static inline int testandset(volatile int *p)
-{
-	int ret;
-
-	__asm__ __volatile__("ldstub	[%1], %0"
-						 : "=r" (ret)
-						 : "r" (p)
-						 : "memory");
-
-	return (ret ? 1 : 0);
-}
-#endif
-
-#ifdef __arm__
-#define HAVE_TEST_AND_SET 1
-static inline int testandset(volatile int *p)
-{
-	register unsigned int ret;
-	__asm__ __volatile__("swp %0, %1, [%2]"
-						 : "=r"(ret)
-						 : "0"(1), "r"(p));
-
-	return ret;
-}
-#endif
-
 #endif /* __GNUC__ */
 
 typedef volatile int spinlock_t;
@@ -296,12 +219,17 @@ static const spinlock_t SPIN_LOCK_UNLOCKED = 0;
 #define HAVE_SPINLOCKS 1
 static inline void spin_lock(spinlock_t *lock)
 {
-	while (testandset(lock));
+	while (testandset(lock)) {
+	}
 }
 
 static inline void spin_unlock(spinlock_t *lock)
 {
+#ifdef __GNUC__
+	__atomic_store_n(lock, 0, __ATOMIC_RELEASE);
+#else
 	*lock = 0;
+#endif
 }
 
 static inline int spin_trylock(spinlock_t *lock)
