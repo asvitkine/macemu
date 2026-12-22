@@ -36,16 +36,6 @@ SS_NS_BEGIN
 
 #ifdef __linux__
 
-static string resolve_xpram_path(void)
-{
-	const char *pref_path = PrefsFindString("xpram");
-	if (pref_path && *pref_path) {
-		return pref_path;
-	}
-	assert(!xpram_name.empty());
-	return xpram_name;
-}
-
 void SetXPRAMVmDir(const char *vmdir)
 {
 	if (vmdir && *vmdir) {
@@ -55,13 +45,68 @@ void SetXPRAMVmDir(const char *vmdir)
 	}
 }
 
+static string fallback_xpram_path(void)
+{
+	assert(!xpram_name.empty());
+	return xpram_name;
+}
+
+#else	// __linux__
+
+// Default or bundle XPRAM file path
+static string xpram_path;
+
+static string build_default_xpram_path(void)
+{
+	const char *xpram_file = GetEmuConfigPaths().xpram_file;
+	const char *home = getenv("HOME");
+	if (home != NULL && *home) {
+		return string(home) + '/' + xpram_file;
+	}
+	return xpram_file;
+}
+
+void SetXPRAMVmDir(const char *vmdir)
+{
+	if (vmdir && *vmdir) {
+		xpram_path = string(vmdir) + '/' + GetEmuConfigPaths().xdg_xpram_file;
+	} else {
+		xpram_path.clear();
+	}
+}
+
+static string fallback_xpram_path(void)
+{
+	if (xpram_path.empty()) {
+		xpram_path = build_default_xpram_path();
+	}
+	return xpram_path;
+}
+
+#endif	// __linux__
+
+static string resolve_xpram_path(void)
+{
+	const char *pref_path = PrefsFindString("xpram");
+	if (pref_path && *pref_path) {
+		return pref_path;
+	}
+	return fallback_xpram_path();
+}
+
 /*
  *  Load XPRAM from settings file
  */
 
-void LoadXPRAM(const char* vmdir)
+void LoadXPRAM(const char *vmdir)
 {
+	if (vmdir && *vmdir) {
+		SetXPRAMVmDir(vmdir);
+	}
 	string path = resolve_xpram_path();
+	if (path.empty()) {
+		return;
+	}
 	int fd;
 	if ((fd = open(path.c_str(), O_RDONLY)) >= 0) {
 		if (read(fd, XPRAM, XPRAM_SIZE) < 0) {}
@@ -76,6 +121,9 @@ void LoadXPRAM(const char* vmdir)
 void SaveXPRAM(void)
 {
 	string path = resolve_xpram_path();
+	if (path.empty()) {
+		return;
+	}
 	int fd;
 	if ((fd = open(path.c_str(), O_WRONLY | O_CREAT, 0666)) >= 0) {
 		if (write(fd, XPRAM, XPRAM_SIZE) < 0) {}
@@ -92,100 +140,11 @@ void SaveXPRAM(void)
 
 void ZapPRAM(void)
 {
-	// Delete file
 	string path = resolve_xpram_path();
-	unlink(path.c_str());
-}
-
-
-#else	// __linux__
-
-
-// Default or bundle XPRAM file path
-static string xpram_path;
-
-static string build_default_xpram_path(void)
-{
-	const char *xpram_file = GetEmuConfigPaths().xpram_file;
-	const char *home = getenv("HOME");
-	if (home != NULL && *home) {
-		return string(home) + '/' + xpram_file;
-	}
-	return xpram_file;
-}
-
-static string resolve_xpram_path(void)
-{
-	const char *pref_path = PrefsFindString("xpram");
-	if (pref_path && *pref_path) {
-		return pref_path;
-	}
-	if (!xpram_path.empty()) {
-		return xpram_path;
-	}
-	return build_default_xpram_path();
-}
-
-void SetXPRAMVmDir(const char *vmdir)
-{
-	if (vmdir && *vmdir) {
-		xpram_path = string(vmdir) + '/' + GetEmuConfigPaths().xdg_xpram_file;
-	} else {
-		xpram_path.clear();
+	if (!path.empty()) {
+		unlink(path.c_str());
 	}
 }
-
-
-/*
- *  Load XPRAM from settings file
- */
-
-void LoadXPRAM(const char *vmdir)
-{
-	if (vmdir && *vmdir) {
-		SetXPRAMVmDir(vmdir);
-	} else if (xpram_path.empty()) {
-		xpram_path = build_default_xpram_path();
-	}
-
-	// Load XPRAM from settings file
-	string path = resolve_xpram_path();
-	int fd;
-	if ((fd = open(path.c_str(), O_RDONLY)) >= 0) {
-		if (read(fd, XPRAM, XPRAM_SIZE) < 0) {}
-		close(fd);
-	}
-}
-
-
-/*
- *  Save XPRAM to settings file
- */
-
-void SaveXPRAM(void)
-{
-	string path = resolve_xpram_path();
-	int fd;
-	if ((fd = open(path.c_str(), O_WRONLY | O_CREAT, 0666)) >= 0) {
-		if (write(fd, XPRAM, XPRAM_SIZE) < 0) {}
-		close(fd);
-	}
-}
-
-
-/*
- *  Delete PRAM file
- */
-
-void ZapPRAM(void)
-{
-	// Delete file
-	string path = resolve_xpram_path();
-	unlink(path.c_str());
-}
-
-
-#endif	// __linux__
 
 SS_NS_END
 
