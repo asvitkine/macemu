@@ -371,6 +371,8 @@ void RaveReleaseRendererResources(RaveDrawPrivate *priv, bool for_reboot)
 	priv->renderer = NULL;
 }
 
+static uint32_t s_render_pass_gen = 0;
+
 void RaveResetRendererForReboot(void)
 {
 	discard_draw_batch();
@@ -379,6 +381,7 @@ void RaveResetRendererForReboot(void)
 	rave_release_overlay_for_detach();
 	s_write = 0;
 	s_dst_l = s_dst_t = s_dst_w = s_dst_h = 0;
+	s_render_pass_gen = 0;
 }
 
 static void setup_rave_fbo_state(RaveRendererState *rs, uint32_t w, uint32_t h)
@@ -850,8 +853,6 @@ static void configure_bound_texture(RaveDrawPrivate *priv,
 	glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_LOD_BIAS,
 					priv->state[kQATag_MipmapBias].f - 0.5f);
 }
-
-static uint32_t s_render_pass_gen = 0;
 
 static RaveResourceEntry *resolve_gpu_texture_entry(uint32_t mac_addr)
 {

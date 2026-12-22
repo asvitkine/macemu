@@ -734,6 +734,9 @@ void RaveRefreshResourceFromGuest(RaveResourceEntry *entry)
 		return;
 	}
 	const uint8_t *guestPixels = Mac2HostAddr(entry->pixmap_mac_addr);
+	if (!guestPixels) {
+		return;
+	}
 	if (entry->cpu_pixel_data && entry->cpu_pixel_data_size >= needed) {
 		if (memcmp(entry->cpu_pixel_data, guestPixels, (size_t)needed) == 0) {
 			return;
@@ -818,10 +821,15 @@ int32_t NativeEngineBindColorTable(uint32_t resAddr, uint32_t colorTableAddr)
 		(resEntry->type != kRaveResourceTexture && resEntry->type != kRaveResourceBitmap)) {
 		return kQANotSupported;
 	}
-	RaveRefreshResourceFromGuest(resEntry);
-	resEntry->bound_clut = clutHandle;
 	if (RaveIsIndexedPixelType(resEntry->pixel_type)) {
+		// Sync any live guest pixel edits into cpu_pixel_data without uploading
+		// under the old CLUT, then bind and upload once with the new CLUT.
+		resEntry->bound_clut = 0;
+		RaveRefreshResourceFromGuest(resEntry);
+		resEntry->bound_clut = clutHandle;
 		RaveReExpandWithCLUT(resEntry, clutEntry);
+	} else {
+		resEntry->bound_clut = clutHandle;
 	}
 	return kQANoErr;
 }
@@ -846,6 +854,7 @@ int32_t NativeEngineAccessResource(uint32_t resAddr, RaveResourceType expectedTy
 	if (!entry || !entry->cpu_pixel_data || entry->cpu_pixel_mac_addr == 0) {
 		return kQANotSupported;
 	}
+	RaveRefreshResourceFromGuest(entry);
 
 	WriteMacInt32(bufferStructAddr + 0,  entry->row_bytes);
 	WriteMacInt32(bufferStructAddr + 4,  entry->pixel_type);
