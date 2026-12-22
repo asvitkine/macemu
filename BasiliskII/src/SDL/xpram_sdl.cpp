@@ -71,7 +71,7 @@ void LoadXPRAM(const char *dir)
 	}
 	FILE *f = fopen(getPath(), "rb");
 	if (f != NULL) {
-		fread(XPRAM, XPRAM_SIZE, 1, f);
+		fread(XPRAM, 1, XPRAM_SIZE, f);
 		fclose(f);
 	}
 }
@@ -85,7 +85,7 @@ void SaveXPRAM(void)
 {
 	FILE *f = fopen(getPath(), "wb");
 	if (f != NULL) {
-		fwrite(XPRAM, XPRAM_SIZE, 1, f);
+		fwrite(XPRAM, 1, XPRAM_SIZE, f);
 		fclose(f);
 	}
 }

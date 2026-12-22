@@ -2093,7 +2093,7 @@ static void gen_opcode (unsigned long int opcode)
 	    printf ("\ttmp = ~tmp;\n");
 	    break;
 	 case i_BFEXTS:
-	    printf ("\tif (GET_NFLG) tmp |= width == 32 ? 0 : (-1 << width);\n");
+	    printf ("\tif (GET_NFLG) tmp |= width == 32 ? 0 : (~0u << width);\n");
 	    printf ("\tm68k_dreg(regs, (extra >> 12) & 7) = tmp;\n");
 	    break;
 	 case i_BFCLR:

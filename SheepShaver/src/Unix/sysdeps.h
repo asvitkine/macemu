@@ -260,6 +260,27 @@ static inline uint32 tswap32(uint32 x) { return bswap_32(x); }
 static inline uint64 tswap64(uint64 x) { return bswap_64(x); }
 #endif
 
+// spin locks (used by kpx_cpu basic_spcflags; layout is part of precompiled dyngen ABI)
+typedef volatile int spinlock_t;
+
+static const spinlock_t SPIN_LOCK_UNLOCKED = 0;
+
+static inline int testandset(volatile int *p)
+{
+	return __atomic_exchange_n(p, 1, __ATOMIC_ACQUIRE);
+}
+
+static inline void spin_lock(spinlock_t *lock)
+{
+	while (testandset(lock)) {
+	}
+}
+
+static inline void spin_unlock(spinlock_t *lock)
+{
+	__atomic_store_n(lock, 0, __ATOMIC_RELEASE);
+}
+
 // Time data type for Time Manager emulation
 #if defined(__MACH__)
 typedef mach_timespec_t tm_time_t;
