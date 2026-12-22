@@ -260,34 +260,6 @@ static inline uint32 tswap32(uint32 x) { return bswap_32(x); }
 static inline uint64 tswap64(uint64 x) { return bswap_64(x); }
 #endif
 
-// spin locks
-typedef volatile int spinlock_t;
-
-static const spinlock_t SPIN_LOCK_UNLOCKED = 0;
-
-#define HAVE_SPINLOCKS 1
-
-static inline int testandset(volatile int *p)
-{
-	return __atomic_exchange_n(p, 1, __ATOMIC_ACQUIRE);
-}
-
-static inline void spin_lock(spinlock_t *lock)
-{
-	while (testandset(lock)) {
-	}
-}
-
-static inline void spin_unlock(spinlock_t *lock)
-{
-	__atomic_store_n(lock, 0, __ATOMIC_RELEASE);
-}
-
-static inline int spin_trylock(spinlock_t *lock)
-{
-	return !testandset(lock);
-}
-
 // Time data type for Time Manager emulation
 #if defined(__MACH__)
 typedef mach_timespec_t tm_time_t;
@@ -329,11 +301,11 @@ typedef struct rgb_color {
 	uint8		alpha;
 } rgb_color;
 
-// X11 display fast locks
+// X11 display locks
 #define X11_LOCK_TYPE pthread_mutex_t
 #define X11_LOCK_INIT PTHREAD_MUTEX_INITIALIZER
-#define XDisplayLock() pthread_mutex_lock(&x_display_lock);
-#define XDisplayUnlock() pthread_mutex_unlock(&x_display_lock);
+#define XDisplayLock() pthread_mutex_lock(&x_display_lock)
+#define XDisplayUnlock() pthread_mutex_unlock(&x_display_lock)
 extern X11_LOCK_TYPE x_display_lock;
 
 // Macro for calling MacOS routines

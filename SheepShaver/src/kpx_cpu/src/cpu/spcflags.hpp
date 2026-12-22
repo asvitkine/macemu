@@ -36,7 +36,6 @@ enum {
 class basic_spcflags
 {
 	uint32 mask;
-	spinlock_t lock;
 
 public:
 
@@ -44,25 +43,49 @@ public:
 		{ init(); }
 
 	void init()
-		{ mask = 0; lock = SPIN_LOCK_UNLOCKED; }
+		{ init(0); }
 
 	bool empty() const
-		{ return (mask == 0); }
+		{ return (get() == 0); }
 
 	bool test(uint32 v) const
-		{ return (mask & v); }
+		{ return (get() & v) != 0; }
 
 	void init(uint32 v)
-		{ spin_lock(&lock); mask = v; spin_unlock(&lock); }
+	{
+#ifdef _MSC_VER
+		InterlockedExchange((volatile LONG *)&mask, (LONG)v);
+#else
+		__atomic_store_n(&mask, v, __ATOMIC_SEQ_CST);
+#endif
+	}
 
 	uint32 get() const
-		{ return mask; }
+	{
+#ifdef _MSC_VER
+		return (uint32)InterlockedCompareExchange((volatile LONG *)&mask, 0, 0);
+#else
+		return __atomic_load_n(&mask, __ATOMIC_ACQUIRE);
+#endif
+	}
 
 	void set(uint32 v)
-		{ spin_lock(&lock); mask |= v; spin_unlock(&lock); }
+	{
+#ifdef _MSC_VER
+		InterlockedOr((volatile LONG *)&mask, (LONG)v);
+#else
+		__atomic_fetch_or(&mask, v, __ATOMIC_SEQ_CST);
+#endif
+	}
 
 	void clear(uint32 v)
-		{ spin_lock(&lock); mask &= ~v; spin_unlock(&lock); }
+	{
+#ifdef _MSC_VER
+		InterlockedAnd((volatile LONG *)&mask, (LONG)~v);
+#else
+		__atomic_fetch_and(&mask, ~v, __ATOMIC_SEQ_CST);
+#endif
+	}
 };
 
 #endif /* SPCFLAGS_H */
