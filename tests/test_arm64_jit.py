@@ -1,14 +1,11 @@
 #!/usr/bin/env python3
-"""Verify the SheepShaver build-time PPC JIT backends (ARM64 and x86).
+"""Verify the SheepShaver pure-C++ PPC JIT backends (ARM64 and x86).
 
-1. On all hosts: verifies that both gen-arm64-ops.py and gen-x86-ops.py
-   generate basic-dyngen-ops.hpp and ppc-dyngen-ops.hpp from dyngen-ops-list.txt
-   with zero stubs.
-2. On arm64/aarch64 and x86_64/amd64 hosts (plus x86_64 via Rosetta 2 on macOS
-   arm64 when available): compiles and executes a lockstep differential test
-   harness comparing the Kheperix JIT against the interpreter across integer,
-   carry/XER, shift/rotate, branch/loop chaining, memory, FP, and AltiVec
-   instructions, plus the W^X code-memory self-test.
+On arm64/aarch64 and x86_64/amd64 hosts (plus x86_64 via Rosetta 2 on macOS
+arm64 when available): compiles and executes a lockstep differential test
+harness comparing the Kheperix JIT against the interpreter across integer,
+carry/XER, shift/rotate, branch/loop chaining, memory, FP, and AltiVec
+instructions, plus the W^X code-memory self-test.
 """
 import os
 import platform
@@ -540,28 +537,7 @@ def _rosetta_available():
 
 
 class Arm64JitTests(unittest.TestCase):
-    def _check_generator(self, gen_script: Path):
-        with tempfile.TemporaryDirectory(prefix="macemu-jit-gen-") as tmpdir:
-            res = subprocess.run(
-                [sys.executable, str(gen_script), "--outdir", tmpdir],
-                capture_output=True, text=True, check=True,
-            )
-            lines = [ln for ln in res.stdout.splitlines() if ln.strip()]
-            self.assertEqual(len(lines), 2, res.stdout)
-            for ln in lines:
-                self.assertIn("0 stub", ln)
-            for out_name in ("basic-dyngen-ops.hpp", "ppc-dyngen-ops.hpp"):
-                out_path = Path(tmpdir) / out_name
-                self.assertTrue(out_path.is_file(), f"Missing {out_name}")
-                self.assertGreater(out_path.stat().st_size, 1024)
-
-    def test_gen_arm64_ops_zero_stubs(self):
-        self._check_generator(JIT_DIR / "arm64/gen-arm64-ops.py")
-
-    def test_gen_x86_ops_zero_stubs(self):
-        self._check_generator(JIT_DIR / "x86/gen-x86-ops.py")
-
-    def _run_lockstep(self, gen_script: Path, extra_cxx_flags=(), run_prefix=()):
+    def _run_lockstep(self, extra_cxx_flags=(), run_prefix=()):
         cxx = os.environ.get("CXX", "c++")
         with tempfile.TemporaryDirectory(prefix="macemu-ppc-jit-") as tmpdir:
             work = Path(tmpdir)
@@ -569,12 +545,6 @@ class Arm64JitTests(unittest.TestCase):
             (work / "sysdeps.h").write_text(SHIM_SYSDEPS_H)
             harness = work / "harness.cpp"
             harness.write_text(HARNESS_CPP)
-
-            # Generate basic-dyngen-ops.hpp and ppc-dyngen-ops.hpp at build time
-            subprocess.run(
-                [sys.executable, str(gen_script), "--outdir", str(work)],
-                capture_output=True, text=True, check=True,
-            )
 
             # Generate ppc-execute-impl.cpp
             genexec = KPX / "src/cpu/ppc/genexec.pl"
@@ -625,7 +595,7 @@ class Arm64JitTests(unittest.TestCase):
 
     @unittest.skipUnless(platform.machine().lower() in ("arm64", "aarch64"), "ARM64 host required")
     def test_arm64_jit_lockstep_execution(self):
-        self._run_lockstep(JIT_DIR / "arm64/gen-arm64-ops.py")
+        self._run_lockstep()
 
     @unittest.skipUnless(
         platform.machine().lower() in ("x86_64", "amd64") or _rosetta_available(),
@@ -633,10 +603,9 @@ class Arm64JitTests(unittest.TestCase):
     )
     def test_x86_64_jit_lockstep_execution(self):
         if platform.machine().lower() in ("x86_64", "amd64"):
-            self._run_lockstep(JIT_DIR / "x86/gen-x86-ops.py")
+            self._run_lockstep()
         else:
             self._run_lockstep(
-                JIT_DIR / "x86/gen-x86-ops.py",
                 extra_cxx_flags=("-arch", "x86_64"),
                 run_prefix=("arch", "-x86_64"),
             )

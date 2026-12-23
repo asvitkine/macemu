@@ -29,7 +29,7 @@ int __op_jmp0, __op_jmp1;
 
 #define DYNGEN_IMPL 1
 #define DEFINE_GEN(NAME,RET,ARGS) RET basic_dyngen::NAME ARGS
-#include "basic-dyngen-ops.hpp"
+#include "cpu/jit/basic-dyngen-ops.hpp"
 
 basic_dyngen::basic_dyngen(dyngen_cpu_base cpu)
 	: parent_cpu(cpu)

@@ -18,6 +18,4 @@ cpuemu_nf.cpp
 cpustbl.cpp
 cpustbl_nf.cpp
 cputbl.h
-basic-dyngen-ops.hpp
-ppc-dyngen-ops.hpp
 ppc-execute-impl.cpp

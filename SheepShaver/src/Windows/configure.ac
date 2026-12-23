@@ -267,23 +267,16 @@ esac
 
 dnl Enable JIT compiler, if possible
 USE_DYNGEN="no"
-DYNGEN_GEN=""
 if [[ "x$WANT_JIT" = "xyes" ]]; then
-  AC_PATH_PROGS(PYTHON3, [python3 python])
-  if [[ -n "$PYTHON3" ]]; then
-    USE_DYNGEN="yes"
-    DYNGEN_GEN="\$(kpxsrcdir)/cpu/jit/x86/gen-x86-ops.py"
-    AC_DEFINE(ENABLE_DYNGEN, 1, [Define to enable dyngen engine])
-    CPUSRCS="\
-      ../kpx_cpu/src/cpu/jit/jit-cache.cpp \
-      ../kpx_cpu/src/cpu/jit/basic-dyngen.cpp \
-      ../kpx_cpu/src/cpu/jit/jit-helpers.cpp \
-      ../kpx_cpu/src/cpu/ppc/ppc-dyngen.cpp \
-      ../kpx_cpu/src/cpu/ppc/ppc-jit.cpp $CPUSRCS"
-    CPPFLAGS="$CPPFLAGS -DUSE_JIT"
-  else
-    WANT_JIT="no"
-  fi
+  USE_DYNGEN="yes"
+  AC_DEFINE(ENABLE_DYNGEN, 1, [Define to enable dyngen engine])
+  CPUSRCS="\
+    ../kpx_cpu/src/cpu/jit/jit-cache.cpp \
+    ../kpx_cpu/src/cpu/jit/basic-dyngen.cpp \
+    ../kpx_cpu/src/cpu/jit/jit-helpers.cpp \
+    ../kpx_cpu/src/cpu/ppc/ppc-dyngen.cpp \
+    ../kpx_cpu/src/cpu/ppc/ppc-jit.cpp $CPUSRCS"
+  CPPFLAGS="$CPPFLAGS -DUSE_JIT"
 fi
 CPUSRCS="$CPUSRCS ../kpx_cpu/sheepshaver_glue.cpp ../kpx_cpu/ppc-dis.c"
 
@@ -311,9 +304,7 @@ fi
 
 dnl Generate Makefile.
 AC_SUBST(PERL)
-AC_SUBST(PYTHON3)
 AC_SUBST(USE_DYNGEN)
-AC_SUBST(DYNGEN_GEN)
 AC_SUBST(CPUSRCS)
 AC_SUBST(EXTRASRCS)
 AC_CONFIG_FILES([Makefile])

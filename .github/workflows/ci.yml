@@ -58,7 +58,6 @@ jobs:
             base-devel
             autoconf
             automake
-            python
             mingw-w64-i686-toolchain
 
       - name: Install SDL2 for MinGW32

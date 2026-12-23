@@ -1589,35 +1589,17 @@ if [[ "x$EMULATED_PPC" = "xyes" ]]; then
   CPPFLAGS="$CPPFLAGS -I../kpx_cpu/include -I../kpx_cpu/src"
 
   dnl Enable JIT compiler, if possible
-  DYNGEN_GEN=""
   if [[ "x$WANT_JIT" = "xyes" ]]; then
-    AC_PATH_PROGS(PYTHON3, [python3 python])
-    AC_CACHE_CHECK([whether JIT code generator can be used],
+    AC_CACHE_CHECK([whether JIT backend is supported],
       ac_cv_use_dyngen, [
       ac_cv_use_dyngen=no
       case $host_cpu:$ac_cv_object_format in
-      x86_64:elf|amd64:elf|x86_64:mach|i?86:elf|i?86:mach)
-        if [[ -n "$PYTHON3" ]]; then
-          ac_cv_use_dyngen=yes
-        fi
-        ;;
-      aarch64:mach|arm64:mach|arm:mach|aarch64:elf|arm64:elf)
-        if [[ -n "$PYTHON3" ]]; then
-          ac_cv_use_dyngen=yes
-        fi
+      x86_64:elf|amd64:elf|x86_64:mach|i?86:elf|i?86:mach|aarch64:mach|arm64:mach|arm:mach|aarch64:elf|arm64:elf)
+        ac_cv_use_dyngen=yes
         ;;
       esac
     ])
-    if [[ "x$ac_cv_use_dyngen" = "xyes" ]]; then
-      case $host_cpu in
-      x86_64|amd64|i?86)
-        DYNGEN_GEN="\$(kpxsrcdir)/cpu/jit/x86/gen-x86-ops.py"
-        ;;
-      aarch64|arm64|arm)
-        DYNGEN_GEN="\$(kpxsrcdir)/cpu/jit/arm64/gen-arm64-ops.py"
-        ;;
-      esac
-    else
+    if [[ "x$ac_cv_use_dyngen" != "xyes" ]]; then
       WANT_JIT=no
     fi
     AC_TRANSLATE_DEFINE(ENABLE_DYNGEN, $ac_cv_use_dyngen, [Define to enable dyngen engine])
@@ -1673,9 +1655,7 @@ AC_TRANSLATE_DEFINE(HAVE_LINKER_SCRIPT, "$ac_cv_linker_script_works",
 
 dnl Generate Makefile.
 AC_SUBST(PERL)
-AC_SUBST(PYTHON3)
 AC_SUBST(USE_DYNGEN, [$ac_cv_use_dyngen])
-AC_SUBST(DYNGEN_GEN)
 AC_SUBST(SYSSRCS)
 AC_SUBST(GFXACCEL_SRCS)
 AC_SUBST(CPUSRCS)

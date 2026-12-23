@@ -13,6 +13,4 @@ config.status
 configure
 
 # Generated files for CPU emulation
-basic-dyngen-ops.hpp
-ppc-dyngen-ops.hpp
 ppc-execute-impl.cpp
