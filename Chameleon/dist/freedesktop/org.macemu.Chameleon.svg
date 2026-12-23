@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="1024" height="1024" viewBox="0 0 256 256" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="f3-wool" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#E6E2D8"/>
+    </linearGradient>
+    <linearGradient id="f3-lizard" x1="1" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#4ADE80"/>
+      <stop offset="55%" stop-color="#16A34A"/>
+      <stop offset="100%" stop-color="#0F766E"/>
+    </linearGradient>
+    <linearGradient id="f3-rainbow" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#61BB46"/>
+      <stop offset="20%" stop-color="#61BB46"/>
+      <stop offset="20.5%" stop-color="#FDB827"/>
+      <stop offset="38%" stop-color="#FDB827"/>
+      <stop offset="38.5%" stop-color="#F5821F"/>
+      <stop offset="56%" stop-color="#F5821F"/>
+      <stop offset="56.5%" stop-color="#E03A3E"/>
+      <stop offset="74%" stop-color="#E03A3E"/>
+      <stop offset="74.5%" stop-color="#963D97"/>
+      <stop offset="88%" stop-color="#963D97"/>
+      <stop offset="88.5%" stop-color="#009DDC"/>
+      <stop offset="100%" stop-color="#009DDC"/>
+    </linearGradient>
+    <filter id="f3-drop" x="-15%" y="-15%" width="130%" height="135%">
+      <feDropShadow dx="0" dy="6" stdDeviation="5" flood-color="#000000" flood-opacity="0.40"/>
+    </filter>
+  </defs>
+
+  <!-- Soft Cast Shadow -->
+  <ellipse cx="146" cy="184" rx="82" ry="20" transform="rotate(-6 146 184)" fill="#000000" opacity="0.26"/>
+
+  <g filter="url(#f3-drop)">
+    <!-- Curled Reptile Tail at Top-Right -->
+    <path d="M 206 102 C 228 90, 242 70, 230 55 C 219 42, 200 50, 204 65 C 207 75, 219 75, 220 66"
+          fill="none" stroke="url(#f3-lizard)" stroke-width="14" stroke-linecap="round"/>
+
+    <!-- Four 3/4-Perspective Reptile Legs -->
+    <path d="M 196 150 L 200 178 M 174 158 L 176 188" stroke="#0F766E" stroke-width="13" stroke-linecap="round"/>
+    <path d="M 116 162 L 114 192 M 94 158 L 89 186" stroke="#15803D" stroke-width="13" stroke-linecap="round"/>
+    <path d="M 191 180 L 207 180 M 167 189 L 183 189 M 105 193 L 122 193 M 80 187 L 96 187" stroke="#22C55E" stroke-width="7" stroke-linecap="round"/>
+
+    <!-- Shaved Rear Half (6-Color Classic Mac Rainbow Scales) -->
+    <path d="M 128 80 C 174 74, 216 90, 219 127 C 221 157, 190 173, 134 168 Z" fill="url(#f3-rainbow)" stroke="#14532D" stroke-opacity="0.35" stroke-width="2"/>
+    <path d="M 156 108 Q 165 116 174 108 M 176 108 Q 185 116 194 108 M 160 133 Q 169 141 178 133 M 180 133 Q 189 141 198 133"
+          fill="none" stroke="#FFFFFF" stroke-opacity="0.48" stroke-width="2.5" stroke-linecap="round"/>
+
+    <!-- Fluffy White Sheep Hoodie (Front-Left) -->
+    <g fill="url(#f3-wool)" stroke="#B8B2A4" stroke-width="2">
+      <circle cx="138" cy="106" r="27"/>
+      <circle cx="136" cy="142" r="27"/>
+      <circle cx="108" cy="94" r="28"/>
+      <circle cx="102" cy="133" r="30"/>
+      <circle cx="116" cy="156" r="25"/>
+      <circle cx="84" cy="106" r="24"/>
+    </g>
+
+    <!-- Far-Side Sheep Ear -->
+    <ellipse cx="52" cy="98" rx="15" ry="7.5" transform="rotate(-24 52 98)" fill="#E5E1D7" stroke="#B8B2A4" stroke-width="2"/>
+
+    <!-- Cozy Sheep Hood Over Head -->
+    <g fill="url(#f3-wool)" stroke="#B8B2A4" stroke-width="2">
+      <circle cx="80" cy="96" r="17"/>
+      <circle cx="62" cy="101" r="15"/>
+      <circle cx="94" cy="110" r="16"/>
+    </g>
+
+    <!-- Left-Facing Reptile Head -->
+    <path d="M 90 110 C 74 102, 52 106, 35 118 C 24 126, 18 132, 21 140 C 24 152, 46 158, 70 156 C 88 154, 98 140, 95 126 Z"
+          fill="url(#f3-lizard)" stroke="#064E3B" stroke-opacity="0.4" stroke-width="2"/>
+
+    <!-- Near-Side Hood Rim & Floppy Ear -->
+    <circle cx="96" cy="130" r="11.5" fill="#FFFFFF"/>
+    <circle cx="93" cy="148" r="11" fill="#F2EFE8"/>
+    <ellipse cx="98" cy="116" rx="17" ry="8.5" transform="rotate(34 98 116)" fill="#EDEAE2" stroke="#B8B2A4" stroke-width="2"/>
+    <ellipse cx="98" cy="116" rx="10.5" ry="4.5" transform="rotate(34 98 116)" fill="#F9A8D4"/>
+
+    <!-- Expressive Eye glancing up at the clippers -->
+    <circle cx="59" cy="127" r="12" fill="#FEF9C3" stroke="#14532D" stroke-width="2"/>
+    <circle cx="63" cy="124" r="5.8" fill="#111827"/>
+    <circle cx="65" cy="121.5" r="2.1" fill="#FFFFFF"/>
+    <path d="M 45 144 Q 33 144 24 138" fill="none" stroke="#064E3B" stroke-width="2.6" stroke-linecap="round"/>
+
+    <!-- Orange Clippers Mid-Shave Right on the Back -->
+    <g transform="translate(158, 66) rotate(28)">
+      <rect x="-14" y="-50" width="28" height="48" rx="11" fill="#F97316" stroke="#9A3412" stroke-width="2"/>
+      <rect x="-9" y="-38" width="18" height="16" rx="4" fill="#1E293B"/>
+      <rect x="-19" y="-4" width="38" height="12" rx="3.5" fill="#F8FAFC" stroke="#475569" stroke-width="2"/>
+      <path d="M -14 8 L -14 14 M -7 8 L -7 14 M 0 8 L 0 14 M 7 8 L 7 14 M 14 8 L 14 14" stroke="#CBD5E1" stroke-width="2.6" stroke-linecap="round"/>
+    </g>
+
+    <!-- Shaved Wool Pile at Bottom-Left + Floating Puffs -->
+    <g fill="url(#f3-wool)" stroke="#B8B2A4" stroke-width="1.8">
+      <circle cx="72" cy="222" r="14"/>
+      <circle cx="92" cy="215" r="17"/>
+      <circle cx="110" cy="223" r="14"/>
+      <circle cx="188" cy="204" r="7.5"/>
+      <circle cx="204" cy="214" r="5.5"/>
+    </g>
+  </g>
+</svg>
