@@ -2456,6 +2456,12 @@ static int SDLCALL on_sdl_event_generated(void *userdata, SDL_Event * event)
 
 		case SDL_WINDOWEVENT: {
 			switch (event->window.event) {
+				case SDL_WINDOWEVENT_FOCUS_GAINED:
+				case SDL_WINDOWEVENT_ENTER:
+					if (drv && sdl_window && event->window.windowID == SDL_GetWindowID(sdl_window)) {
+						sync_cursor_visibility();
+					}
+					break;
 				case SDL_WINDOWEVENT_RESIZED: {
 					if (!redraw_thread_active) break;
 					// Handle changes of fullscreen.  This is done here, in
@@ -2611,11 +2617,6 @@ static void handle_events(void)
 					// Force a complete window refresh when activating, to avoid redraw artifacts otherwise.
 					case SDL_WINDOWEVENT_RESTORED:
 						force_complete_window_refresh();
-						break;
-
-					case SDL_WINDOWEVENT_FOCUS_GAINED:
-					case SDL_WINDOWEVENT_ENTER:
-						sync_cursor_visibility();
 						break;
 				}
 				break;

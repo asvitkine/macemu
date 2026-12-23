@@ -2488,6 +2488,13 @@ static bool SDLCALL on_sdl_event_generated(void *userdata, SDL_Event *event)
 			CDROMDrop(event->drop.data);
 			return EVENT_DROP_FROM_QUEUE;
 			break;
+
+		case SDL_EVENT_WINDOW_FOCUS_GAINED:
+		case SDL_EVENT_WINDOW_MOUSE_ENTER:
+			if (drv && sdl_window && event->window.windowID == SDL_GetWindowID(sdl_window)) {
+				sync_cursor_visibility();
+			}
+			break;
 	}
 	
 	return EVENT_ADD_TO_QUEUE;
@@ -2623,11 +2630,6 @@ static void handle_events(void)
 			case SDL_EVENT_WINDOW_RESTORED:
 				// Force a complete window refresh when activating, to avoid redraw artifacts otherwise.
 				force_complete_window_refresh();
-				break;
-
-			case SDL_EVENT_WINDOW_FOCUS_GAINED:
-			case SDL_EVENT_WINDOW_MOUSE_ENTER:
-				sync_cursor_visibility();
 				break;
 
 			// Window "close" widget clicked
