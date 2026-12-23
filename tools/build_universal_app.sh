@@ -123,6 +123,9 @@ lipo -create \
 	"${STAGE_DIR}/${APP}-x86_64" \
 	-output "${APP}.app/Contents/MacOS/${APP}"
 
+# Re-sign the bundle ad-hoc (required on Apple Silicon after strip/lipo; no
+# paid Apple Developer key needed). SheepShaver and Chameleon pass a JIT
+# entitlements plist ($2); BasiliskII omits it.
 if [ -n "$ENTITLEMENTS" ]; then
 	codesign --force --sign - --entitlements "$ENTITLEMENTS" "${APP}.app"
 else
