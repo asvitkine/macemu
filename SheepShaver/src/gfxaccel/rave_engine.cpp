@@ -495,36 +495,6 @@ static RaveResourceEntry *RaveLookupResource(uint32_t addr, RaveResourceType exp
 	return (entry && entry->type == expectedType) ? entry : NULL;
 }
 
-// Classic QD3D/RAVE clients can submit ARGB32 coverage masks with all-black RGB;
-// whiten non-zero alpha texels so GL_MODULATE doesn't make them invisible.
-static void RaveBGRAWhitenAlphaOnlyMask(uint8_t *pixels, uint32_t pixelCount)
-{
-	if (!pixels || pixelCount == 0) {
-		return;
-	}
-	bool anyAlpha = false;
-	for (uint32_t i = 0; i < pixelCount; i++) {
-		const uint32_t off = i * 4;
-		if (pixels[off] | pixels[off + 1] | pixels[off + 2]) {
-			return;
-		}
-		if (pixels[off + 3]) {
-			anyAlpha = true;
-		}
-	}
-	if (!anyAlpha) {
-		return;
-	}
-	for (uint32_t i = 0; i < pixelCount; i++) {
-		const uint32_t off = i * 4;
-		if (pixels[off + 3]) {
-			pixels[off] = 0xFF;
-			pixels[off + 1] = 0xFF;
-			pixels[off + 2] = 0xFF;
-		}
-	}
-}
-
 static inline bool RaveIsIndexedPixelType(uint32_t pixelType)
 {
 	return pixelType == kQAPixel_CL8 || pixelType == kQAPixel_CL4 ||
@@ -576,9 +546,6 @@ static bool RaveConvertAndUploadDirectPixels(RaveResourceEntry *entry, uint32_t 
 	const uint32_t w = entry->width, h = entry->height;
 	uint8_t *expanded = new uint8_t[(size_t)w * (size_t)h * 4u]();
 	const bool converted = ConvertPixels(pixelType, srcAddr, expanded, w, h, rowBytes);
-	if (converted && isTexture && (pixelType == kQAPixel_ARGB32 || pixelType == kQATIPixel_ARGB8)) {
-		RaveBGRAWhitenAlphaOnlyMask(expanded, w * h);
-	}
 	if (converted || uploadOnConvertFail) {
 		RaveUploadBGRAPixels(entry, expanded, createIfNull);
 	}
