@@ -73,7 +73,7 @@ for name in [n for n in list(REAL) if n.startswith("gen_op_invoke")]:
 # 13 prologue instructions -> op_exec_return_offset = 0x34.
 REAL["gen_op_execute"] = (
     "\tconst uintptr vmbase = kpx_vm_base();\n"
-    "#ifdef MEM_BULK\n"
+    "#if defined(MEM_BULK) || (defined(DIRECT_ADDRESSING) && DIRECT_ADDRESSING)\n"
     "\tif (!vmbase) kpx_jit_unimplemented_op(\"op_execute: vm_init() must precede JIT construction\");\n"
     "#endif\n"
     "\temit_32(a64_stp_x_pre(A64_FP, A64_LR, A64_SP, -0x60));\n"
@@ -439,7 +439,9 @@ def _fastmem_body(pre, hot, helper, tail_cold=(), tail_shared=()):
             "#endif\n" + "".join("\t" + l + "\n" for l in lines))
 
 def _mem_bulk_gated(fast, legacy):
-    return "#ifdef MEM_BULK\n" + fast + "#else\n" + legacy + "#endif\n"
+    return ("#if defined(MEM_BULK) || (defined(DIRECT_ADDRESSING) && DIRECT_ADDRESSING)"
+            " || (defined(REAL_ADDRESSING) && REAL_ADDRESSING)\n"
+            + fast + "#else\n" + legacy + "#endif\n")
 
 MEM_READ = {"u8": (1, "kpx_vm_read_1", None), "s8": (1, "kpx_vm_read_1", "a64_sxtb"),
             "u16": (2, "kpx_vm_read_2", None), "s16": (2, "kpx_vm_read_2", "a64_sxth"),

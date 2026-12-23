@@ -146,14 +146,13 @@ uint32 kpx_op_load_xer(powerpc_cpu *c) { return c->jit_xer().get(); }
 void   kpx_op_store_xer(powerpc_cpu *c, uint32 v) { c->jit_xer().set(v); }
 
 // ---- guest memory access ---------------------------------------------------
-// Under MEM_BULK, generated code translates guest->host inline against
-// VMBASE (x23) and calls these only on the coarse-filter cold path
-// (kernel-data windows, wild addresses), where the vm accessors apply the
-// exact semantics (32-bit wrap, window redirect, VMBaseDiff, byteswap).
-// Without MEM_BULK every access comes here.
+// Under MEM_BULK / DIRECT_ADDRESSING / REAL_ADDRESSING, generated code
+// translates guest->host inline against VMBASE (x23 on arm64, rbx on x86_64)
+// and calls these only on the coarse-filter cold path (kernel-data/zero-page
+// windows, wild addresses), where the vm accessors apply the exact rules.
 extern "C" uintptr kpx_vm_base(void)
 {
-#ifdef MEM_BULK
+#if defined(MEM_BULK) || (defined(DIRECT_ADDRESSING) && DIRECT_ADDRESSING) || (defined(REAL_ADDRESSING) && REAL_ADDRESSING)
 	return VMBaseDiff;
 #else
 	return 0;

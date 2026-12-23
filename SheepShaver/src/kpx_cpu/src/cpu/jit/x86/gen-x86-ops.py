@@ -27,8 +27,14 @@ HEADER = """/*
 #endif
 """
 FOOTER = "\n#undef DEFINE_CST\n#undef DEFINE_GEN\n"
+FASTMEM_COND = (
+    "defined(__x86_64__) && (defined(MEM_BULK)"
+    " || (defined(DIRECT_ADDRESSING) && DIRECT_ADDRESSING)"
+    " || (defined(REAL_ADDRESSING) && REAL_ADDRESSING))"
+)
+
 CST = (
-    "#if defined(__x86_64__) && defined(MEM_BULK)\n"
+    "#if " + FASTMEM_COND + "\n"
     "DEFINE_CST(op_exec_return_offset,0x1dL)\n"
     "#elif defined(__x86_64__)\n"
     "DEFINE_CST(op_exec_return_offset,0x13L)\n"
@@ -81,9 +87,11 @@ REAL["gen_op_execute"] = (
     "\temit_8(0x41); emit_8(0x56); emit_8(0x41); emit_8(0x57);\n"
     "\temit_8(0x48); emit_8(0x83); emit_8(0xec); emit_8(0x08);\n"
     "\temit_8(0x48); emit_8(0x89); emit_8(0xf5);\n"
-    "#ifdef MEM_BULK\n"
+    "#if " + FASTMEM_COND + "\n"
     "\t{ uintptr vmbase = kpx_vm_base();\n"
-    "\t  if (!vmbase) kpx_jit_unimplemented_op(\"x86_64 MEM_BULK: VMBaseDiff is 0\");\n"
+    "#if !defined(REAL_ADDRESSING) || !REAL_ADDRESSING\n"
+    "\t  if (!vmbase) kpx_jit_unimplemented_op(\"x86_64 fastmem: VMBaseDiff is 0\");\n"
+    "#endif\n"
     "\t  x86_mov_p_imm(*this, XE_VMBASE, vmbase); }\n"
     "#endif\n"
     "\temit_8(0xff); emit_8(0xe7);\n"
@@ -499,11 +507,20 @@ def _ea_eax(kind):
             "if ((uint32)param1) x86_alu_r32_imm(*this, 0, XE_RAX, (uint32)param1);"]
 
 def _fastmem_x64(ea_lines, hot_lines, cold_lines):
-    # Under x86_64 + MEM_BULK: 32-bit EA in eax zero-extends into rax.
-    # Coarse filter (ea >= 0x5ff80000) matches arm64's (ea >> 19 >= 0xbff).
+    # Under x86_64 + (MEM_BULK | DIRECT_ADDRESSING | REAL_ADDRESSING):
+    # 32-bit EA in eax zero-extends into rax.
+    # Coarse filter: ea >= 0x5ff80000 (matches arm64's ea >> 19 >= 0xbff);
+    # on macOS x86_64 without MEM_BULK, vm.hpp also redirects ea < 0x3000 to
+    # gZeroPage, so check (ea - 0x3000) >= (0x5ff80000 - 0x3000) in one compare.
     fast = (
         list(ea_lines)
-        + ["x86_alu_r32_imm(*this, 7, XE_RAX, 0x5ff80000u);",
+        + ["#if defined(__APPLE__) && !defined(MEM_BULK)",
+           "x86_mov_r32_r32(*this, XE_RCX, XE_RAX);",
+           "x86_alu_r32_imm(*this, 5, XE_RCX, 0x3000u);",
+           "x86_alu_r32_imm(*this, 7, XE_RCX, 0x5ff80000u - 0x3000u);",
+           "#else",
+           "x86_alu_r32_imm(*this, 7, XE_RAX, 0x5ff80000u);",
+           "#endif",
            "uint8 *j_slow = code_ptr();",
            "x86_jcc_rel8(*this, XE_CC_AE, 0);"]
         + list(hot_lines)
@@ -514,7 +531,7 @@ def _fastmem_x64(ea_lines, hot_lines, cold_lines):
         + ["{ intptr d = code_ptr() - (j_done + 2); assert(d >= -128 && d <= 127); j_done[1] = (uint8)d; }"]
     )
     legacy = list(ea_lines) + list(cold_lines)
-    return "#if defined(__x86_64__) && defined(MEM_BULK)\n" + emit(*fast) + "#else\n" + emit(*legacy) + "#endif\n"
+    return "#if " + FASTMEM_COND + "\n" + emit(*fast) + "#else\n" + emit(*legacy) + "#endif\n"
 
 MEM_READ = {
     "u8":  ("kpx_vm_read_1", None,
