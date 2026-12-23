@@ -81,7 +81,6 @@ static const uint32 kAllOptionalFeatures =
 	(1u << 3)  | // TextureColor
 	(1u << 4)  | // Blend
 	(1u << 5)  | // BlendAlpha
-	(1u << 7)  | // ZSorted
 	(1u << 9)  | // OpenGL
 	(1u << 13) | // CL4
 	(1u << 14) | // CL8

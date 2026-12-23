@@ -1363,7 +1363,6 @@ static void flush_zsort_buffer(RaveDrawPrivate *priv)
 		const int32_t top = (int32_t)head.tags[1];
 		invalidate_draw_state(priv->renderer);
 		apply_draw_state(priv, head.textured);
-		glDepthMask(GL_FALSE);
 		glBegin(GL_TRIANGLES);
 		do {
 			const ZSortTriangle &tri = buf[i];
