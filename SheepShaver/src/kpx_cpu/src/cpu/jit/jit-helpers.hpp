@@ -30,6 +30,8 @@ extern "C" unsigned long kpx_jit_vscr_offset(void *cpu);
 extern "C" unsigned long kpx_jit_fpr_offset(void *cpu, int i);
 extern "C" unsigned long kpx_jit_fpscr_offset(void *cpu);
 extern "C" unsigned long kpx_jit_vr_offset(void *cpu, int i);
+extern "C" unsigned long kpx_jit_bi_pc_offset(void);
+extern "C" unsigned long kpx_jit_bi_entry_offset(void);
 
 // Runtime helpers called by generated code (jit-helpers.cpp).
 class powerpc_cpu;

@@ -379,6 +379,16 @@ extern "C" unsigned long kpx_jit_vr_offset(void *cpu, int i)
 {
 	return ((powerpc_cpu *)cpu)->jit_vr_offset(i);
 }
+extern "C" unsigned long kpx_jit_bi_pc_offset(void)
+{
+	static const powerpc_block_info bi{};
+	return (unsigned long)((uintptr)&bi.pc - (uintptr)&bi);
+}
+extern "C" unsigned long kpx_jit_bi_entry_offset(void)
+{
+	static const powerpc_block_info bi{};
+	return (unsigned long)((uintptr)&bi.entry_point - (uintptr)&bi);
+}
 #endif
 
 // Memory allocator returning powerpc_cpu objects aligned on 16-byte boundaries

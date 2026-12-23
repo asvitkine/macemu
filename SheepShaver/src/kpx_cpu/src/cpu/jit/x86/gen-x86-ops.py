@@ -28,7 +28,9 @@ HEADER = """/*
 """
 FOOTER = "\n#undef DEFINE_CST\n#undef DEFINE_GEN\n"
 CST = (
-    "#if defined(__x86_64__)\n"
+    "#if defined(__x86_64__) && defined(MEM_BULK)\n"
+    "DEFINE_CST(op_exec_return_offset,0x1dL)\n"
+    "#elif defined(__x86_64__)\n"
     "DEFINE_CST(op_exec_return_offset,0x13L)\n"
     "#else\n"
     "DEFINE_CST(op_exec_return_offset,0x11L)\n"
@@ -69,16 +71,19 @@ REAL["gen_op_invoke_CPU_A0_ret_A0"] = emit(
 for _n in [n for n in list(REAL) if n.startswith("gen_op_invoke")]:
     REAL[_n.replace("gen_op_invoke", "gen_op_invoke_direct", 1)] = REAL[_n]
 
-# Fixed prologue: 19 bytes (0x13) on x86_64, 17 bytes (0x11) on x86_32
+# Fixed prologue: 29B (0x1d) on x86_64+MEM_BULK, 19B (0x13) on x86_64, 17B (0x11) on x86_32
 REAL["gen_op_execute"] = (
     "\tconst uint8 *prologue_start = code_ptr();\n"
     "#if defined(__x86_64__)\n"
-    "\t// push rbx; push rbp; push r12..r15; sub rsp,8; mov rbp,rsi; jmp rdi (19 bytes)\n"
+    "\t// push rbx; push rbp; push r12..r15; sub rsp,8; mov rbp,rsi; [movabs rbx,VMBaseDiff;] jmp rdi\n"
     "\temit_8(0x53); emit_8(0x55);\n"
     "\temit_8(0x41); emit_8(0x54); emit_8(0x41); emit_8(0x55);\n"
     "\temit_8(0x41); emit_8(0x56); emit_8(0x41); emit_8(0x57);\n"
     "\temit_8(0x48); emit_8(0x83); emit_8(0xec); emit_8(0x08);\n"
     "\temit_8(0x48); emit_8(0x89); emit_8(0xf5);\n"
+    "#ifdef MEM_BULK\n"
+    "\tx86_mov_p_imm(*this, XE_VMBASE, kpx_vm_base());\n"
+    "#endif\n"
     "\temit_8(0xff); emit_8(0xe7);\n"
     "\tassert((unsigned long)(code_ptr() - prologue_start) == op_exec_return_offset);\n"
     "\t// epilogue: add rsp,8; pop r15..r12; pop rbp; pop rbx; ret\n"
@@ -120,6 +125,13 @@ REAL["gen_op_spcflags_set"] = emit(
 REAL["gen_op_spcflags_clear"] = emit(
     "x86_call_2pi(*this, (uintptr)&kpx_op_spcflags_clear, XE_CPU, (uint32)param1);")
 REAL["gen_op_jump_next_A0"] = emit(
+    "x86_mov_r32_m32(*this, XE_RAX, XE_CPU, (int32)kpx_jit_pc_offset(cpu()));",
+    "x86_cmp_m32_r32(*this, XE_T0, (int32)kpx_jit_bi_pc_offset(), XE_RAX);",
+    "uint8 *j_miss = code_ptr();",
+    "x86_jcc_rel8(*this, XE_CC_NE, 0);",
+    "x86_mov_p_mp(*this, XE_RAX, XE_T0, (int32)kpx_jit_bi_entry_offset());",
+    "x86_jmp_r(*this, XE_RAX);",
+    "{ intptr d = code_ptr() - (j_miss + 2); assert(d >= -128 && d <= 127); j_miss[1] = (uint8)d; }",
     "x86_call_2pp(*this, (uintptr)&kpx_jit_jump_next, XE_CPU, XE_T0);",
     "#if defined(__x86_64__)",
     "x86_rex(*this, true, XE_RAX, 0, XE_RAX); emit_8(0x85); x86_modrm_rr(*this, XE_RAX, XE_RAX);",
@@ -154,15 +166,14 @@ def moves(name):
         return emit("x86_mov_r32_r32(*this, %s, %s);" % (TREG[m.group(1)], TREG[m.group(2)]))
     m = re.match(r"gen_op_mov_32_(T[012])_(im|0)$", name)
     if m:
-        v = "0" if m.group(2) == "0" else "(uint32)param1"
-        return emit("x86_mov_r32_imm(*this, %s, %s);" % (TREG[m.group(1)], v))
+        r = TREG[m.group(1)]
+        if m.group(2) == "0":
+            return emit("x86_xor_zero(*this, %s);" % r)
+        return emit("x86_mov_r32_imm(*this, %s, (uint32)param1);" % r)
     m = re.match(r"gen_op_(s|z)e_(8|16)_32_(T[012])$", name)
     if m:
         s, w, r = m.group(1), m.group(2), TREG[m.group(3)]
         fn = "x86_mov%sx_r32_r%s" % (s, w)
-        if w == "8":
-            return emit("x86_mov_r32_r32(*this, XE_RAX, %s);" % r,
-                        "%s(*this, %s, XE_RAX);" % (fn, r))
         return emit("%s(*this, %s, %s);" % (fn, r, r))
     # SPRs + PC
     spr = {"LR": "lr", "CTR": "ctr", "CR": "cr", "VRSAVE": "vrsave", "PC": "pc"}
@@ -219,7 +230,7 @@ def alu(name):
     m = re.match(r"gen_op_not_32_(T[012])$", name)
     if m:
         r = TREG[m.group(1)]
-        return emit("x86_mov_r32_imm(*this, XE_RAX, 0);",
+        return emit("x86_xor_zero(*this, XE_RAX);",
                     "x86_test_r32_r32(*this, %s, %s);" % (r, r),
                     "x86_setcc(*this, XE_CC_E, XE_RAX);",
                     "x86_mov_r32_r32(*this, %s, XE_RAX);" % r)
@@ -282,13 +293,13 @@ def shifts(name):
     if name == "gen_op_slw_T0_T1":
         return emit("x86_mov_r32_r32(*this, XE_RCX, XE_T1);",
                     "x86_shift_cl(*this, 4, XE_T0);",
-                    "x86_mov_r32_imm(*this, XE_RAX, 0);",
+                    "x86_xor_zero(*this, XE_RAX);",
                     "x86_test_r32_imm(*this, XE_RCX, 0x20);",
                     "x86_cmovcc(*this, XE_CC_NE, XE_T0, XE_RAX);")
     if name == "gen_op_srw_T0_T1":
         return emit("x86_mov_r32_r32(*this, XE_RCX, XE_T1);",
                     "x86_shift_cl(*this, 5, XE_T0);",
-                    "x86_mov_r32_imm(*this, XE_RAX, 0);",
+                    "x86_xor_zero(*this, XE_RAX);",
                     "x86_test_r32_imm(*this, XE_RCX, 0x20);",
                     "x86_cmovcc(*this, XE_CC_NE, XE_T0, XE_RAX);")
     if name == "gen_op_rlwinm_T0_T1":
@@ -332,6 +343,40 @@ XER_HELPER_IM = {
 }
 
 def xer_ops(name):
+    # Inline hot XER.CA (offset +2 within powerpc_xer_register) ops
+    ca_off = "(int32)kpx_jit_xer_offset(cpu()) + 2"
+    if name == "gen_op_addc_T0_T1":
+        return emit("x86_alu_r32_r32(*this, 0, XE_T0, XE_T1);",
+                    "x86_setcc_m8(*this, XE_CC_B, XE_CPU, %s);" % ca_off)
+    if name == "gen_op_addc_T0_im":
+        return emit("x86_alu_r32_imm(*this, 0, XE_T0, (uint32)param1);",
+                    "x86_setcc_m8(*this, XE_CC_B, XE_CPU, %s);" % ca_off)
+    if name == "gen_op_adde_T0_T1":
+        return emit("x86_cmp_m8_imm(*this, XE_CPU, %s, 1);" % ca_off,
+                    "x86_cmc(*this);",
+                    "x86_alu_r32_r32(*this, 2, XE_T0, XE_T1);",
+                    "x86_setcc_m8(*this, XE_CC_B, XE_CPU, %s);" % ca_off)
+    if name == "gen_op_addze_T0":
+        return emit("x86_cmp_m8_imm(*this, XE_CPU, %s, 1);" % ca_off,
+                    "x86_cmc(*this);",
+                    "x86_alu_r32_imm(*this, 2, XE_T0, 0);",
+                    "x86_setcc_m8(*this, XE_CC_B, XE_CPU, %s);" % ca_off)
+    if name == "gen_op_subfc_T0_T1":
+        return emit("x86_mov_r32_r32(*this, XE_RAX, XE_T1);",
+                    "x86_alu_r32_r32(*this, 5, XE_RAX, XE_T0);",
+                    "x86_setcc_m8(*this, XE_CC_AE, XE_CPU, %s);" % ca_off,
+                    "x86_mov_r32_r32(*this, XE_T0, XE_RAX);")
+    if name == "gen_op_subfc_T0_im":
+        return emit("x86_mov_r32_imm(*this, XE_RAX, (uint32)param1);",
+                    "x86_alu_r32_r32(*this, 5, XE_RAX, XE_T0);",
+                    "x86_setcc_m8(*this, XE_CC_AE, XE_CPU, %s);" % ca_off,
+                    "x86_mov_r32_r32(*this, XE_T0, XE_RAX);")
+    if name == "gen_op_subfe_T0_T1":
+        return emit("x86_mov_r32_r32(*this, XE_RAX, XE_T1);",
+                    "x86_cmp_m8_imm(*this, XE_CPU, %s, 1);" % ca_off,
+                    "x86_alu_r32_r32(*this, 3, XE_RAX, XE_T0);",
+                    "x86_setcc_m8(*this, XE_CC_AE, XE_CPU, %s);" % ca_off,
+                    "x86_mov_r32_r32(*this, XE_T0, XE_RAX);")
     short = name[len("gen_op_"):]
     if short in XER_HELPER_2:
         return emit("x86_call_3puu(*this, (uintptr)&%s, XE_CPU, XE_T0, XE_T1);" % XER_HELPER_2[short],
@@ -347,20 +392,14 @@ def xer_ops(name):
 # ------------------------------------------------------------------ compares & CR
 
 def _cmp_nibble(cmp_line, lt_cc, gt_cc):
-    # Builds PPC CR nibble in XE_T0: bit3=LT, bit2=GT, bit1=EQ, bit0=XER.SO
+    # Branchless PPC CR nibble in XE_T0: bit3=LT, bit2=GT, bit1=EQ, bit0=XER.SO
     return emit(
-        "x86_mov_r32_imm(*this, XE_RAX, 0);",
-        "x86_mov_r32_imm(*this, XE_RCX, 0);",
-        "x86_mov_r32_imm(*this, XE_RDX, 0);",
+        "x86_mov_r32_imm(*this, XE_RAX, 2);",
+        "x86_mov_r32_imm(*this, XE_RCX, 8);",
+        "x86_mov_r32_imm(*this, XE_RDX, 4);",
         cmp_line,
-        "x86_setcc(*this, %s, XE_RAX);" % lt_cc,
-        "x86_setcc(*this, %s, XE_RCX);" % gt_cc,
-        "x86_setcc(*this, XE_CC_E, XE_RDX);",
-        "x86_shift_imm(*this, 4, XE_RAX, 3);",
-        "x86_shift_imm(*this, 4, XE_RCX, 2);",
-        "x86_shift_imm(*this, 4, XE_RDX, 1);",
-        "x86_alu_r32_r32(*this, 1, XE_RAX, XE_RCX);",
-        "x86_alu_r32_r32(*this, 1, XE_RAX, XE_RDX);",
+        "x86_cmovcc(*this, %s, XE_RAX, XE_RCX);" % lt_cc,
+        "x86_cmovcc(*this, %s, XE_RAX, XE_RDX);" % gt_cc,
         "x86_movzx_r32_m8(*this, XE_RCX, XE_CPU, (int32)kpx_jit_xer_offset(cpu()));",
         "x86_alu_r32_r32(*this, 1, XE_RAX, XE_RCX);",
         "x86_mov_r32_r32(*this, XE_T0, XE_RAX);")
@@ -380,18 +419,12 @@ def compares(name):
         return _cmp_nibble("x86_alu_r32_imm(*this, 7, XE_T0, (uint32)param1);", "XE_CC_B", "XE_CC_A")
     if name == "gen_op_record_cr0_T0":
         return emit(
-            "x86_mov_r32_imm(*this, XE_RAX, 0);",
-            "x86_mov_r32_imm(*this, XE_RCX, 0);",
-            "x86_mov_r32_imm(*this, XE_RDX, 0);",
-            "x86_alu_r32_imm(*this, 7, XE_T0, 0);",
-            "x86_setcc(*this, XE_CC_L, XE_RAX);",
-            "x86_setcc(*this, XE_CC_G, XE_RCX);",
-            "x86_setcc(*this, XE_CC_E, XE_RDX);",
-            "x86_shift_imm(*this, 4, XE_RAX, 3);",
-            "x86_shift_imm(*this, 4, XE_RCX, 2);",
-            "x86_shift_imm(*this, 4, XE_RDX, 1);",
-            "x86_alu_r32_r32(*this, 1, XE_RAX, XE_RCX);",
-            "x86_alu_r32_r32(*this, 1, XE_RAX, XE_RDX);",
+            "x86_mov_r32_imm(*this, XE_RAX, 2);",
+            "x86_mov_r32_imm(*this, XE_RCX, 8);",
+            "x86_mov_r32_imm(*this, XE_RDX, 4);",
+            "x86_test_r32_r32(*this, XE_T0, XE_T0);",
+            "x86_cmovcc(*this, XE_CC_L, XE_RAX, XE_RCX);",
+            "x86_cmovcc(*this, XE_CC_G, XE_RAX, XE_RDX);",
             "x86_movzx_r32_m8(*this, XE_RCX, XE_CPU, (int32)kpx_jit_xer_offset(cpu()));",
             "x86_alu_r32_r32(*this, 1, XE_RAX, XE_RCX);",
             "x86_shift_imm(*this, 4, XE_RAX, 28);",
@@ -463,30 +496,69 @@ def _ea_eax(kind):
     return ["x86_mov_r32_r32(*this, XE_RAX, XE_T1);",
             "if ((uint32)param1) x86_alu_r32_imm(*this, 0, XE_RAX, (uint32)param1);"]
 
+def _fastmem_x64(ea_lines, hot_lines, cold_lines):
+    # Under x86_64 + MEM_BULK: 32-bit EA in eax zero-extends into rax.
+    # Coarse filter (ea >= 0x5ff80000) matches arm64's (ea >> 19 >= 0xbff).
+    fast = (
+        list(ea_lines)
+        + ["x86_alu_r32_imm(*this, 7, XE_RAX, 0x5ff80000u);",
+           "uint8 *j_slow = code_ptr();",
+           "x86_jcc_rel8(*this, XE_CC_AE, 0);"]
+        + list(hot_lines)
+        + ["uint8 *j_done = code_ptr();",
+           "x86_jmp_rel8(*this, 0);",
+           "{ intptr d = code_ptr() - (j_slow + 2); assert(d >= -128 && d <= 127); j_slow[1] = (uint8)d; }"]
+        + list(cold_lines)
+        + ["{ intptr d = code_ptr() - (j_done + 2); assert(d >= -128 && d <= 127); j_done[1] = (uint8)d; }"]
+    )
+    legacy = list(ea_lines) + list(cold_lines)
+    return "#if defined(__x86_64__) && defined(MEM_BULK)\n" + emit(*fast) + "#else\n" + emit(*legacy) + "#endif\n"
+
 MEM_READ = {
-    "u8": ("kpx_vm_read_1", None),
-    "s8": ("kpx_vm_read_1", "x86_movsx_r32_r8(*this, XE_T0, XE_RAX);"),
-    "u16": ("kpx_vm_read_2", None),
-    "s16": ("kpx_vm_read_2", "x86_movsx_r32_r16(*this, XE_T0, XE_RAX);"),
-    "u32": ("kpx_vm_read_4", None),
-    "s32": ("kpx_vm_read_4", None),
+    "u8":  ("kpx_vm_read_1", None,
+            ["x86_movzx_r32_m8_bi(*this, XE_T0, XE_VMBASE, XE_RAX);"]),
+    "s8":  ("kpx_vm_read_1", "x86_movsx_r32_r8(*this, XE_T0, XE_RAX);",
+            ["x86_movsx_r32_m8_bi(*this, XE_T0, XE_VMBASE, XE_RAX);"]),
+    "u16": ("kpx_vm_read_2", None,
+            ["x86_movzx_r32_m16_bi(*this, XE_T0, XE_VMBASE, XE_RAX);",
+             "x86_bswap_r32(*this, XE_T0);",
+             "x86_shift_imm(*this, 5, XE_T0, 16);"]),
+    "s16": ("kpx_vm_read_2", "x86_movsx_r32_r16(*this, XE_T0, XE_RAX);",
+            ["x86_movzx_r32_m16_bi(*this, XE_T0, XE_VMBASE, XE_RAX);",
+             "x86_bswap_r32(*this, XE_T0);",
+             "x86_shift_imm(*this, 7, XE_T0, 16);"]),
+    "u32": ("kpx_vm_read_4", None,
+            ["x86_mov_r32_m32_bi(*this, XE_T0, XE_VMBASE, XE_RAX);",
+             "x86_bswap_r32(*this, XE_T0);"]),
+    "s32": ("kpx_vm_read_4", None,
+            ["x86_mov_r32_m32_bi(*this, XE_T0, XE_VMBASE, XE_RAX);",
+             "x86_bswap_r32(*this, XE_T0);"]),
 }
-MEM_WRITE = {"8": "kpx_vm_write_1", "16": "kpx_vm_write_2", "32": "kpx_vm_write_4"}
+MEM_WRITE = {
+    "8":  ("kpx_vm_write_1",
+           ["x86_mov_m8_r8_bi(*this, XE_VMBASE, XE_RAX, XE_T0);"]),
+    "16": ("kpx_vm_write_2",
+           ["x86_mov_r32_r32(*this, XE_RCX, XE_T0);",
+            "x86_rol_r16_8(*this, XE_RCX);",
+            "x86_mov_m16_r16_bi(*this, XE_VMBASE, XE_RAX, XE_RCX);"]),
+    "32": ("kpx_vm_write_4",
+           ["x86_mov_r32_r32(*this, XE_RCX, XE_T0);",
+            "x86_bswap_r32(*this, XE_RCX);",
+            "x86_mov_m32_r32_bi(*this, XE_VMBASE, XE_RAX, XE_RCX);"]),
+}
 
 def mem(name):
     m = re.match(r"gen_op_load_(u8|s8|u16|s16|u32|s32)_T0_T1_(0|im|T2)$", name)
     if m:
-        helper, ext = MEM_READ[m.group(1)]
-        lines = _ea_eax(m.group(2))
-        lines.append("x86_call_1u(*this, (uintptr)&%s, XE_RAX);" % helper)
-        lines.append(ext if ext else "x86_mov_r32_r32(*this, XE_T0, XE_RAX);")
-        return emit(*lines)
+        helper, ext, hot = MEM_READ[m.group(1)]
+        cold = ["x86_call_1u(*this, (uintptr)&%s, XE_RAX);" % helper,
+                ext if ext else "x86_mov_r32_r32(*this, XE_T0, XE_RAX);"]
+        return _fastmem_x64(_ea_eax(m.group(2)), hot, cold)
     m = re.match(r"gen_op_store_(8|16|32)_T0_T1_(0|im|T2)$", name)
     if m:
-        helper = MEM_WRITE[m.group(1)]
-        lines = _ea_eax(m.group(2))
-        lines.append("x86_call_2uu(*this, (uintptr)&%s, XE_RAX, XE_T0);" % helper)
-        return emit(*lines)
+        helper, hot = MEM_WRITE[m.group(1)]
+        cold = ["x86_call_2uu(*this, (uintptr)&%s, XE_RAX, XE_T0);" % helper]
+        return _fastmem_x64(_ea_eax(m.group(2)), hot, cold)
     m = re.match(r"gen_op_(lmw|stmw)_T0_(im|\d+)$", name)
     if m:
         helper = "kpx_op_" + m.group(1)
@@ -507,27 +579,29 @@ def branches(name):
     m = re.match(r"gen_op_prep_branch_bo_([01x]{4})$", name)
     if m:
         b0, b1, b2, b3 = m.group(1)
+        if b0 == "0" and b2 != "0":
+            # Condition-only branch: T1 is already 0/1 from load_T1_crb*
+            if b1 == "1":
+                return ""
+            return emit("x86_alu_r32_imm(*this, 6, XE_T1, 1);")
         lines = []
         if b0 == "0":
-            # cond_ok = (T1 == (b1 == '1'))
             lines.append("x86_mov_r32_r32(*this, XE_RDX, XE_T1);")
             if b1 == "0":
                 lines.append("x86_alu_r32_imm(*this, 6, XE_RDX, 1);")
         if b2 == "0":
             # --CTR; ctr_ok = (CTR == 0) if b3 == '1' else (CTR != 0)
+            # Note: sub sets ZF and mov [CPU+ctr], eax preserves flags
             lines += [
+                "x86_xor_zero(*this, XE_RCX);",
                 "x86_mov_r32_m32(*this, XE_RAX, XE_CPU, (int32)kpx_jit_ctr_offset(cpu()));",
                 "x86_alu_r32_imm(*this, 5, XE_RAX, 1);",
                 "x86_mov_m32_r32(*this, XE_CPU, (int32)kpx_jit_ctr_offset(cpu()), XE_RAX);",
-                "x86_mov_r32_imm(*this, XE_RCX, 0);",
-                "x86_test_r32_r32(*this, XE_RAX, XE_RAX);",
                 "x86_setcc(*this, %s, XE_RCX);" % ("XE_CC_E" if b3 == "1" else "XE_CC_NE"),
             ]
         if b0 == "0" and b2 == "0":
             lines += ["x86_alu_r32_r32(*this, 4, XE_RDX, XE_RCX);",
                       "x86_mov_r32_r32(*this, XE_T1, XE_RDX);"]
-        elif b0 == "0":
-            lines.append("x86_mov_r32_r32(*this, XE_T1, XE_RDX);")
         elif b2 == "0":
             lines.append("x86_mov_r32_r32(*this, XE_T1, XE_RCX);")
         else:
@@ -588,15 +662,25 @@ def fp(name):
                     % (m.group(2), FREG[m.group(1)]))
     m = re.match(r"gen_op_load_(double|single)_FD_T1_(0|im|T2)$", name)
     if m:
-        helper = "kpx_vm_read_8" if m.group(1) == "double" else "kpx_fp_load_single"
+        if m.group(1) == "double":
+            hot = ["x86_mov_r64_m64_bi(*this, XE_RCX, XE_VMBASE, XE_RAX);",
+                   "x86_bswap_r64(*this, XE_RCX);",
+                   "x86_movq_xmm_r64(*this, XE_FD, XE_RCX);"]
+            cold = ["x86_call_u64_to_xmm(*this, (uintptr)&kpx_vm_read_8, XE_RAX, XE_FD);"]
+            return _fastmem_x64(_ea_eax(m.group(2)), hot, cold)
         lines = _ea_eax(m.group(2))
-        lines.append("x86_call_u64_to_xmm(*this, (uintptr)&%s, XE_RAX, XE_FD);" % helper)
+        lines.append("x86_call_u64_to_xmm(*this, (uintptr)&kpx_fp_load_single, XE_RAX, XE_FD);")
         return emit(*lines)
     m = re.match(r"gen_op_store_(double|single)_F0_T1_(0|im|T2)$", name)
     if m:
-        helper = "kpx_vm_write_8" if m.group(1) == "double" else "kpx_fp_store_single"
+        if m.group(1) == "double":
+            hot = ["x86_movq_r64_xmm(*this, XE_RCX, XE_F0);",
+                   "x86_bswap_r64(*this, XE_RCX);",
+                   "x86_mov_m64_r64_bi(*this, XE_VMBASE, XE_RAX, XE_RCX);"]
+            cold = ["x86_call_u32_xmm64(*this, (uintptr)&kpx_vm_write_8, XE_RAX, XE_F0);"]
+            return _fastmem_x64(_ea_eax(m.group(2)), hot, cold)
         lines = _ea_eax(m.group(2))
-        lines.append("x86_call_u32_xmm64(*this, (uintptr)&%s, XE_RAX, XE_F0);" % helper)
+        lines.append("x86_call_u32_xmm64(*this, (uintptr)&kpx_fp_store_single, XE_RAX, XE_F0);")
         return emit(*lines)
     m = re.match(r"gen_op_fmov_(FD|F[012])_(FD|F[012])$", name)
     if m:
@@ -631,14 +715,21 @@ def fp(name):
 
 # ------------------------------------------------------------------ AltiVec / SSE2
 
+def _store_xmm_to_vd(xmm):
+    return [
+        "#if defined(__x86_64__)",
+        "x86_movdqu_m_xmm(*this, XE_VD, 0, %d);" % xmm,
+        "#else",
+        "x86_load_vd(*this, XE_RAX);",
+        "x86_movdqu_m_xmm(*this, XE_RAX, 0, %d);" % xmm,
+        "#endif",
+    ]
+
 def _vec2_sse2(op_lines):
     lines = [
         "x86_movdqu_xmm_m(*this, 0, XE_T0, 0);",
         "x86_movdqu_xmm_m(*this, 1, XE_T1, 0);",
-    ] + list(op_lines) + [
-        "x86_load_vd(*this, XE_RAX);",
-        "x86_movdqu_m_xmm(*this, XE_RAX, 0, 0);",
-    ]
+    ] + list(op_lines) + _store_xmm_to_vd(0)
     return emit(*lines)
 
 SSE2_VEC2 = {
@@ -677,8 +768,13 @@ def vec(name):
     if m:
         vr_off = "(int32)kpx_jit_vr_offset(cpu(), %s)" % m.group(2)
         if m.group(1) == "VD":
-            return emit("x86_lea_p(*this, XE_RAX, XE_CPU, %s);" % vr_off,
-                        "x86_store_vd(*this, XE_RAX);")
+            return emit(
+                "#if defined(__x86_64__)",
+                "x86_lea_p(*this, XE_VD, XE_CPU, %s);" % vr_off,
+                "#else",
+                "x86_lea_p(*this, XE_RAX, XE_CPU, %s);" % vr_off,
+                "x86_store_vd(*this, XE_RAX);",
+                "#endif")
         dst = {"V0": "XE_T0", "V1": "XE_T1", "V2": "XE_T2"}[m.group(1)]
         return emit("x86_lea_p(*this, %s, XE_CPU, %s);" % (dst, vr_off))
     short = name[len("gen_op_"):]
@@ -691,8 +787,7 @@ def vec(name):
             "x86_sse_rr(*this, 0x59, 0, 1);",
             "x86_movdqu_xmm_m(*this, 2, XE_T1, 0);",
             "x86_sse_rr(*this, 0x58, 0, 2);",
-            "x86_load_vd(*this, XE_RAX);",
-            "x86_movdqu_m_xmm(*this, XE_RAX, 0, 0);")
+            *_store_xmm_to_vd(0))
     if name == "gen_op_vnmsubfp_VD_V0_V1_V2":
         # -(vA * vC - vB) = vB - vA * vC
         return emit(
@@ -701,16 +796,19 @@ def vec(name):
             "x86_sse_rr(*this, 0x59, 0, 1);",
             "x86_movdqu_xmm_m(*this, 2, XE_T1, 0);",
             "x86_sse_rr(*this, 0x5c, 2, 0);",
-            "x86_load_vd(*this, XE_RAX);",
-            "x86_movdqu_m_xmm(*this, XE_RAX, 0, 2);")
+            *_store_xmm_to_vd(2))
     if name == "gen_op_record_cr6_VD":
         # CR6 (bits 7..4): bit7 = all 1s (pmovmskb == 0xffff), bit5 = all 0s (pmovmskb == 0)
         return emit(
+            "#if defined(__x86_64__)",
+            "x86_movdqu_xmm_m(*this, 0, XE_VD, 0);",
+            "#else",
             "x86_load_vd(*this, XE_RAX);",
             "x86_movdqu_xmm_m(*this, 0, XE_RAX, 0);",
+            "#endif",
             "x86_pmovmskb(*this, XE_RDX, 0);",
-            "x86_mov_r32_imm(*this, XE_RAX, 0);",
-            "x86_mov_r32_imm(*this, XE_RCX, 0);",
+            "x86_xor_zero(*this, XE_RAX);",
+            "x86_xor_zero(*this, XE_RCX);",
             "x86_alu_r32_imm(*this, 7, XE_RDX, 0xffffu);",
             "x86_setcc(*this, XE_CC_E, XE_RAX);",
             "x86_shift_imm(*this, 4, XE_RAX, 7);",

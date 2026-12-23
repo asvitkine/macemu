@@ -56,6 +56,7 @@ enum {
 	XE_T1  = XE_R13,
 	XE_T2  = XE_R14,
 	XE_VD  = XE_R15,
+	XE_VMBASE = XE_RBX,
 #else
 	XE_CPU = XE_RBP,
 	XE_T0  = XE_RBX,
@@ -121,6 +122,21 @@ static inline void x86_modrm_disp(basic_jit_cache &c, int reg, int base, int32 d
 		if (b == 4) c.emit_8(0x24);
 		c.emit_32((uint32)disp);
 	}
+}
+
+// ModRM + SIB for [base + idx] (scale=1, disp=0; requires (base & 7) != 5 and idx != 4)
+static inline void x86_modrm_sib_bi(basic_jit_cache &c, int reg, int base, int idx)
+{
+	assert((base & 7) != 5 && (idx & 7) != 4);
+	c.emit_8((uint8)(((reg & 7) << 3) | 4));
+	c.emit_8((uint8)(((idx & 7) << 3) | (base & 7)));
+}
+
+static inline void x86_xor_zero(basic_jit_cache &c, int r)
+{
+	x86_rex(c, false, r, 0, r);
+	c.emit_8(0x31);
+	x86_modrm_rr(c, r, r);
 }
 
 // ---- Core integer & pointer moves ------------------------------------------
@@ -311,6 +327,105 @@ static inline void x86_bswap_r32(basic_jit_cache &c, int r)
 	c.emit_8(0x0f);
 	c.emit_8((uint8)(0xc8 | (r & 7)));
 }
+
+#if defined(__x86_64__)
+static inline void x86_bswap_r64(basic_jit_cache &c, int r)
+{
+	x86_rex(c, true, 0, 0, r);
+	c.emit_8(0x0f);
+	c.emit_8((uint8)(0xc8 | (r & 7)));
+}
+#endif
+
+static inline void x86_rol_r16_8(basic_jit_cache &c, int r)
+{
+	c.emit_8(0x66);
+	x86_rex(c, false, 0, 0, r);
+	c.emit_8(0xc1);
+	x86_modrm_rr(c, 0, r);
+	c.emit_8(8);
+}
+
+// Fastmem [base + idx] loads/stores (used on x86_64 under MEM_BULK)
+static inline void x86_movzx_r32_m8_bi(basic_jit_cache &c, int dst, int base, int idx)
+{
+	x86_rex(c, false, dst, idx, base);
+	c.emit_8(0x0f); c.emit_8(0xb6);
+	x86_modrm_sib_bi(c, dst, base, idx);
+}
+static inline void x86_movsx_r32_m8_bi(basic_jit_cache &c, int dst, int base, int idx)
+{
+	x86_rex(c, false, dst, idx, base);
+	c.emit_8(0x0f); c.emit_8(0xbe);
+	x86_modrm_sib_bi(c, dst, base, idx);
+}
+static inline void x86_movzx_r32_m16_bi(basic_jit_cache &c, int dst, int base, int idx)
+{
+	x86_rex(c, false, dst, idx, base);
+	c.emit_8(0x0f); c.emit_8(0xb7);
+	x86_modrm_sib_bi(c, dst, base, idx);
+}
+static inline void x86_mov_r32_m32_bi(basic_jit_cache &c, int dst, int base, int idx)
+{
+	x86_rex(c, false, dst, idx, base);
+	c.emit_8(0x8b);
+	x86_modrm_sib_bi(c, dst, base, idx);
+}
+static inline void x86_mov_m8_r8_bi(basic_jit_cache &c, int base, int idx, int src)
+{
+	x86_rex_byte(c, src, base); // idx is XE_RAX (0)
+	c.emit_8(0x88);
+	x86_modrm_sib_bi(c, src, base, idx);
+}
+static inline void x86_mov_m16_r16_bi(basic_jit_cache &c, int base, int idx, int src)
+{
+	c.emit_8(0x66);
+	x86_rex(c, false, src, idx, base);
+	c.emit_8(0x89);
+	x86_modrm_sib_bi(c, src, base, idx);
+}
+static inline void x86_mov_m32_r32_bi(basic_jit_cache &c, int base, int idx, int src)
+{
+	x86_rex(c, false, src, idx, base);
+	c.emit_8(0x89);
+	x86_modrm_sib_bi(c, src, base, idx);
+}
+#if defined(__x86_64__)
+static inline void x86_mov_r64_m64_bi(basic_jit_cache &c, int dst, int base, int idx)
+{
+	x86_rex(c, true, dst, idx, base);
+	c.emit_8(0x8b);
+	x86_modrm_sib_bi(c, dst, base, idx);
+}
+static inline void x86_mov_m64_r64_bi(basic_jit_cache &c, int base, int idx, int src)
+{
+	x86_rex(c, true, src, idx, base);
+	c.emit_8(0x89);
+	x86_modrm_sib_bi(c, src, base, idx);
+}
+#endif
+
+// Memory byte ops for XER.CA (setcc [base+disp], cmp byte [base+disp], imm8, cmc)
+static inline void x86_setcc_m8(basic_jit_cache &c, int cc, int base, int32 disp)
+{
+	x86_rex(c, false, 0, 0, base);
+	c.emit_8(0x0f); c.emit_8((uint8)(0x90 | cc));
+	x86_modrm_disp(c, 0, base, disp);
+}
+static inline void x86_cmp_m8_imm(basic_jit_cache &c, int base, int32 disp, uint8 imm)
+{
+	x86_rex(c, false, 0, 0, base);
+	c.emit_8(0x80);
+	x86_modrm_disp(c, 7, base, disp);
+	c.emit_8(imm);
+}
+static inline void x86_cmp_m32_r32(basic_jit_cache &c, int base, int32 disp, int r)
+{
+	x86_rex(c, false, r, 0, base);
+	c.emit_8(0x39);
+	x86_modrm_disp(c, r, base, disp);
+}
+static inline void x86_cmc(basic_jit_cache &c) { c.emit_8(0xf5); }
 
 static inline void x86_imul_r32_r32(basic_jit_cache &c, int dst, int src)
 {
