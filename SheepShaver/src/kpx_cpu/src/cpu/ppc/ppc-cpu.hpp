@@ -369,7 +369,7 @@ public:
 	unsigned long jit_vr_offset(int i) const
 		{ return (uintptr)&regs().vr[i] - (uintptr)this; }
 
-	// Public register access for the arm64 JIT helpers (arm64-helpers.cpp)
+	// Public register access for the JIT helpers (jit-helpers.cpp)
 	powerpc_xer_register & jit_xer() { return regs().xer; }
 	powerpc_registers & jit_regs() { return regs(); }
 #endif

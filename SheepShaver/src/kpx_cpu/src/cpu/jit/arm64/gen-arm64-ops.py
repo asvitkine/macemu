@@ -6,15 +6,12 @@ the scalar-integer compute core, memory, branches, and floating point);
 every other op keeps a loud abort stub, unreachable while the translate
 whitelist excludes it.
 """
+import argparse
 import os
 import re
 
-# Resolve the x86_64 declaration surface relative to this script so the
-# generator runs from any checkout location.
 _HERE = os.path.dirname(os.path.abspath(__file__))
-SRC = os.path.normpath(
-    os.path.join(_HERE, "..", "..", "..", "..", "..", "Unix", "dyngen_precompiled"))
-GEN_RE = re.compile(r"^DEFINE_GEN\((gen_op_[A-Za-z0-9_]+),void,\(([^)]*)\)\)")
+MANIFEST = os.path.normpath(os.path.join(_HERE, "..", "dyngen-ops-list.txt"))
 
 HEADER = """/*
  *  %s - hand-written arm64 backend ops
@@ -823,12 +820,24 @@ EXTRA_PPC_OPS += [
      "\temit_32(a64_str_q(0, A64_VD, 0));\n"),
 ]
 
-def convert(src_path, dst_path, dst_name, is_basic):
-    ops = []
-    with open(src_path) as f:
-        for line in f:
-            m = GEN_RE.match(line)
-            if m: ops.append((m.group(1), m.group(2)))
+def load_manifest(path):
+    sections = {"basic": [], "ppc": []}
+    cur = None
+    with open(path) as f:
+        for raw in f:
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            if line == "[basic]":
+                cur = "basic"
+            elif line == "[ppc]":
+                cur = "ppc"
+            elif cur is not None:
+                nm, args = line.split("|", 1)
+                sections[cur].append((nm, args))
+    return sections
+
+def convert(ops, dst_path, dst_name, is_basic):
     out = [HEADER % dst_name]
     if is_basic: out.append(CST)
     real = stub = 0
@@ -853,5 +862,12 @@ def convert(src_path, dst_path, dst_name, is_basic):
     extra = 0 if is_basic else len(EXTRA_PPC_OPS)
     print("%s: %d ops (%d real, %d stub, %d extra)" % (dst_name, len(ops), real, stub, extra))
 
-convert(SRC + "/basic-dyngen-ops-x86_64_macos.hpp", SRC + "/basic-dyngen-ops-arm64.hpp", "basic-dyngen-ops-arm64.hpp", True)
-convert(SRC + "/ppc-dyngen-ops-x86_64_macos.hpp", SRC + "/ppc-dyngen-ops-arm64.hpp", "ppc-dyngen-ops-arm64.hpp", False)
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser(description="Generate arm64 Kheperix dyngen ops headers.")
+    ap.add_argument("--outdir", default=".", help="Directory to write basic-dyngen-ops.hpp and ppc-dyngen-ops.hpp")
+    ap.add_argument("--manifest", default=MANIFEST, help="Path to dyngen-ops-list.txt")
+    args = ap.parse_args()
+    os.makedirs(args.outdir, exist_ok=True)
+    sections = load_manifest(args.manifest)
+    convert(sections["basic"], os.path.join(args.outdir, "basic-dyngen-ops.hpp"), "basic-dyngen-ops.hpp", True)
+    convert(sections["ppc"], os.path.join(args.outdir, "ppc-dyngen-ops.hpp"), "ppc-dyngen-ops.hpp", False)

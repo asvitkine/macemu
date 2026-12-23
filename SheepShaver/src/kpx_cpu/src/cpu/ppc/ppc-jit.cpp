@@ -140,20 +140,40 @@ bool powerpc_jit::initialize(void)
 #endif
 
 #if defined(__i386__) || defined(__x86_64__)
+		// vm_memory_operand() encodes VMBaseDiff as a 32-bit displacement and
+		// bypasses gZeroPage/gKernelData redirection (MEM_BULK). Only register
+		// direct x86/SSSE3 lvx/stvx when VMBaseDiff fits in int32 and MEM_BULK
+		// is not active; otherwise fall back to generic kpx_op_{load,store}_vect.
+		bool x86_vm_direct32 = true;
+#if defined(MEM_BULK)
+		x86_vm_direct32 = false;
+#elif !REAL_ADDRESSING && defined(__x86_64__)
+		x86_vm_direct32 = ((intptr)VMBaseDiff == (intptr)(int32)VMBaseDiff);
+#endif
 		// x86 optimized handlers
-		static const jit_info_t x86_vector[] = {
+		static const jit_info_t x86_vector_vscr[] = {
 #define DEFINE_OP(MNEMO, GEN_OP) \
 			{ PPC_I(MNEMO), (gen_handler_t)&powerpc_jit::gen_x86_##GEN_OP, }
 			DEFINE_OP(MTVSCR,	mtvscr),
-			DEFINE_OP(MFVSCR,	mfvscr),
+			DEFINE_OP(MFVSCR,	mfvscr)
+#undef DEFINE_OP
+		};
+		for (int i = 0; i < sizeof(x86_vector_vscr) / sizeof(x86_vector_vscr[0]); i++)
+			jit_info[x86_vector_vscr[i].mnemo] = &x86_vector_vscr[i];
+
+		static const jit_info_t x86_vector_mem[] = {
+#define DEFINE_OP(MNEMO, GEN_OP) \
+			{ PPC_I(MNEMO), (gen_handler_t)&powerpc_jit::gen_x86_##GEN_OP, }
 			DEFINE_OP(LVX,		lvx),
 			DEFINE_OP(LVXL,		lvx),
 			DEFINE_OP(STVX,		stvx),
 			DEFINE_OP(STVXL,	stvx)
 #undef DEFINE_OP
 		};
-		for (int i = 0; i < sizeof(x86_vector) / sizeof(x86_vector[0]); i++)
-			jit_info[x86_vector[i].mnemo] = &x86_vector[i];
+		if (x86_vm_direct32) {
+			for (int i = 0; i < sizeof(x86_vector_mem) / sizeof(x86_vector_mem[0]); i++)
+				jit_info[x86_vector_mem[i].mnemo] = &x86_vector_mem[i];
+		}
 
 		// MMX optimized handlers
 		static const jit_info_t mmx_vector[] = {
@@ -270,21 +290,35 @@ bool powerpc_jit::initialize(void)
 				jit_info[sse2_vector[i].mnemo] = &sse2_vector[i];
 		}
 
-		// SSSE3 optimized handlers
-		static const jit_info_t ssse3_vector[] = {
+		// SSSE3 optimized handlers (require 32-bit copy_data addresses for
+		// absolute mask operands; lvx/stvx also require x86_vm_direct32)
+		static const jit_info_t ssse3_vector_mem[] = {
 #define DEFINE_OP(MNEMO, GEN_OP) \
 			{ PPC_I(MNEMO), (gen_handler_t)&powerpc_jit::gen_ssse3_##GEN_OP, }
 			DEFINE_OP(LVX,		lvx),
 			DEFINE_OP(LVXL,		lvx),
 			DEFINE_OP(STVX,		stvx),
-			DEFINE_OP(STVXL,	stvx),
+			DEFINE_OP(STVXL,	stvx)
+#undef DEFINE_OP
+		};
+		static const jit_info_t ssse3_vector_perm[] = {
+#define DEFINE_OP(MNEMO, GEN_OP) \
+			{ PPC_I(MNEMO), (gen_handler_t)&powerpc_jit::gen_ssse3_##GEN_OP, }
 			DEFINE_OP(VPERM,	vperm)
 #undef DEFINE_OP
 		};
 
 		if (cpuinfo_check_ssse3()) {
-			for (int i = 0; i < sizeof(ssse3_vector) / sizeof(ssse3_vector[0]); i++)
-				jit_info[ssse3_vector[i].mnemo] = &ssse3_vector[i];
+			static const uint8 probe = 0;
+			bool data_is_32bit = ((uintptr)copy_data(&probe, 1) <= 0xffffffffULL);
+			if (data_is_32bit) {
+				if (x86_vm_direct32) {
+					for (int i = 0; i < sizeof(ssse3_vector_mem) / sizeof(ssse3_vector_mem[0]); i++)
+						jit_info[ssse3_vector_mem[i].mnemo] = &ssse3_vector_mem[i];
+				}
+				for (int i = 0; i < sizeof(ssse3_vector_perm) / sizeof(ssse3_vector_perm[0]); i++)
+					jit_info[ssse3_vector_perm[i].mnemo] = &ssse3_vector_perm[i];
+			}
 		}
 #endif
 	}

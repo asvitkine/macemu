@@ -228,14 +228,6 @@ bool jit_wx_selftest(void)
 
 #endif
 
-#if defined(__aarch64__)
-extern "C" void kpx_jit_unimplemented_op(const char *name)
-{
-	fprintf(stderr, "FATAL: JIT backend reached unimplemented op %s\n", name);
-	abort();
-}
-#endif
-
 #if ENABLE_DYNGEN
 
 #include "cpu/jit/jit-cache.hpp"

@@ -1589,131 +1589,43 @@ if [[ "x$EMULATED_PPC" = "xyes" ]]; then
   CPPFLAGS="$CPPFLAGS -I../kpx_cpu/include -I../kpx_cpu/src"
 
   dnl Enable JIT compiler, if possible
+  DYNGEN_GEN=""
   if [[ "x$WANT_JIT" = "xyes" ]]; then
-    ac_cv_use_dyngen_precompiled=no
-    AC_CACHE_CHECK([whether dyngen can be used],
+    AC_PATH_PROGS(PYTHON3, [python3 python])
+    AC_CACHE_CHECK([whether JIT code generator can be used],
       ac_cv_use_dyngen, [
+      ac_cv_use_dyngen=no
       case $host_cpu:$ac_cv_object_format in
-      powerpc:elf)
-        ac_cv_use_dyngen=yes
-        ;;
-      x86_64:elf)
-        ac_cv_use_dyngen=yes
-        ;;
-      i?86:elf)
-        ac_cv_use_dyngen=yes
-        ;;
-      mips:elf)
-        ac_cv_use_dyngen=yes
-        ;;
-      powerpc:mach)
-        ac_cv_use_dyngen=yes
-        ;;
-      x86_64:mach)
-        ac_cv_use_dyngen=yes
-        ;;
-      i?86:mach)
-        ac_cv_use_dyngen=yes
+      x86_64:elf|x86_64:mach|i?86:elf|i?86:mach)
+        if [[ -n "$PYTHON3" ]]; then
+          ac_cv_use_dyngen=yes
+        fi
         ;;
       aarch64:mach|arm64:mach|arm:mach|aarch64:elf|arm64:elf)
-        ac_cv_use_dyngen=yes
-        ac_cv_use_dyngen_precompiled=yes
-        ;;
-      *:*)
-        ac_cv_use_dyngen=no
+        if [[ -n "$PYTHON3" ]]; then
+          ac_cv_use_dyngen=yes
+        fi
         ;;
       esac
-      dnl Check for a suitable synthetic opcodes compiler (icc is faking itself as gcc 3.2.2)
-      if [[ "x$ac_cv_use_dyngen_precompiled" != "xyes" -a -z "$DYNGEN_CC" ]]; then
-        if [[ "x$HAVE_GCC27" = "xyes" -a "x$HAVE_GCC40" = "xno" -a "x$HAVE_ICC" = "xno" ]]; then
-          DYNGEN_CC=$CXX
-        elif command -v g++ >/dev/null; then
-          vers=`g++ -dumpversion`
-          version() { echo "$@" | awk -F. '{ printf("%d%03d%03d%03d\n", $1,$2,$3,$4); }'; }
-          if [[ $(version $vers) -ge $(version "2.7.0") ]] && [[ $(version $vers) -lt $(version "4.0.0") ]]; then
-            DYNGEN_CC="$gxx"
-          fi
-        fi
-      fi
-      if [[ -z "$DYNGEN_CC" -o "x$DYNGEN_CC" = "xprecompiled" ]]; then
-        case $host_cpu in
-          i?86)
-            ac_cv_use_dyngen_precompiled=yes
-            ;;
-          x86_64)
-            ac_cv_use_dyngen_precompiled=yes
-            ;;
-          aarch64|arm64)
-            ac_cv_use_dyngen_precompiled=yes
-            ;;
-          arm)
-            if [[ "x$ac_cv_object_format" = "xmach" ]]; then
-              ac_cv_use_dyngen_precompiled=yes
-            else
-              ac_cv_use_dyngen=no
-            fi
-            ;;
-          *)
-            ac_cv_use_dyngen=no
-            ;;
-        esac
-      fi
-      if [[ "x$ac_cv_use_dyngen_precompiled" = "xyes" ]]; then DYNGEN_CC=precompiled; fi
     ])
     if [[ "x$ac_cv_use_dyngen" = "xyes" ]]; then
       case $host_cpu in
-      i?86)
-        DYNGEN_OP_FLAGS="-fomit-frame-pointer"
+      x86_64|i?86)
+        DYNGEN_GEN="\$(kpxsrcdir)/cpu/jit/x86/gen-x86-ops.py"
         ;;
-      mips)
-        DYNGEN_OP_FLAGS="-fno-delayed-branch -mno-abicalls"
-        ;;
-      powerpc)
-        if [[ "x$ac_cv_object_format" = "xmach" ]]; then
-          DYNGEN_OP_FLAGS="-mdynamic-no-pic"
-        fi
+      aarch64|arm64|arm)
+        DYNGEN_GEN="\$(kpxsrcdir)/cpu/jit/arm64/gen-arm64-ops.py"
         ;;
       esac
-      have_dyngen_gcc3=no
-      if [[ "$DYNGEN_CC" != "precompiled" ]]; then
-        case "x`$DYNGEN_CC -dumpversion`" in
-        x[12].*) ;;
-        x*) have_dyngen_gcc3=yes ;;
-        esac
-      else
-        case "x`$CXX -dumpversion`" in
-        x[12].*) ;;
-        x*) have_dyngen_gcc3=yes ;;
-        esac
-      fi
-      if [[ "x$have_dyngen_gcc3" = "xyes" ]]; then
-        DYNGEN_OP_FLAGS="$DYNGEN_OP_FLAGS -fno-align-functions -fno-stack-protector"
-      else
-        DYNGEN_OP_FLAGS="$DYNGEN_OP_FLAGS -malign-functions=0"
-      fi
-      DYNGEN_OP_FLAGS="$DYNGEN_OP_FLAGS -finline-functions -finline-limit=10000 -fno-exceptions -g0"
-      if [[ "x$have_dyngen_gcc3" = "xyes" ]]; then
-        DYNGEN_OP_FLAGS="$DYNGEN_OP_FLAGS -fno-reorder-blocks -fno-optimize-sibling-calls -fno-reorder-blocks-and-partition"
-      fi
-      if [[ "x$DYNGEN_CC" != "x$CXX" ]]; then
-        DYNGEN_CFLAGS="-O2 $CFLAGS"
-        DYNGEN_CXXFLAGS="-O2 $CXXFLAGS"
-      else
-        DYNGEN_CFLAGS="\$(CFLAGS)"
-        DYNGEN_CXXFLAGS="\$(CXXFLAGS)"
-      fi
     else
       WANT_JIT=no
     fi
     AC_TRANSLATE_DEFINE(ENABLE_DYNGEN, $ac_cv_use_dyngen, [Define to enable dyngen engine])
     if [[ "x$WANT_JIT" = "xyes" ]]; then
-      DYNGENSRCS="\
-        ../kpx_cpu/src/cpu/jit/dyngen.c \
-        ../kpx_cpu/src/cpu/jit/cxxdemangle.cpp"
       CPUSRCS="\
         ../kpx_cpu/src/cpu/jit/jit-cache.cpp \
         ../kpx_cpu/src/cpu/jit/basic-dyngen.cpp \
-        ../kpx_cpu/src/cpu/jit/arm64/arm64-helpers.cpp \
+        ../kpx_cpu/src/cpu/jit/jit-helpers.cpp \
         ../kpx_cpu/src/cpu/ppc/ppc-dyngen.cpp \
         ../kpx_cpu/src/cpu/ppc/ppc-jit.cpp $CPUSRCS"
     fi
@@ -1761,13 +1673,9 @@ AC_TRANSLATE_DEFINE(HAVE_LINKER_SCRIPT, "$ac_cv_linker_script_works",
 
 dnl Generate Makefile.
 AC_SUBST(PERL)
+AC_SUBST(PYTHON3)
 AC_SUBST(USE_DYNGEN, [$ac_cv_use_dyngen])
-AC_SUBST(USE_DYNGEN_PRECOMPILED, [$ac_cv_use_dyngen_precompiled])
-AC_SUBST(DYNGENSRCS)
-AC_SUBST(DYNGEN_CC)
-AC_SUBST(DYNGEN_CFLAGS)
-AC_SUBST(DYNGEN_CXXFLAGS)
-AC_SUBST(DYNGEN_OP_FLAGS)
+AC_SUBST(DYNGEN_GEN)
 AC_SUBST(SYSSRCS)
 AC_SUBST(GFXACCEL_SRCS)
 AC_SUBST(CPUSRCS)

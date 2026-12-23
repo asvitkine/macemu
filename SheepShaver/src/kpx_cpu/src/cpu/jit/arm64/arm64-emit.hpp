@@ -24,6 +24,7 @@
 #define ARM64_EMIT_H
 
 #include <assert.h>
+#include "cpu/jit/jit-helpers.hpp"
 
 /*
  *  Register plan (see dyngen-target-exec.h): x19 = CPU, x20/x21/x22 =
@@ -37,67 +38,6 @@
  *  All emitters write through basic_jit_cache::emit_32 to the RW shadow of
  *  the MAP_JIT region; code_ptr() values stay execute-view addresses.
  */
-
-// Gen-time services provided by the C++ side of the engine
-extern "C" void kpx_jit_unimplemented_op(const char *name);
-extern "C" void *kpx_jit_jump_next(void *cpu, void *bi);
-extern "C" uintptr kpx_vm_base(void);	// VMBaseDiff (0 when not MEM_BULK)
-extern "C" unsigned long kpx_jit_pc_offset(void *cpu);
-extern "C" unsigned long kpx_jit_spcflags_offset(void *cpu);
-extern "C" unsigned long kpx_jit_gpr_offset(void *cpu, int i);
-extern "C" unsigned long kpx_jit_cr_offset(void *cpu);
-extern "C" unsigned long kpx_jit_xer_offset(void *cpu);
-extern "C" unsigned long kpx_jit_lr_offset(void *cpu);
-extern "C" unsigned long kpx_jit_ctr_offset(void *cpu);
-extern "C" unsigned long kpx_jit_vrsave_offset(void *cpu);
-extern "C" unsigned long kpx_jit_vscr_offset(void *cpu);
-extern "C" void kpx_op_spcflags_init(void *cpu, uint32 v);
-extern "C" void kpx_op_spcflags_set(void *cpu, uint32 v);
-extern "C" void kpx_op_spcflags_clear(void *cpu, uint32 v);
-
-// Runtime helpers called by generated code (arm64-helpers.cpp). Only their
-// addresses are taken here, so a forward declaration of powerpc_cpu suffices.
-class powerpc_cpu;
-extern "C" {
-uint32 kpx_op_addo(powerpc_cpu*,uint32,uint32);   uint32 kpx_op_addc(powerpc_cpu*,uint32,uint32);
-uint32 kpx_op_addco(powerpc_cpu*,uint32,uint32);  uint32 kpx_op_adde(powerpc_cpu*,uint32,uint32);
-uint32 kpx_op_addeo(powerpc_cpu*,uint32,uint32);  uint32 kpx_op_addc_im(powerpc_cpu*,uint32,uint32);
-uint32 kpx_op_addme(powerpc_cpu*,uint32);         uint32 kpx_op_addmeo(powerpc_cpu*,uint32);
-uint32 kpx_op_addze(powerpc_cpu*,uint32);         uint32 kpx_op_addzeo(powerpc_cpu*,uint32);
-uint32 kpx_op_subfo(powerpc_cpu*,uint32,uint32);  uint32 kpx_op_subfc(powerpc_cpu*,uint32,uint32);
-uint32 kpx_op_subfco(powerpc_cpu*,uint32,uint32); uint32 kpx_op_subfc_im(powerpc_cpu*,uint32,uint32);
-uint32 kpx_op_subfe(powerpc_cpu*,uint32,uint32);  uint32 kpx_op_subfeo(powerpc_cpu*,uint32,uint32);
-uint32 kpx_op_subfme(powerpc_cpu*,uint32);        uint32 kpx_op_subfmeo(powerpc_cpu*,uint32);
-uint32 kpx_op_subfze(powerpc_cpu*,uint32);        uint32 kpx_op_subfzeo(powerpc_cpu*,uint32);
-uint32 kpx_op_nego(powerpc_cpu*,uint32);          uint32 kpx_op_mullwo(powerpc_cpu*,uint32,uint32);
-uint32 kpx_op_divw(powerpc_cpu*,uint32,uint32);   uint32 kpx_op_divwo(powerpc_cpu*,uint32,uint32);
-uint32 kpx_op_divwu(powerpc_cpu*,uint32,uint32);  uint32 kpx_op_divwuo(powerpc_cpu*,uint32,uint32);
-uint32 kpx_op_sraw(powerpc_cpu*,uint32,uint32);   uint32 kpx_op_srawi(powerpc_cpu*,uint32,uint32);
-uint32 kpx_op_load_xer(powerpc_cpu*);             void   kpx_op_store_xer(powerpc_cpu*,uint32);
-uint32 kpx_vm_read_1(uint32);                     void   kpx_vm_write_1(uint32,uint32);
-uint32 kpx_vm_read_2(uint32);                     void   kpx_vm_write_2(uint32,uint32);
-uint32 kpx_vm_read_4(uint32);                     void   kpx_vm_write_4(uint32,uint32);
-uint64 kpx_vm_read_8(uint32);                     void   kpx_vm_write_8(uint32,uint64);
-void   kpx_op_lmw(powerpc_cpu*,uint32,uint32);    void   kpx_op_stmw(powerpc_cpu*,uint32,uint32);
-uint32 kpx_op_lwarx(powerpc_cpu*,uint32);         void   kpx_op_stwcx(powerpc_cpu*,uint32,uint32);
-void   kpx_op_dcbz(uint32);
-uint64 kpx_fp_load_single(uint32);                void   kpx_fp_store_single(uint32,uint64);
-double kpx_fp_fadd(powerpc_cpu*,double,double);   double kpx_fp_fadds(powerpc_cpu*,double,double);
-double kpx_fp_fsub(powerpc_cpu*,double,double);   double kpx_fp_fsubs(powerpc_cpu*,double,double);
-double kpx_fp_fmul(powerpc_cpu*,double,double);   double kpx_fp_fmuls(powerpc_cpu*,double,double);
-double kpx_fp_fdiv(powerpc_cpu*,double,double);   double kpx_fp_fdivs(powerpc_cpu*,double,double);
-double kpx_fp_fmadd(powerpc_cpu*,double,double,double);   double kpx_fp_fmadds(powerpc_cpu*,double,double,double);
-double kpx_fp_fmsub(powerpc_cpu*,double,double,double);   double kpx_fp_fmsubs(powerpc_cpu*,double,double,double);
-double kpx_fp_fnmadd(powerpc_cpu*,double,double,double);  double kpx_fp_fnmadds(powerpc_cpu*,double,double,double);
-double kpx_fp_fnmsub(powerpc_cpu*,double,double,double);  double kpx_fp_fnmsubs(powerpc_cpu*,double,double,double);
-unsigned long kpx_jit_fpr_offset(void *cpu, int i);
-unsigned long kpx_jit_fpscr_offset(void *cpu);
-unsigned long kpx_jit_vr_offset(void *cpu, int i);
-void kpx_op_load_vect(void *cpu, void *vr, uint32 ea);
-void kpx_op_store_vect(void *cpu, void *vr, uint32 ea);
-void kpx_op_load_word_vect(void *cpu, void *vr, uint32 ea);
-void kpx_op_store_word_vect(void *cpu, void *vr, uint32 ea);
-}
 
 enum {
 	A64_X9 = 9, A64_X10 = 10, A64_X11 = 11,	// intra-op scratch (caller-saved, no live-across)
@@ -277,7 +217,7 @@ static inline uint32 a64_neon_dup_gen_s(int d,int wn){ return 0x4e040c00|(wn<<5)
 static inline uint32 a64_neon_movi_b(int d,uint32 imm8)
 	{ assert(imm8 <= 0xff); return 0x4f00e400|(((imm8>>5)&7)<<16)|((imm8&0x1f)<<5)|d; }
 // tbl with a two-register table {Vn, Vn+1}
-static inline uint32 a64_neon_tbl2(int d,int n,int m){ return 0x4e002000|(m<<16)|(1<<13)|(n<<5)|d; }
+static inline uint32 a64_neon_tbl2(int d,int n,int m){ return 0x4e002000|(m<<16)|(n<<5)|d; }
 // rev32 .16b: byte-reverse within each 32-bit element (guest<->host vector layout)
 static inline uint32 a64_neon_rev32_b(int d,int n){ return 0x6e200800|(n<<5)|d; }
 // X-form add (pointer arithmetic for VR addresses)
@@ -298,10 +238,8 @@ static inline uint32 a64_rev_x(int d,int n){ return 0xdac00c00|(n<<5)|d; }  // R
 // compare / conditional-select (W-form). cond codes: EQ0 NE1 CS/HS2 CC/LO3 HI8 LS9 GE10 LT11 GT12 LE13
 static inline uint32 a64_cmp_reg(int n,int m){ return 0x6b00001f|(m<<16)|(n<<5); }           // SUBS ZR,Rn,Rm
 static inline uint32 a64_cmp_imm(int n,uint32 imm){ return 0x7100001f|((imm&0xfff)<<10)|(n<<5); }
-static inline uint32 a64_tst_imm_bit31(int n){ return 0x7200001f|(0<<16)|(0<<10)|(n<<5); }   // placeholder, unused
 static inline uint32 a64_cset(int d,int cond){ int inv=cond^1; return 0x1a9f07e0|(inv<<12)|d; } // CSINC d,ZR,ZR,!cond
 static inline uint32 a64_csel(int d,int n,int m,int cond){ return 0x1a800000|(m<<16)|(cond<<12)|(n<<5)|d; }
-static inline uint32 a64_ands_imm31(int n){ return 0; }  // unused placeholder
 
 static inline uint32 a64_b(intptr rel)
 	{ assert((rel & 3) == 0 && rel >= -(intptr)0x8000000 && rel < (intptr)0x8000000);

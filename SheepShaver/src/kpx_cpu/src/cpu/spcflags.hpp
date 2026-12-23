@@ -21,9 +21,7 @@
 #ifndef SPCFLAGS_H
 #define SPCFLAGS_H
 
-#if defined(__aarch64__)
 #include <atomic>
-#endif
 
 /**
  *		Basic special flags
@@ -37,15 +35,16 @@ enum {
 	SPCFLAG_JIT_EXEC_RETURN			= 1 << 4,	// Return from compiled code
 };
 
-#if defined(__aarch64__)
-// On arm64, JIT code reads mask lock-free and calls atomic C helpers for
-// set/clear/init; std::atomic<uint32> keeps updates race-free across the
-// tick/interrupt and CPU threads. Non-arm64 targets keep the original
-// { uint32 mask; spinlock_t lock; } layout required by precompiled x86/x86_64
-// dyngen ops.
+// Flags are set from other threads (e.g. the 60 Hz tick thread triggering
+// an interrupt) while the CPU thread tests and clears them, so updates use
+// atomic read-modify-writes. JIT code reads mask lock-free and calls atomic
+// C helpers (kpx_op_spcflags_{init,set,clear}) for writes.
 class basic_spcflags
 {
 	std::atomic<uint32> mask;
+	static_assert(sizeof(std::atomic<uint32>) == sizeof(uint32) &&
+	              alignof(std::atomic<uint32>) == alignof(uint32),
+	              "JIT backend expects 32-bit lock-free spcflags layout");
 
 public:
 
@@ -73,38 +72,5 @@ public:
 	void clear(uint32 v)
 		{ mask.fetch_and(~v, std::memory_order_acq_rel); }
 };
-#else
-class basic_spcflags
-{
-	uint32 mask;
-	spinlock_t lock;
-
-public:
-
-	basic_spcflags()
-		{ init(); }
-
-	void init()
-		{ mask = 0; lock = SPIN_LOCK_UNLOCKED; }
-
-	bool empty() const
-		{ return (mask == 0); }
-
-	bool test(uint32 v) const
-		{ return (mask & v); }
-
-	void init(uint32 v)
-		{ spin_lock(&lock); mask = v; spin_unlock(&lock); }
-
-	uint32 get() const
-		{ return mask; }
-
-	void set(uint32 v)
-		{ spin_lock(&lock); mask |= v; spin_unlock(&lock); }
-
-	void clear(uint32 v)
-		{ spin_lock(&lock); mask &= ~v; spin_unlock(&lock); }
-};
-#endif
 
 #endif /* SPCFLAGS_H */

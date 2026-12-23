@@ -13,6 +13,10 @@ LDFLAGS = @LDFLAGS@
 LIBS = @LIBS@
 EXEEXT = @EXEEXT@
 OS_DEFINES = @OS_DEFINES@
+PERL = @PERL@
+USE_PPC_JIT = @USE_PPC_JIT@
+PYTHON3 = @PYTHON3@
+DYNGEN_GEN = @DYNGEN_GEN@
 
 B2_SRC = ../../../BasiliskII/src
 SS_SRC = ../../../SheepShaver/src
@@ -31,7 +35,6 @@ IMGUI_INC   = -I$(B2_SRC)/third_party/imgui -I$(B2_SRC)/third_party/imgui/backen
 COMMON_INC = -I$(CH_SRC)/include_shared -I$(CH_SRC)/include -I. -I$(B2_SRC)/include -I$(B2_SRC)/Unix $(SHARED_INC) $(IMGUI_INC)
 B2_INC     = -I$(CH_SRC)/include_shared -I. -I$(B2_SRC)/include -I$(B2_SRC)/Unix -I$(B2_SRC)/uae_cpu $(SHARED_INC)
 SS_INC     = -I$(CH_SRC)/include_shared -I. -I$(SS_SRC)/include -I$(SS_SRC)/Unix \
-	-I$(SS_SRC)/Unix/dyngen_precompiled \
 	-I$(SS_SRC)/kpx_cpu/include -I$(SS_SRC)/kpx_cpu/src \
 	-I$(SS_SRC)/gfxaccel -I$(SS_SRC)/gfxaccel/include -I$(SS_SRC)/gfxaccel/gl \
 	-I$(B2_SRC)/include $(SHARED_INC)
@@ -178,15 +181,29 @@ $(OBJ_SS)/%.o: $(SS_SRC)/kpx_cpu/%.cpp | $(OBJ_SS) ; $(COMPILE_SS_CXX)
 $(OBJ_SS)/%.o: $(SS_SRC)/kpx_cpu/%.c | $(OBJ_SS) ; $(COMPILE_SS_CC)
 $(OBJ_SS)/%.o: $(SS_SRC)/kpx_cpu/src/mathlib/%.cpp | $(OBJ_SS) ; $(COMPILE_SS_CXX)
 $(OBJ_SS)/%.o: $(SS_SRC)/kpx_cpu/src/cpu/jit/%.cpp | $(OBJ_SS) ; $(COMPILE_SS_CXX)
-$(OBJ_SS)/%.o: $(SS_SRC)/kpx_cpu/src/cpu/jit/arm64/%.cpp | $(OBJ_SS) ; $(COMPILE_SS_CXX)
 $(OBJ_SS)/%.o: $(SS_SRC)/kpx_cpu/src/cpu/ppc/%.cpp | $(OBJ_SS) ; $(COMPILE_SS_CXX)
 $(OBJ_SS)/%.o: $(SS_SRC)/kpx_cpu/src/utils/%.cpp | $(OBJ_SS) ; $(COMPILE_SS_CXX)
 $(OBJ_SS)/gfx_%.o: $(SS_SRC)/gfxaccel/%.cpp | $(OBJ_SS) ; $(COMPILE_SS_CXX)
 $(OBJ_SS)/gfx_%.o: $(SS_SRC)/gfxaccel/gl/%.cpp | $(OBJ_SS) ; $(COMPILE_SS_CXX)
 $(OBJ_SS)/gfx_%.o: $(SS_SRC)/gfxaccel/sdl/%.cpp | $(OBJ_SS) ; $(COMPILE_SS_CXX)
 
+ifeq ($(USE_PPC_JIT),yes)
+DYNGENDEPS = basic-dyngen-ops.hpp ppc-dyngen-ops.hpp
+DYNGEN_MANIFEST = $(SS_SRC)/kpx_cpu/src/cpu/jit/dyngen-ops-list.txt
+basic-dyngen-ops.hpp: $(DYNGEN_GEN) $(DYNGEN_MANIFEST)
+	$(PYTHON3) $(DYNGEN_GEN) --outdir .
+ppc-dyngen-ops.hpp: basic-dyngen-ops.hpp
+	@test -f $@ || $(PYTHON3) $(DYNGEN_GEN) --outdir .
+$(OBJ_SS)/basic-dyngen.o $(OBJ_SS)/ppc-dyngen.o $(OBJ_SS)/sheepshaver_glue.o $(OBJ_SS)/ppc-cpu.o $(OBJ_SS)/ppc-decode.o $(OBJ_SS)/ppc-translate.o $(OBJ_SS)/ppc-jit.o $(OBJ_SS)/jit-helpers.o: basic-dyngen-ops.hpp ppc-dyngen-ops.hpp
+endif
+
+GENEXECPL = $(SS_SRC)/kpx_cpu/src/cpu/ppc/genexec.pl
+ppc-execute-impl.cpp: $(SS_SRC)/kpx_cpu/src/cpu/ppc/ppc-decode.cpp $(GENEXECPL) $(DYNGENDEPS)
+	$(CXX) -E $(CPPFLAGS) $(SS_INC) $(SS_DEFS) -DGENEXEC $< | $(PERL) $(GENEXECPL) > $@
+$(OBJ_SS)/ppc-execute.o: ppc-execute-impl.cpp
+
 clean:
-	rm -rf $(APP) libchameleon_common.a libchameleon_b2.a libchameleon_ss.a $(OBJ_COMMON) $(OBJ_B2) $(OBJ_SS) cpudefs.cpp cpuemu.cpp cpuemu_nf.cpp cpustbl.cpp cpustbl_nf.cpp cputbl.h
+	rm -rf $(APP) libchameleon_common.a libchameleon_b2.a libchameleon_ss.a $(OBJ_COMMON) $(OBJ_B2) $(OBJ_SS) cpudefs.cpp cpuemu.cpp cpuemu_nf.cpp cpustbl.cpp cpustbl_nf.cpp cputbl.h basic-dyngen-ops.hpp ppc-dyngen-ops.hpp ppc-execute-impl.cpp
 
 distclean: clean
 	rm -rf autom4te.cache Makefile config.cache config.log config.status config.h

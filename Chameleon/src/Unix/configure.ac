@@ -250,19 +250,39 @@ AC_SUBST(IMGUI_SDL_SRCS)
 AC_SUBST(SANDBOX_SRCS)
 AC_SUBST(PLAT_COMMON_SRCS)
 
-dnl PPC JIT (precompiled dyngen) for SheepShaver core
+dnl PPC JIT (build-time Python codegen) and ppc-execute-impl.cpp (perl) for SheepShaver core
+AC_PATH_PROG(PERL, perl)
+if test -z "$PERL"; then
+  AC_MSG_ERROR([perl is required to generate ppc-execute-impl.cpp.])
+fi
+AC_SUBST(PERL)
+AC_PATH_PROGS(PYTHON3, [python3 python])
 USE_PPC_JIT=no
+DYNGEN_GEN=""
 SS_JIT_SRCS=""
 SS_JIT_DEFS=""
 COMMON_JIT_DEFS=""
 case "$OS_TYPE:$target_cpu" in
-  darwin:arm|darwin:arm64|darwin:aarch64|linux:aarch64|linux:arm64|*:x86_64|*:amd64|*:i?86)
+  darwin:arm|darwin:arm64|darwin:aarch64|linux:aarch64|linux:arm64)
     USE_PPC_JIT=yes
-    SS_JIT_SRCS="jit-cache.cpp basic-dyngen.cpp arm64-helpers.cpp ppc-dyngen.cpp ppc-jit.cpp"
-    SS_JIT_DEFS="-DENABLE_DYNGEN=1 -DUSE_PPC_JIT=1"
-    COMMON_JIT_DEFS="-DUSE_PPC_JIT=1"
+    DYNGEN_GEN='$(SS_SRC)/kpx_cpu/src/cpu/jit/arm64/gen-arm64-ops.py'
+    ;;
+  *:x86_64|*:amd64|*:i?86)
+    USE_PPC_JIT=yes
+    DYNGEN_GEN='$(SS_SRC)/kpx_cpu/src/cpu/jit/x86/gen-x86-ops.py'
     ;;
 esac
+if test "$USE_PPC_JIT" = "yes"; then
+  if test -z "$PYTHON3"; then
+    AC_MSG_ERROR([python3 is required to generate PPC JIT ops.])
+  fi
+  SS_JIT_SRCS="jit-cache.cpp basic-dyngen.cpp jit-helpers.cpp ppc-dyngen.cpp ppc-jit.cpp"
+  SS_JIT_DEFS="-DENABLE_DYNGEN=1 -DUSE_PPC_JIT=1"
+  COMMON_JIT_DEFS="-DUSE_PPC_JIT=1"
+fi
+AC_SUBST(USE_PPC_JIT)
+AC_SUBST(PYTHON3)
+AC_SUBST(DYNGEN_GEN)
 AC_SUBST(SS_JIT_SRCS)
 AC_SUBST(SS_JIT_DEFS)
 AC_SUBST(COMMON_JIT_DEFS)

@@ -1,10 +1,9 @@
 /*
- *  arm64-helpers.cpp - C helpers called by JIT-generated arm64 code
+ *  jit-helpers.cpp - Arch-independent C helpers called by generated JIT code
  *
  *  XER carry/overflow arithmetic, divides and XER packing are transcribed
  *  from the interpreter (ppc-execute.hpp do_execute_addition/subtract,
- *  ppc-registers.hpp XER accessors). Generated code passes T0/T1 (w20/w21)
- *  as C arguments; XER is reached through the CPU pointer (x19).
+ *  ppc-registers.hpp XER accessors).
  *
  *  PocketShaver arm64 JIT backend (C) 2026 Sierra Burkhart
  *  Kheperix (C) 2003-2005 Gwenole Beauchesne
@@ -17,7 +16,7 @@
 
 #include "sysdeps.h"
 
-#if ENABLE_DYNGEN && defined(__aarch64__)
+#if ENABLE_DYNGEN
 
 #include <math.h>
 #include "cpu/ppc/ppc-cpu.hpp"
@@ -392,6 +391,12 @@ void kpx_op_spcflags_clear(void *cpu, uint32 v)
 	((powerpc_cpu *)cpu)->jit_regs().spcflags.clear(v);
 }
 
+void kpx_jit_unimplemented_op(const char *name)
+{
+	fprintf(stderr, "FATAL: JIT backend reached unimplemented op %s\n", name);
+	abort();
+}
+
 } // extern "C"
 
-#endif // ENABLE_DYNGEN && __aarch64__
+#endif // ENABLE_DYNGEN

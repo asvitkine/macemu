@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Verify the SheepShaver PPC-to-ARM64 JIT backend.
+"""Verify the SheepShaver build-time PPC JIT backends (ARM64 and x86).
 
-1. On all hosts: verifies that gen-arm64-ops.py reproduces the committed
-   basic-dyngen-ops-arm64.hpp and ppc-dyngen-ops-arm64.hpp with zero stubs.
-2. On arm64/aarch64 hosts: compiles and executes a lockstep differential test
-   harness comparing the Kheperix ARM64 JIT against the interpreter across
-   integer, carry/XER, shift/rotate, branch/loop chaining, memory, FP, and
-   AltiVec/NEON instructions, plus the W^X code-memory self-test.
+1. On all hosts: verifies that both gen-arm64-ops.py and gen-x86-ops.py
+   generate basic-dyngen-ops.hpp and ppc-dyngen-ops.hpp from dyngen-ops-list.txt
+   with zero stubs.
+2. On arm64/aarch64 and x86_64/amd64 hosts (plus x86_64 via Rosetta 2 on macOS
+   arm64 when available): compiles and executes a lockstep differential test
+   harness comparing the Kheperix JIT against the interpreter across integer,
+   carry/XER, shift/rotate, branch/loop chaining, memory, FP, and AltiVec
+   instructions, plus the W^X code-memory self-test.
 """
 import os
 import platform
@@ -19,7 +21,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 KPX = ROOT / "SheepShaver/src/kpx_cpu"
-DYNGEN_DIR = ROOT / "SheepShaver/src/Unix/dyngen_precompiled"
+JIT_DIR = KPX / "src/cpu/jit"
 
 SHIM_CONFIG_H = """\
 #ifndef CONFIG_H
@@ -36,7 +38,7 @@ SHIM_CONFIG_H = """\
 #define SIZEOF_FLOAT 4
 #define SIZEOF_DOUBLE 8
 #define SIZEOF_VOID_P 8
-#define WORDS_BIGENDIAN 0
+/* WORDS_BIGENDIAN intentionally undefined on little-endian hosts */
 #define REAL_ADDRESSING 0
 #define DIRECT_ADDRESSING 1
 #define MEM_BULK 1
@@ -230,9 +232,18 @@ static uint32 enc_lfd(int fd, int ra, int16 d) { return (50u<<26)|(fd<<21)|(ra<<
 static uint32 enc_stfs(int fs, int ra, int16 d) { return (52u<<26)|(fs<<21)|(ra<<16)|(uint16)d; }
 static uint32 enc_stfd(int fs, int ra, int16 d) { return (54u<<26)|(fs<<21)|(ra<<16)|(uint16)d; }
 static uint32 enc_fadd(int fd, int fa, int fb) { return (63u<<26)|(fd<<21)|(fa<<16)|(fb<<11)|(21u<<1); }
+static uint32 enc_fadds(int fd, int fa, int fb) { return (59u<<26)|(fd<<21)|(fa<<16)|(fb<<11)|(21u<<1); }
 static uint32 enc_fmul(int fd, int fa, int fc) { return (63u<<26)|(fd<<21)|(fa<<16)|(fc<<6)|(25u<<1); }
 static uint32 enc_fmadd(int fd, int fa, int fb, int fc) { return (63u<<26)|(fd<<21)|(fa<<16)|(fb<<11)|(fc<<6)|(29u<<1); }
+static uint32 enc_fnmadds(int fd, int fa, int fb, int fc) { return (59u<<26)|(fd<<21)|(fa<<16)|(fb<<11)|(fc<<6)|(31u<<1); }
+static uint32 enc_fabs(int fd, int fb) { return (63u<<26)|(fd<<21)|(fb<<11)|(264u<<1); }
+static uint32 enc_fnabs(int fd, int fb) { return (63u<<26)|(fd<<21)|(fb<<11)|(136u<<1); }
+static uint32 enc_fneg(int fd, int fb) { return (63u<<26)|(fd<<21)|(fb<<11)|(40u<<1); }
+static uint32 enc_lmw(int rd, int ra, int16 d) { return (46u<<26)|(rd<<21)|(ra<<16)|(uint16)d; }
+static uint32 enc_stmw(int rs, int ra, int16 d) { return (47u<<26)|(rs<<21)|(ra<<16)|(uint16)d; }
+static uint32 enc_srawi(int ra, int rs, int sh, int rc=0) { return (31u<<26)|(rs<<21)|(ra<<16)|(sh<<11)|(824u<<1)|rc; }
 static uint32 enc_vx(int vd, int va, int vb, int xo) { return (4u<<26)|(vd<<21)|(va<<16)|(vb<<11)|xo; }
+static uint32 enc_vxc(int vd, int va, int vb, int xo, int rc=0) { return (4u<<26)|(vd<<21)|(va<<16)|(vb<<11)|(rc<<10)|xo; }
 static uint32 enc_va(int vd, int va, int vb, int vc, int xo) { return (4u<<26)|(vd<<21)|(va<<16)|(vb<<11)|(vc<<6)|xo; }
 static const uint32 PPC_STOP = (6u << 26) | 1u;
 static const uint32 PPC_EMULOP_INC_R30 = (6u << 26) | 3u;
@@ -392,7 +403,7 @@ int main() {
         enc_blr(),
     });
 
-    // 3. Memory loads/stores (byte, signed half, word, big-endian)
+    // 3. Memory loads/stores (byte, signed half, word, big-endian, lwarx/stwcx., lmw/stmw, dcbz)
     failures += compare_run("memory_ops", arena, {
         enc_addis(3, 0, (int16)0xdead),
         enc_ori(3, 3, 0xbeef),
@@ -402,16 +413,66 @@ int main() {
         enc_lha(6, 1, 2),
         enc_sth(3, 1, 8),
         enc_stb(3, 1, 12),
+        // lwarx / stwcx. (matching reservation -> CR0 EQ=1, writes 0x12345678)
+        enc_addis(7, 0, 0x1234),
+        enc_ori(7, 7, 0x5678),
+        enc_addi(8, 0, 16),
+        enc_x(9, 1, 8, 20, 0),           // lwarx r9, r1, r8
+        enc_x(7, 1, 8, 150, 1),          // stwcx. r7, r1, r8 (succeeds)
+        enc_lwz(10, 1, 16),
+        // second stwcx. without lwarx (reservation cleared -> CR0 EQ=0, no write)
+        enc_x(3, 1, 8, 150, 1),          // stwcx. r3, r1, r8 (fails)
+        enc_lwz(11, 1, 16),
+        // stmw / lmw + dcbz
+        enc_stmw(28, 1, 32),
+        enc_addi(28, 0, 0),
+        enc_addi(29, 0, 0),
+        enc_addi(30, 0, 0),
+        enc_addi(31, 0, 0),
+        enc_lmw(28, 1, 32),
+        enc_addi(12, 0, 64),
+        enc_x(0, 1, 12, 1014, 0),        // dcbz r1, r12
+        PPC_STOP,
+    }, [](test_ppc_cpu &cpu, uint8 *data) {
+        do_put_mem_long(data + 16, 0xcafebabe);
+        memset(data + 64, 0xaa, 32);
+        cpu.set_gpr(28, 0x11112222);
+        cpu.set_gpr(29, 0x33334444);
+        cpu.set_gpr(30, 0x55556666);
+        cpu.set_gpr(31, 0x77778888);
+    });
+
+    // 3b. Shifts >= 32, sraw/srawi XER[CA], and divw/divwo edge cases
+    failures += compare_run("shifts_and_div_edge_cases", arena, {
+        enc_addis(3, 0, (int16)0x8000),  // r3 = 0x80000000
+        enc_ori(3, 3, 0x0003),           // r3 = 0x80000003 (negative, low bits set)
+        enc_addi(4, 0, 35),              // shift >= 32
+        enc_addi(5, 0, 4),               // shift < 32
+        enc_x(3, 6, 4, 24, 0),           // slw r6, r3, r4 (0)
+        enc_x(3, 7, 4, 536, 0),          // srw r7, r3, r4 (0)
+        enc_x(3, 8, 4, 792, 0),          // sraw r8, r3, r4 (-1, CA=1)
+        enc_srawi(9, 3, 2, 1),           // srawi. r9, r3, 2 (CA=1)
+        enc_addis(10, 0, (int16)0x8000), // INT_MIN
+        enc_addi(11, 0, -1),             // -1
+        enc_addi(12, 0, 0),              // 0
+        enc_xo(13, 10, 11, 491 | 512, 1),// divwo. r13, INT_MIN, -1 (OV=1, SO=1)
+        enc_xo(14, 10, 12, 491, 0),      // divw r14, INT_MIN, 0
+        enc_xo(15, 10, 12, 459, 0),      // divwu r15, INT_MIN, 0
         PPC_STOP,
     });
 
-    // 4. Floating-point loads/stores + arithmetic
+    // 4. Floating-point loads/stores + arithmetic (double & single + sign ops)
     failures += compare_run("fp_arith_mem", arena, {
         enc_lfd(1, 1, 0),
         enc_lfd(2, 1, 8),
         enc_fadd(3, 1, 2),
         enc_fmul(4, 1, 2),
         enc_fmadd(5, 1, 2, 3),
+        enc_fadds(7, 1, 2),
+        enc_fnmadds(8, 1, 2, 3),
+        enc_fabs(9, 2),
+        enc_fnabs(10, 1),
+        enc_fneg(11, 1),
         enc_stfd(5, 1, 16),
         enc_stfs(3, 1, 24),
         enc_lfs(6, 1, 24),
@@ -426,19 +487,27 @@ int main() {
         do_put_mem_long(data + 12, (uint32)ub);
     });
 
-    // 5. AltiVec / NEON vector ops + mfvscr/mtvscr
-    failures += compare_run("altivec_neon", arena, {
+    // 5. AltiVec / SIMD vector ops, lvx/stvx, vperm, vcmpgtuw. (CR6), mtvscr/mfvscr
+    failures += compare_run("altivec_simd", arena, {
         enc_vx(3, 1, 2, 0),              // vaddubm v3, v1, v2
         enc_vx(4, 1, 2, 128),            // vadduwm v4, v1, v2
         enc_vx(5, 1, 2, 1152),           // vsubuwm v5, v1, v2
         enc_vx(6, 1, 2, 1156),           // vor v6, v1, v2
         enc_va(7, 1, 2, 3, 42),          // vsel v7, v1, v2, v3
+        enc_va(8, 1, 2, 9, 43),          // vperm v8, v1, v2, v9
+        enc_vxc(10, 1, 2, 646, 1),       // vcmpgtuw. v10, v1, v2 (sets CR6)
+        enc_addi(2, 0, 16),
+        enc_x(8, 1, 2, 231, 0),          // stvx v8, r1, r2
+        enc_x(11, 1, 2, 103, 0),         // lvx v11, r1, r2
+        enc_vx(0, 0, 12, 1604),          // mtvscr v12
         enc_vx(0, 0, 0, 1540),           // mfvscr v0
         PPC_STOP,
     }, [](test_ppc_cpu &cpu, uint8 *) {
         cpu.set_vr(1, 0x01020304, 0x10203040, 0xaabbccdd, 0x11223344);
         cpu.set_vr(2, 0x05060708, 0x01010101, 0x00ff00ff, 0x01020304);
-        cpu.set_vscr(0x00010001);
+        cpu.set_vr(9, 0x00010203, 0x10111213, 0x0f0e0d0c, 0x1f1e1d1c);
+        cpu.set_vr(12, 0, 0, 0, 0x00010001);
+        cpu.set_vscr(0);
     });
 
     munmap(arena, 128 * 1024);
@@ -448,57 +517,62 @@ int main() {
 """
 
 
-class Arm64JitTests(unittest.TestCase):
-    def test_gen_arm64_ops_zero_stubs_and_up_to_date(self):
-        gen = KPX / "src/cpu/jit/arm64/gen-arm64-ops.py"
-        with tempfile.TemporaryDirectory(prefix="macemu-arm64-gen-") as tmpdir:
-            tmp = Path(tmpdir)
-            # Run generator in an isolated copy of the directory layout so we
-            # don't mutate the working tree while verifying reproducibility.
-            dyngen_copy = tmp / "Unix/dyngen_precompiled"
-            arm64_copy = tmp / "kpx_cpu/src/cpu/jit/arm64"
-            dyngen_copy.mkdir(parents=True)
-            arm64_copy.mkdir(parents=True)
-            for name in ("basic-dyngen-ops-x86_64_macos.hpp", "ppc-dyngen-ops-x86_64_macos.hpp"):
-                shutil.copy2(DYNGEN_DIR / name, dyngen_copy / name)
-            gen_copy = arm64_copy / "gen-arm64-ops.py"
-            shutil.copy2(gen, gen_copy)
+def _rosetta_available():
+    if sys.platform != "darwin" or platform.machine().lower() not in ("arm64", "aarch64"):
+        return False
+    res = subprocess.run(["arch", "-x86_64", "/usr/bin/true"], capture_output=True)
+    return res.returncode == 0
 
-            res = subprocess.run([sys.executable, str(gen_copy)], capture_output=True, text=True, check=True)
+
+class Arm64JitTests(unittest.TestCase):
+    def _check_generator(self, gen_script: Path):
+        with tempfile.TemporaryDirectory(prefix="macemu-jit-gen-") as tmpdir:
+            res = subprocess.run(
+                [sys.executable, str(gen_script), "--outdir", tmpdir],
+                capture_output=True, text=True, check=True,
+            )
             lines = [ln for ln in res.stdout.splitlines() if ln.strip()]
             self.assertEqual(len(lines), 2, res.stdout)
             for ln in lines:
                 self.assertIn("0 stub", ln)
-            for out_name in ("basic-dyngen-ops-arm64.hpp", "ppc-dyngen-ops-arm64.hpp"):
-                self.assertEqual(
-                    (DYNGEN_DIR / out_name).read_text(),
-                    (dyngen_copy / out_name).read_text(),
-                    f"{out_name} is out of sync with gen-arm64-ops.py",
-                )
+            for out_name in ("basic-dyngen-ops.hpp", "ppc-dyngen-ops.hpp"):
+                out_path = Path(tmpdir) / out_name
+                self.assertTrue(out_path.is_file(), f"Missing {out_name}")
+                self.assertGreater(out_path.stat().st_size, 1024)
 
-    @unittest.skipUnless(platform.machine().lower() in ("arm64", "aarch64"), "ARM64 host required")
-    def test_arm64_jit_lockstep_execution(self):
+    def test_gen_arm64_ops_zero_stubs(self):
+        self._check_generator(JIT_DIR / "arm64/gen-arm64-ops.py")
+
+    def test_gen_x86_ops_zero_stubs(self):
+        self._check_generator(JIT_DIR / "x86/gen-x86-ops.py")
+
+    def _run_lockstep(self, gen_script: Path, extra_cxx_flags=(), run_prefix=()):
         cxx = os.environ.get("CXX", "c++")
-        with tempfile.TemporaryDirectory(prefix="macemu-arm64-jit-") as tmpdir:
+        with tempfile.TemporaryDirectory(prefix="macemu-ppc-jit-") as tmpdir:
             work = Path(tmpdir)
             (work / "config.h").write_text(SHIM_CONFIG_H)
             (work / "sysdeps.h").write_text(SHIM_SYSDEPS_H)
             harness = work / "harness.cpp"
             harness.write_text(HARNESS_CPP)
 
+            # Generate basic-dyngen-ops.hpp and ppc-dyngen-ops.hpp at build time
+            subprocess.run(
+                [sys.executable, str(gen_script), "--outdir", str(work)],
+                capture_output=True, text=True, check=True,
+            )
+
             # Generate ppc-execute-impl.cpp
             genexec = KPX / "src/cpu/ppc/genexec.pl"
             ppc_decode = KPX / "src/cpu/ppc/ppc-decode.cpp"
             inc_flags = [
                 "-I" + str(work),
-                "-I" + str(DYNGEN_DIR),
                 "-I" + str(KPX / "include"),
                 "-I" + str(KPX / "src"),
                 "-I" + str(ROOT / "SheepShaver/src/include"),
                 "-I" + str(ROOT / "BasiliskII/src/CrossPlatform"),
             ]
             pre = subprocess.run(
-                [cxx, "-E", "-DGENEXEC", *inc_flags, str(ppc_decode)],
+                [cxx, *extra_cxx_flags, "-E", "-DGENEXEC", *inc_flags, str(ppc_decode)],
                 capture_output=True, text=True,
             )
             self.assertEqual(pre.returncode, 0, pre.stderr)
@@ -521,18 +595,36 @@ class Arm64JitTests(unittest.TestCase):
                 KPX / "src/cpu/ppc/ppc-jit.cpp",
                 KPX / "src/cpu/jit/jit-cache.cpp",
                 KPX / "src/cpu/jit/basic-dyngen.cpp",
-                KPX / "src/cpu/jit/arm64/arm64-helpers.cpp",
+                KPX / "src/cpu/jit/jit-helpers.cpp",
                 KPX / "src/utils/utils-cpuinfo.cpp",
             ]
-            binary = work / "arm64_jit_test"
+            binary = work / "ppc_jit_test"
             comp = subprocess.run(
-                [cxx, "-O2", "-std=c++17", "-DSHEEPSHAVER", "-DUSE_JIT", *inc_flags, *[str(s) for s in sources], "-o", str(binary)],
+                [cxx, *extra_cxx_flags, "-O2", "-std=c++17", "-DSHEEPSHAVER", "-DUSE_JIT", *inc_flags, *[str(s) for s in sources], "-o", str(binary)],
                 capture_output=True, text=True,
             )
             self.assertEqual(comp.returncode, 0, comp.stderr)
-            res = subprocess.run([str(binary)], capture_output=True, text=True, timeout=60)
+            res = subprocess.run([*run_prefix, str(binary)], capture_output=True, text=True, timeout=60)
             self.assertEqual(res.returncode, 0, res.stderr + "\n" + res.stdout)
             self.assertIn("Done: 0 failures\n", res.stdout)
+
+    @unittest.skipUnless(platform.machine().lower() in ("arm64", "aarch64"), "ARM64 host required")
+    def test_arm64_jit_lockstep_execution(self):
+        self._run_lockstep(JIT_DIR / "arm64/gen-arm64-ops.py")
+
+    @unittest.skipUnless(
+        platform.machine().lower() in ("x86_64", "amd64") or _rosetta_available(),
+        "x86_64 host or macOS Rosetta 2 required",
+    )
+    def test_x86_64_jit_lockstep_execution(self):
+        if platform.machine().lower() in ("x86_64", "amd64"):
+            self._run_lockstep(JIT_DIR / "x86/gen-x86-ops.py")
+        else:
+            self._run_lockstep(
+                JIT_DIR / "x86/gen-x86-ops.py",
+                extra_cxx_flags=("-arch", "x86_64"),
+                run_prefix=("arch", "-x86_64"),
+            )
 
 
 if __name__ == "__main__":
