@@ -24,9 +24,7 @@
 #include "vm_alloc.h"
 #include "cpu/vm.hpp"
 #include "cpu/ppc/ppc-cpu.hpp"
-#ifdef SHEEPSHAVER
-#include "nanokernel2.h"
-#else
+#ifndef SHEEPSHAVER
 #include "basic-kernel.hpp"
 #endif
 
@@ -557,27 +555,12 @@ void powerpc_registers::interrupt_copy(powerpc_registers &oregs, powerpc_registe
 }
 
 #ifdef SHEEPSHAVER
-static uint32 nk2_get_cr(void *opaque)
-{
-	return static_cast<powerpc_cpu *>(opaque)->cr().get();
-}
-
-static void nk2_set_cr0(void *opaque, uint32 cr0)
+void powerpc_cpu::nk2_set_cr0(void *opaque, uint32 cr0)
 {
 	static_cast<powerpc_cpu *>(opaque)->cr().set(0, cr0);
 }
 
-static uint32 nk2_get_pc(void *opaque)
-{
-	return static_cast<powerpc_cpu *>(opaque)->pc();
-}
-
-static void nk2_set_pc(void *opaque, uint32 new_pc)
-{
-	static_cast<powerpc_cpu *>(opaque)->pc() = new_pc;
-}
-
-static void nk2_save_state(void *opaque, SS_NS NK2CpuState *dst)
+void powerpc_cpu::nk2_save_state(void *opaque, SS_NS NK2CpuState *dst)
 {
 	const powerpc_registers &r = static_cast<powerpc_cpu *>(opaque)->regs();
 	static_assert(sizeof(dst->fpr) == sizeof(r.fpr), "NK2CpuState::fpr size mismatch");
@@ -595,7 +578,7 @@ static void nk2_save_state(void *opaque, SS_NS NK2CpuState *dst)
 	dst->pc = r.pc;
 }
 
-static void nk2_restore_state(void *opaque, const SS_NS NK2CpuState *src)
+void powerpc_cpu::nk2_restore_state(void *opaque, const SS_NS NK2CpuState *src)
 {
 	powerpc_registers &r = static_cast<powerpc_cpu *>(opaque)->regs();
 	const uint32 old_fpscr = r.fpscr;
@@ -617,15 +600,12 @@ static void nk2_restore_state(void *opaque, const SS_NS NK2CpuState *src)
 	}
 }
 
-SS_NS NK2CpuBridge ppc_make_nk2_bridge(powerpc_cpu *cpu)
+SS_NS NK2CpuBridge powerpc_cpu::make_nk2_bridge()
 {
 	SS_NS NK2CpuBridge b;
-	b.cpu = cpu;
-	b.gpr = cpu->regs().gpr;
-	b.get_cr = nk2_get_cr;
+	b.cpu = this;
+	b.gpr = regs().gpr;
 	b.set_cr0 = nk2_set_cr0;
-	b.get_pc = nk2_get_pc;
-	b.set_pc = nk2_set_pc;
 	b.save_state = nk2_save_state;
 	b.restore_state = nk2_restore_state;
 	return b;
@@ -643,7 +623,7 @@ bool powerpc_cpu::check_spcflags()
 	if (spcflags().test(SPCFLAG_CPU_HANDLE_INTERRUPT)) {
 		if (SS_NS NK2Active() && !SS_NS NK2IsBlueCurrent()) {
 			if (execute_depth == 1) {
-				SS_NS NK2CpuBridge bridge = ppc_make_nk2_bridge(this);
+				SS_NS NK2CpuBridge bridge = make_nk2_bridge();
 				SS_NS NK2SwitchToBlue(&bridge);
 				switched_to_blue_for_irq = true;
 			} else {
@@ -672,7 +652,7 @@ bool powerpc_cpu::check_spcflags()
 		spcflags().clear(SPCFLAG_NK2_PREEMPT);
 		if (SS_NS NK2Active()) {
 			if (execute_depth == 1) {
-				SS_NS NK2CpuBridge bridge = ppc_make_nk2_bridge(this);
+				SS_NS NK2CpuBridge bridge = make_nk2_bridge();
 				SS_NS NK2PreemptTick(&bridge, !switched_to_blue_for_irq);
 			} else {
 				deferred_nk2_preempt = true;

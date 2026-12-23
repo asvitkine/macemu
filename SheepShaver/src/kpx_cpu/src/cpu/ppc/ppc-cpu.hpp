@@ -33,6 +33,9 @@
 #include "cpu/ppc/ppc-jit.hpp"
 #endif
 #include "cpu/ppc/ppc-instructions.hpp"
+#ifdef SHEEPSHAVER
+#include "nanokernel2.h"
+#endif
 #include <vector>
 
 class powerpc_cpu
@@ -251,6 +254,10 @@ private:
 #ifdef SHEEPSHAVER
 	bool deferred_nk2_interrupt;
 	bool deferred_nk2_preempt;
+	static void nk2_set_cr0(void *opaque, uint32 cr0);
+	static void nk2_save_state(void *opaque, SS_NS NK2CpuState *dst);
+	static void nk2_restore_state(void *opaque, const SS_NS NK2CpuState *src);
+	SS_NS NK2CpuBridge make_nk2_bridge();
 #endif
 
 public:

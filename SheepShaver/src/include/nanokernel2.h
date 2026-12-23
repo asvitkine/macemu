@@ -46,10 +46,7 @@ struct alignas(16) NK2CpuState {
 struct NK2CpuBridge {
 	void *cpu;
 	uint32 *gpr;
-	uint32 (*get_cr)(void *cpu);
 	void (*set_cr0)(void *cpu, uint32 cr0);
-	uint32 (*get_pc)(void *cpu);
-	void (*set_pc)(void *cpu, uint32 pc);
 	void (*save_state)(void *cpu, NK2CpuState *dst);
 	void (*restore_state)(void *cpu, const NK2CpuState *src);
 };
@@ -65,9 +62,8 @@ extern void NK2Reset(void);
 extern void NK2Activate(void);
 extern bool NK2Active(void);
 
-// PowerPC `sc` instruction. Returns false if NK2 is inactive (illegal insn).
-// When returning true, NK2Syscall has already advanced/switched PC and CR0.
-extern bool NK2Syscall(const NK2CpuBridge *bridge, uint64 now_tb, bool can_switch);
+// PowerPC `sc` instruction (caller checks NK2Active() and advances PC past `sc`).
+extern void NK2Syscall(const NK2CpuBridge *bridge, uint64 now_tb, bool can_switch);
 
 // Scheduler hooks called from kpx_cpu::check_spcflags() (at execute_depth == 1)
 extern bool NK2IsBlueCurrent(void);
@@ -76,6 +72,7 @@ extern void NK2PreemptTick(const NK2CpuBridge *bridge, bool allow_rotate_blue);
 
 // Thread-safe hooks for tick_func
 extern bool NK2HasActiveMPTasks(void);
+extern int NK2TickStepUsec(int *sub_tick, bool *fire_via);
 extern void NK2TriggerPreempt(void);
 
 // Emulator-thread queries/hooks for OP_IDLE_TIME

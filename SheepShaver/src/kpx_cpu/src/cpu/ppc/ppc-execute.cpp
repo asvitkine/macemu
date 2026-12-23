@@ -97,7 +97,6 @@ static inline int ppc_to_native_rounding_mode(int round)
 }
 
 #ifdef SHEEPSHAVER
-extern SS_NS NK2CpuBridge ppc_make_nk2_bridge(powerpc_cpu *cpu);
 static inline uint64 get_tb_ticks(void);
 
 void ppc_sync_rounding_mode(uint32 fpscr)
@@ -984,11 +983,14 @@ void powerpc_cpu::execute_syscall(uint32 opcode)
 {
 #ifdef SHEEPSHAVER
 	// Mac OS 9.1+ NanoKernel 2 calls, see nanokernel2.cpp
-	SS_NS NK2CpuBridge bridge = ppc_make_nk2_bridge(this);
-	if (!SS_NS NK2Syscall(&bridge, get_tb_ticks(), execute_depth == 1)) {
+	if (!SS_NS NK2Active()) {
 		execute_illegal(opcode);
 		increment_pc(4);
+		return;
 	}
+	increment_pc(4);
+	SS_NS NK2CpuBridge bridge = make_nk2_bridge();
+	SS_NS NK2Syscall(&bridge, get_tb_ticks(), execute_depth == 1);
 #else
 	cr().set_so(0, execute_do_syscall && !execute_do_syscall(this));
 	increment_pc(4);

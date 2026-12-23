@@ -128,33 +128,33 @@ struct Message {
 };
 
 struct Object {
-	ObjClass cls;
+	ObjClass cls = OBJ_OTHER;
 
 	// Tasks (OBJ_TASK)
-	uint32 process_id;
-	TaskState state;
-	bool aborted;
-	uint32 label;					// SomeLabelField (MPCall 63 / sc -2)
-	uint32 weight;					// 1..10000, default 100 (MPCall 14)
-	uint32 run_mode;				// saved XLM_RUN_MODE
-	uint32 wait_obj_id;				// object ID currently blocked on
-	bool has_deadline;
-	uint64 deadline_usec;
-	uint64 slice_start_usec;
-	uint32 term_queue;				// termination QueueID (MPCall 7 r4)
-	uint32 term_param1;				// termination param 1 (MPCall 8 r6)
-	uint32 term_param2;				// termination param 2 (MPCall 8 r7)
-	NK2CpuState ctx;
+	uint32 process_id = 0;
+	TaskState state = TASK_SUSPENDED;
+	bool aborted = false;
+	uint32 label = 0;				// SomeLabelField (MPCall 63 / sc -2)
+	uint32 weight = 100;			// 1..10000, default 100 (MPCall 14)
+	uint32 run_mode = MODE_NATIVE;	// saved XLM_RUN_MODE
+	uint32 wait_obj_id = 0;			// object ID currently blocked on
+	bool has_deadline = false;
+	uint64 deadline_usec = 0;
+	uint64 slice_start_usec = 0;
+	uint32 term_queue = 0;			// termination QueueID (MPCall 7 r4)
+	uint32 term_param1 = 0;			// termination param 1 (MPCall 8 r6)
+	uint32 term_param2 = 0;			// termination param 2 (MPCall 8 r7)
+	NK2CpuState ctx = {};
 
 	// Semaphores (OBJ_SEMAPHORE)
-	uint32 value, max;				// MPSemaphoreCount is UInt32
+	uint32 value = 0, max = 0;		// MPSemaphoreCount is UInt32
 
 	// Events (OBJ_EVENT)
-	uint32 flags;
+	uint32 flags = 0;
 
 	// Critical regions (OBJ_CRITREGION)
-	uint32 owner_task;
-	uint32 nest_count;
+	uint32 owner_task = 0;
+	uint32 nest_count = 0;
 
 	// Queues (OBJ_QUEUE)
 	std::deque<Message> messages;
@@ -163,42 +163,13 @@ struct Object {
 	std::deque<uint32> waiters;
 
 	// Notifications (OBJ_NOTIFICATION)
-	uint32 notify_queue_id;
-	uint32 notify_w1, notify_w2, notify_w3;
-	uint32 notify_sem_id;
-	uint32 notify_event_id;
-	uint32 notify_event_flags;
+	uint32 notify_queue_id = 0;
+	uint32 notify_w1 = 0, notify_w2 = 0, notify_w3 = 0;
+	uint32 notify_sem_id = 0;
+	uint32 notify_event_id = 0;
+	uint32 notify_event_flags = 0;
 
-	Object(ObjClass c = OBJ_OTHER)
-		: cls(c),
-		  process_id(0),
-		  state(TASK_SUSPENDED),
-		  aborted(false),
-		  label(0),
-		  weight(100),
-		  run_mode(MODE_NATIVE),
-		  wait_obj_id(0),
-		  has_deadline(false),
-		  deadline_usec(0),
-		  slice_start_usec(0),
-		  term_queue(0),
-		  term_param1(0),
-		  term_param2(0),
-		  value(0),
-		  max(0),
-		  flags(0),
-		  owner_task(0),
-		  nest_count(0),
-		  notify_queue_id(0),
-		  notify_w1(0),
-		  notify_w2(0),
-		  notify_w3(0),
-		  notify_sem_id(0),
-		  notify_event_id(0),
-		  notify_event_flags(0)
-	{
-		memset(&ctx, 0, sizeof(ctx));
-	}
+	Object(ObjClass c = OBJ_OTHER) : cls(c) {}
 };
 
 static bool active = false;
@@ -671,6 +642,27 @@ bool NK2HasActiveMPTasks(void)
 	return active_mp_task_count.load(std::memory_order_relaxed) != 0;
 }
 
+int NK2TickStepUsec(int *sub_tick, bool *fire_via)
+{
+	static const int sub_delays[4] = { 4156, 4156, 4156, 4157 };
+	if (NK2HasActiveMPTasks()) {
+		int step = sub_delays[*sub_tick];
+		*sub_tick = (*sub_tick + 1) & 3;
+		*fire_via = (*sub_tick == 0);
+		return step;
+	}
+	*fire_via = true;
+	if (*sub_tick != 0) {
+		int step = 0;
+		while (*sub_tick != 0) {
+			step += sub_delays[*sub_tick];
+			*sub_tick = (*sub_tick + 1) & 3;
+		}
+		return step;
+	}
+	return 16625;
+}
+
 bool NK2HasRunnableMPTask(void)
 {
 	if (!active || ready_queue.empty()) {
@@ -803,18 +795,25 @@ void NK2PreemptTick(const NK2CpuBridge *bridge, bool allow_rotate_blue)
 	switch_to_task(bridge, next);
 }
 
-bool NK2Syscall(const NK2CpuBridge *bridge, uint64 now_tb, bool can_switch)
+static void block_current_task(const NK2CpuBridge *bridge, Object *wait_obj,
+							   uint32 wait_obj_id, TaskState state, int32 timeout)
+{
+	Object *cur = lookup(current_task_id, OBJ_TASK);
+	cur->state = state;
+	cur->wait_obj_id = wait_obj_id;
+	set_duration_deadline(cur, timeout);
+	wait_obj->waiters.push_back(current_task_id);
+	switch_to_task(bridge, pop_next_runnable_task());
+}
+
+void NK2Syscall(const NK2CpuBridge *bridge, uint64 now_tb, bool can_switch)
 {
 	if (!active) {
-		return false;
+		return;
 	}
 
 	uint32 *gpr = bridge->gpr;
 	uint32 call = gpr[0];
-
-	// Advance PC past `sc` for the calling task before any possible switch
-	bridge->set_pc(bridge->cpu, bridge->get_pc(bridge->cpu) + 4);
-
 	const bool is_blue = (current_task_id == BLUE_TASK_ID);
 
 	// Negative numbers are fast paths that only touch r0 and cr0 (NKInterrupts.s:2939-3011)
@@ -822,15 +821,15 @@ bool NK2Syscall(const NK2CpuBridge *bridge, uint64 now_tb, bool can_switch)
 	case 0xffffffff:	// is the current task blue? (cr0.eq if not, cr0.gt if blue)
 		gpr[0] = is_blue ? 0x00200000 : 0;
 		bridge->set_cr0(bridge->cpu, is_blue ? 4 : 2);
-		return true;
+		return;
 	case 0xfffffffe: {	// current task's label in r0, cr0 as above
 		Object *cur = lookup(current_task_id, OBJ_TASK);
 		gpr[0] = cur ? cur->label : 0;
 		bridge->set_cr0(bridge->cpu, is_blue ? 4 : 2);
-		return true;
+		return;
 	}
 	case 0xfffffffd:	// back to supervisor after instruction emulation: nothing to do here
-		return true;
+		return;
 	}
 
 	int32 status = noErr;
@@ -873,7 +872,7 @@ bool NK2Syscall(const NK2CpuBridge *bridge, uint64 now_tb, bool can_switch)
 			if (term_self) {
 				status = terminate_task_internal(current_task_id, kMPDeletedErr, bridge, can_switch);
 				if (status == noErr && can_switch) {
-					return true;
+					return;
 				}
 			}
 		}
@@ -930,7 +929,7 @@ bool NK2Syscall(const NK2CpuBridge *bridge, uint64 now_tb, bool can_switch)
 		status = terminate_task_internal(tid, gpr[4], bridge, can_switch);
 		if (self_term && status == noErr && can_switch) {
 			// Already switched to next task; do not overwrite its r3
-			return true;
+			return;
 		}
 		break;
 	}
@@ -957,7 +956,7 @@ bool NK2Syscall(const NK2CpuBridge *bridge, uint64 now_tb, bool can_switch)
 		Object *cur = lookup(current_task_id, OBJ_TASK);
 		gpr[4] = cur ? cur->label : 0;
 		gpr[3] = current_task_id;
-		return true;
+		return;
 	}
 	case 13:			// MPYieldWithHint
 		if (can_switch && !ready_queue.empty()) {
@@ -968,7 +967,7 @@ bool NK2Syscall(const NK2CpuBridge *bridge, uint64 now_tb, bool can_switch)
 					gpr[3] = noErr;
 					enqueue_ready(current_task_id, cur);
 					switch_to_task(bridge, next);
-					return true;
+					return;
 				}
 			}
 		}
@@ -1027,14 +1026,8 @@ bool NK2Syscall(const NK2CpuBridge *bridge, uint64 now_tb, bool can_switch)
 		} else if (!can_switch) {
 			status = kMPTimeoutErr;
 		} else {
-			Object *cur = lookup(current_task_id, OBJ_TASK);
-			cur->state = TASK_BLOCKED_QUEUE;
-			cur->wait_obj_id = gpr[3];
-			set_duration_deadline(cur, gpr[7]);
-			o->waiters.push_back(current_task_id);
-			uint32 next = pop_next_runnable_task();
-			switch_to_task(bridge, next);
-			return true;
+			block_current_task(bridge, o, gpr[3], TASK_BLOCKED_QUEUE, (int32)gpr[7]);
+			return;
 		}
 		break;
 	case 19:			// MPQueryQueue -> r4 message count
@@ -1075,14 +1068,8 @@ bool NK2Syscall(const NK2CpuBridge *bridge, uint64 now_tb, bool can_switch)
 		} else if (!can_switch) {
 			status = kMPTimeoutErr;
 		} else {
-			Object *cur = lookup(current_task_id, OBJ_TASK);
-			cur->state = TASK_BLOCKED_SEMAPHORE;
-			cur->wait_obj_id = gpr[3];
-			set_duration_deadline(cur, gpr[4]);
-			o->waiters.push_back(current_task_id);
-			uint32 next = pop_next_runnable_task();
-			switch_to_task(bridge, next);
-			return true;
+			block_current_task(bridge, o, gpr[3], TASK_BLOCKED_SEMAPHORE, (int32)gpr[4]);
+			return;
 		}
 		break;
 	case 24:			// MPQuerySemaphore -> r4
@@ -1111,14 +1098,8 @@ bool NK2Syscall(const NK2CpuBridge *bridge, uint64 now_tb, bool can_switch)
 		} else if (!can_switch) {
 			status = kMPTimeoutErr;
 		} else {
-			Object *cur = lookup(current_task_id, OBJ_TASK);
-			cur->state = TASK_BLOCKED_CRITREGION;
-			cur->wait_obj_id = gpr[3];
-			set_duration_deadline(cur, gpr[4]);
-			o->waiters.push_back(current_task_id);
-			uint32 next = pop_next_runnable_task();
-			switch_to_task(bridge, next);
-			return true;
+			block_current_task(bridge, o, gpr[3], TASK_BLOCKED_CRITREGION, (int32)gpr[4]);
+			return;
 		}
 		break;
 	case 28:			// MPExitCriticalRegion(id r3, proc r4)
@@ -1162,7 +1143,7 @@ bool NK2Syscall(const NK2CpuBridge *bridge, uint64 now_tb, bool can_switch)
 					cur->deadline_usec = GetTicks_usec() + delta_usec;
 					uint32 next = pop_next_runnable_task();
 					switch_to_task(bridge, next);
-					return true;
+					return;
 				}
 			}
 		}
@@ -1190,14 +1171,8 @@ bool NK2Syscall(const NK2CpuBridge *bridge, uint64 now_tb, bool can_switch)
 		} else if (!can_switch) {
 			status = kMPTimeoutErr;
 		} else {
-			Object *cur = lookup(current_task_id, OBJ_TASK);
-			cur->state = TASK_BLOCKED_EVENT;
-			cur->wait_obj_id = gpr[3];
-			set_duration_deadline(cur, gpr[5]);
-			o->waiters.push_back(current_task_id);
-			uint32 next = pop_next_runnable_task();
-			switch_to_task(bridge, next);
-			return true;
+			block_current_task(bridge, o, gpr[3], TASK_BLOCKED_EVENT, (int32)gpr[5]);
+			return;
 		}
 		break;
 	case 53:			// MPQueryEvent
@@ -1305,7 +1280,6 @@ bool NK2Syscall(const NK2CpuBridge *bridge, uint64 now_tb, bool can_switch)
 	}
 
 	gpr[3] = status;
-	return true;
 }
 
 SS_NS_END
