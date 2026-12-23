@@ -41,7 +41,7 @@ fi
 
 # Prevent inherited Make jobserver flags or CLI variable overrides from
 # interfering with per-architecture sub-make invocations.
-unset MAKEFLAGS MFLAGS
+unset MAKEFLAGS MFLAGS APP_FLAVOR
 MAKE="${MAKE:-make}"
 JOBS="${JOBS:-$(sysctl -n hw.ncpu 2>/dev/null || echo 4)}"
 EXTRA_FLAGS="${UNIVERSAL_CONFIGURE_FLAGS:-}"
@@ -50,7 +50,7 @@ EXTRA_FLAGS="${UNIVERSAL_CONFIGURE_FLAGS:-}"
 # explicitly configured SDL flags in UNIVERSAL_CONFIGURE_FLAGS.
 SDL_FLAGS=""
 case " $EXTRA_FLAGS " in
-	*" --enable-sdl-framework"*|*" --disable-sdl-framework"*|*" --with-sdl3"*) ;;
+	*" --enable-sdl-framework "*|*" --enable-sdl-framework="*|*" --disable-sdl-framework"*|*" --with-sdl3"*) ;;
 	*)
 		if [ -d /Library/Frameworks/SDL2.framework ]; then
 			SDL_FLAGS="--enable-sdl-framework=yes"
