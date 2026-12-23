@@ -55,7 +55,7 @@ APP_APP = $(APP).app
 PROGS = $(APP_EXE)
 
 ## Rules
-.PHONY: modules install uninstall clean distclean depend dep
+.PHONY: modules install uninstall clean distclean depend dep universal_app
 .SUFFIXES:
 .SUFFIXES: .c .cpp .S .o .h
 
@@ -89,6 +89,10 @@ $(APP)_app: $(APP) ../MacOSX/Info.plist ../MacOSX/$(APP).icns
 	strip -x $(APP_APP)/Contents/MacOS/$(APP)
 	mkdir -p $(APP_APP)/Contents/Resources
 	./cpr.sh ../MacOSX/SheepShaver.icns $(APP_APP)/Contents/Resources/
+	codesign --force --sign - --entitlements ../MacOSX/SheepShaver.entitlements $(APP_APP)
+
+universal_app:
+	../../../tools/build_universal_app.sh $(APP) ../MacOSX/SheepShaver.entitlements
 
 modules:
 	cd Linux/NetDriver; make

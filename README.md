@@ -66,6 +66,7 @@ $ cd macemu/BasiliskII/src/Unix
 $ ./autogen.sh
 $ make
 $ make BasiliskII_app   # optional: builds BasiliskII.app bundle
+$ make universal_app    # optional: builds Universal (arm64 + x86_64) BasiliskII.app
 ```
 
 ##### Linux
@@ -102,6 +103,7 @@ $ cd src/Unix
 $ ./autogen.sh
 $ make
 $ make SheepShaver_app   # optional: builds SheepShaver.app bundle
+$ make universal_app     # optional: builds Universal (arm64 + x86_64) SheepShaver.app
 ```
 
 ##### Linux
