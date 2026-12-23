@@ -1596,7 +1596,7 @@ if [[ "x$EMULATED_PPC" = "xyes" ]]; then
       ac_cv_use_dyngen, [
       ac_cv_use_dyngen=no
       case $host_cpu:$ac_cv_object_format in
-      x86_64:elf|x86_64:mach|i?86:elf|i?86:mach)
+      x86_64:elf|amd64:elf|x86_64:mach|i?86:elf|i?86:mach)
         if [[ -n "$PYTHON3" ]]; then
           ac_cv_use_dyngen=yes
         fi
@@ -1610,7 +1610,7 @@ if [[ "x$EMULATED_PPC" = "xyes" ]]; then
     ])
     if [[ "x$ac_cv_use_dyngen" = "xyes" ]]; then
       case $host_cpu in
-      x86_64|i?86)
+      x86_64|amd64|i?86)
         DYNGEN_GEN="\$(kpxsrcdir)/cpu/jit/x86/gen-x86-ops.py"
         ;;
       aarch64|arm64|arm)

@@ -145,7 +145,7 @@ bool powerpc_jit::initialize(void)
 		// direct x86/SSSE3 lvx/stvx when VMBaseDiff fits in int32 and MEM_BULK
 		// is not active; otherwise fall back to generic kpx_op_{load,store}_vect.
 		bool x86_vm_direct32 = true;
-#if defined(MEM_BULK)
+#if defined(MEM_BULK) || (defined(__APPLE__) && defined(__x86_64__))
 		x86_vm_direct32 = false;
 #elif !REAL_ADDRESSING && defined(__x86_64__)
 		x86_vm_direct32 = ((intptr)VMBaseDiff == (intptr)(int32)VMBaseDiff);
@@ -310,7 +310,8 @@ bool powerpc_jit::initialize(void)
 
 		if (cpuinfo_check_ssse3()) {
 			static const uint8 probe = 0;
-			bool data_is_32bit = ((uintptr)copy_data(&probe, 1) <= 0xffffffffULL);
+			uintptr probe_addr = (uintptr)copy_data(&probe, 1);
+			bool data_is_32bit = ((intptr)probe_addr == (intptr)(int32)probe_addr);
 			if (data_is_32bit) {
 				if (x86_vm_direct32) {
 					for (int i = 0; i < sizeof(ssse3_vector_mem) / sizeof(ssse3_vector_mem[0]); i++)

@@ -23,6 +23,7 @@
 /*
  *  Register plan:
  *    x86_64 (SysV AMD64 — Linux & macOS):
+ *      rbx (3)  = VMBASE (VMBaseDiff under MEM_BULK)
  *      rbp (5)  = CPU (powerpc_cpu *)
  *      r12 (12) = T0 / A0 / V0
  *      r13 (13) = T1 / A1 / V1
@@ -41,8 +42,9 @@
  *      eax, ecx, edx = intra-op scratch
  *      xmm4..xmm7 = F0, F1, F2, FD
  *
- *  Both modes emit a 17-byte (0x11) op_execute prologue and maintain
- *  16-byte stack alignment before every C helper call.
+ *  Fixed op_execute prologue sizes: 29B (0x1d) on x86_64+MEM_BULK,
+ *  19B (0x13) on x86_64, 17B (0x11) on x86_32; all maintain 16-byte stack
+ *  alignment before every C helper call.
  */
 
 enum {
@@ -373,7 +375,8 @@ static inline void x86_mov_r32_m32_bi(basic_jit_cache &c, int dst, int base, int
 }
 static inline void x86_mov_m8_r8_bi(basic_jit_cache &c, int base, int idx, int src)
 {
-	x86_rex_byte(c, src, base); // idx is XE_RAX (0)
+	assert((idx & 8) == 0);
+	x86_rex_byte(c, src, base);
 	c.emit_8(0x88);
 	x86_modrm_sib_bi(c, src, base, idx);
 }

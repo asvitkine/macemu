@@ -432,6 +432,21 @@ int main() {
         enc_lmw(28, 1, 32),
         enc_addi(12, 0, 64),
         enc_x(0, 1, 12, 1014, 0),        // dcbz r1, r12
+        // MEM_BULK cold-path kernel-data windows (0x5fffe000 and 0x68ffe000)
+        enc_addis(13, 0, (int16)0x5fff),
+        enc_ori(13, 13, 0xe000),
+        enc_stw(3, 13, 0),
+        enc_lwz(14, 13, 0),
+        enc_addis(15, 0, (int16)0x68ff),
+        enc_ori(15, 15, 0xe000),
+        enc_lwz(16, 15, 0),
+        // XER.CA boundary cases: 0xffffffff + 0xffffffff, addze, 0 - 0 (subfc/subfe)
+        enc_addi(17, 0, -1),
+        enc_xo(18, 17, 17, 10, 0),       // addc r18, -1, -1 (CA=1)
+        enc_xo(19, 18, 0, 202, 0),       // addze r19, r18 (r18 + CA)
+        enc_addi(20, 0, 0),
+        enc_xo(21, 20, 20, 8, 0),        // subfc r21, 0, 0 (CA=1)
+        enc_xo(22, 20, 20, 136, 0),      // subfe r22, 0, 0 (0 + CA=1 -> 0, CA=1)
         PPC_STOP,
     }, [](test_ppc_cpu &cpu, uint8 *data) {
         do_put_mem_long(data + 16, 0xcafebabe);
