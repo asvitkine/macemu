@@ -34,10 +34,15 @@
       <stop offset="55%" stop-color="#DCE3EC"/>
       <stop offset="100%" stop-color="#8B96A6"/>
     </linearGradient>
+    <linearGradient id="ch-hair6" x1="0.15" y1="0" x2="0.85" y2="1">
+      <stop offset="0%" stop-color="#FEF08A"/>
+      <stop offset="52%" stop-color="#F2C94C"/>
+      <stop offset="100%" stop-color="#D49B1A"/>
+    </linearGradient>
     <linearGradient id="ch-handle" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#F87171"/>
-      <stop offset="50%" stop-color="#E03A3E"/>
-      <stop offset="100%" stop-color="#B91C1C"/>
+      <stop offset="0%" stop-color="#DC2626"/>
+      <stop offset="50%" stop-color="#B91C1C"/>
+      <stop offset="100%" stop-color="#7F1D1D"/>
     </linearGradient>
     <linearGradient id="ch-tail-blue" gradientUnits="userSpaceOnUse" x1="210" y1="12" x2="245" y2="50">
       <stop offset="0%" stop-color="#38BDF8"/>
@@ -96,10 +101,10 @@
             fill="none" stroke="#141416" stroke-width="19"/>
       <circle cx="51" cy="54" r="5.2" fill="#141416" stroke="none"/>
       <path d="M 92 56 C 90 43, 74 39, 54 41 C 33 43, 31 64, 52 66 C 68 68, 72 53, 57 50"
-            fill="none" stroke="url(#ch-wool)" stroke-width="10.4"/>
+            fill="none" stroke="url(#ch-hair6)" stroke-width="10.4"/>
 
-      <!-- Compact Sloped Wavy Grey '7' Ear -->
-      <path d="M 78 62 C 90 60, 101 63, 111 69 C 117 73, 115 81, 109 89 C 104 96, 98 103, 91 107 C 85 109, 80 103, 84 97 C 88 90, 94 83, 96 79 C 89 77, 83 77, 77 74 C 74 71, 74 64, 78 62 Z" fill="url(#ch-ear)"/>
+      <!-- Bigger Compact Sloped Wavy Grey '7' Ear -->
+      <path d="M 77 60 C 91 58, 104 61, 117 68 C 124 72, 122 82, 115 92 C 109 101, 102 109, 94 114 C 86 117, 80 110, 85 103 C 90 95, 96 87, 99 81 C 91 79, 84 79, 77 75 C 73 72, 73 63, 77 60 Z" fill="url(#ch-ear)"/>
 
       <!-- Expressive Bright Reptile Eye + Friendly Smile -->
       <circle cx="49" cy="92" r="15" fill="#FEF9C3" stroke="#141416" stroke-width="4.8"/>
@@ -108,8 +113,8 @@
       <path d="M 18 122 Q 36 131 56 124" fill="none" stroke="#064E3B" stroke-width="5"/>
     </g>
 
-    <!-- Large Symmetrical Forged-Steel Hand Sheep Shears with Symmetric Red Figure-'8' Handle -->
-    <g transform="translate(184, 196) rotate(-46) scale(1.48)">
+    <!-- Large Symmetrical Forged-Steel Hand Sheep Shears with Darker Symmetric Red Figure-'8' Handle -->
+    <g transform="translate(180, 192) rotate(-46) scale(1.58)">
       <path d="M -2.5 5 L -16 -38 C -30 -25, -28 -3, -9 7 Z" fill="url(#ch-blade)"/>
       <path d="M 2.5 5 L 16 -38 C 30 -25, 28 -3, 9 7 Z" fill="url(#ch-blade)"/>
       <path d="M 0 -3
