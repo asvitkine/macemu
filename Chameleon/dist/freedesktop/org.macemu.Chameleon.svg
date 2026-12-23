@@ -91,12 +91,12 @@
                C 101 74, 99 60, 96 52 Z"
             fill="url(#ch-lizard)"/>
 
-      <!-- Uniform-Width Pool-Noodle '6' Hairdo -->
+      <!-- Uniform-Width Pool-Noodle '6' Hairdo (clean unbroken rounded cap, solid black inner loop) -->
       <path d="M 92 56 C 90 43, 74 39, 54 41 C 33 43, 31 64, 52 66 C 68 68, 72 53, 57 50"
             fill="none" stroke="#141416" stroke-width="19"/>
+      <circle cx="51" cy="54" r="5.2" fill="#141416" stroke="none"/>
       <path d="M 92 56 C 90 43, 74 39, 54 41 C 33 43, 31 64, 52 66 C 68 68, 72 53, 57 50"
             fill="none" stroke="url(#ch-wool)" stroke-width="10.4"/>
-      <circle cx="51" cy="54" r="4.5" fill="#141416" stroke="none"/>
 
       <!-- Compact Sloped Wavy Grey '7' Ear -->
       <path d="M 78 62 C 90 60, 101 63, 111 69 C 117 73, 115 81, 109 89 C 104 96, 98 103, 91 107 C 85 109, 80 103, 84 97 C 88 90, 94 83, 96 79 C 89 77, 83 77, 77 74 C 74 71, 74 64, 78 62 Z" fill="url(#ch-ear)"/>
