@@ -1,103 +1,153 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg width="1024" height="1024" viewBox="0 0 256 256" xmlns="http://www.w3.org/2000/svg">
   <defs>
-    <linearGradient id="f3-wool" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#FFFFFF"/>
-      <stop offset="100%" stop-color="#E6E2D8"/>
+    <linearGradient id="ch-f-left" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#C8D0DC"/>
+      <stop offset="100%" stop-color="#9CA7B8"/>
     </linearGradient>
-    <linearGradient id="f3-lizard" x1="1" y1="0" x2="0" y2="1">
+    <linearGradient id="ch-f-right" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#F8FAFC"/>
+      <stop offset="100%" stop-color="#DCE3EE"/>
+    </linearGradient>
+    <linearGradient id="ch-wool" x1="0.15" y1="0" x2="0.85" y2="1">
+      <stop offset="0%" stop-color="#FFFDF5"/>
+      <stop offset="52%" stop-color="#FFF5B8"/>
+      <stop offset="100%" stop-color="#F2CC42"/>
+    </linearGradient>
+    <linearGradient id="ch-lizard" x1="1" y1="0" x2="0" y2="1">
       <stop offset="0%" stop-color="#4ADE80"/>
       <stop offset="55%" stop-color="#16A34A"/>
       <stop offset="100%" stop-color="#0F766E"/>
     </linearGradient>
-    <linearGradient id="f3-rainbow" x1="0" y1="0" x2="0" y2="1">
+    <linearGradient id="ch-rainbow" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0%" stop-color="#61BB46"/>
-      <stop offset="20%" stop-color="#61BB46"/>
-      <stop offset="20.5%" stop-color="#FDB827"/>
-      <stop offset="38%" stop-color="#FDB827"/>
-      <stop offset="38.5%" stop-color="#F5821F"/>
-      <stop offset="56%" stop-color="#F5821F"/>
-      <stop offset="56.5%" stop-color="#E03A3E"/>
-      <stop offset="74%" stop-color="#E03A3E"/>
-      <stop offset="74.5%" stop-color="#963D97"/>
-      <stop offset="88%" stop-color="#963D97"/>
-      <stop offset="88.5%" stop-color="#009DDC"/>
+      <stop offset="19%" stop-color="#61BB46"/>
+      <stop offset="19.5%" stop-color="#FDB827"/>
+      <stop offset="37%" stop-color="#FDB827"/>
+      <stop offset="37.5%" stop-color="#F5821F"/>
+      <stop offset="55%" stop-color="#F5821F"/>
+      <stop offset="55.5%" stop-color="#E03A3E"/>
+      <stop offset="73%" stop-color="#E03A3E"/>
+      <stop offset="73.5%" stop-color="#963D97"/>
+      <stop offset="87%" stop-color="#963D97"/>
+      <stop offset="87.5%" stop-color="#009DDC"/>
       <stop offset="100%" stop-color="#009DDC"/>
     </linearGradient>
-    <filter id="f3-drop" x="-15%" y="-15%" width="130%" height="135%">
-      <feDropShadow dx="0" dy="6" stdDeviation="5" flood-color="#000000" flood-opacity="0.40"/>
+    <linearGradient id="ch-ear" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#A1A8B3"/>
+      <stop offset="100%" stop-color="#4B5563"/>
+    </linearGradient>
+    <linearGradient id="ch-blade" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="55%" stop-color="#DCE3EC"/>
+      <stop offset="100%" stop-color="#8B96A6"/>
+    </linearGradient>
+    <filter id="ch-tile-shadow" x="-12%" y="-12%" width="124%" height="128%">
+      <feDropShadow dx="0" dy="6" stdDeviation="6" flood-color="#000000" flood-opacity="0.28"/>
     </filter>
+    <clipPath id="ch-squircle">
+      <rect x="14" y="14" width="228" height="228" rx="52"/>
+    </clipPath>
   </defs>
 
-  <!-- Soft Cast Shadow -->
-  <ellipse cx="146" cy="184" rx="82" ry="20" transform="rotate(-6 146 184)" fill="#000000" opacity="0.26"/>
-
-  <g filter="url(#f3-drop)">
-    <!-- Curled Reptile Tail at Top-Right -->
-    <path d="M 206 102 C 228 90, 242 70, 230 55 C 219 42, 200 50, 204 65 C 207 75, 219 75, 220 66"
-          fill="none" stroke="url(#f3-lizard)" stroke-width="14" stroke-linecap="round"/>
-
-    <!-- Four 3/4-Perspective Reptile Legs -->
-    <path d="M 196 150 L 200 178 M 174 158 L 176 188" stroke="#0F766E" stroke-width="13" stroke-linecap="round"/>
-    <path d="M 116 162 L 114 192 M 94 158 L 89 186" stroke="#15803D" stroke-width="13" stroke-linecap="round"/>
-    <path d="M 191 180 L 207 180 M 167 189 L 183 189 M 105 193 L 122 193 M 80 187 L 96 187" stroke="#22C55E" stroke-width="7" stroke-linecap="round"/>
-
-    <!-- Shaved Rear Half (6-Color Classic Mac Rainbow Scales) -->
-    <path d="M 128 80 C 174 74, 216 90, 219 127 C 221 157, 190 173, 134 168 Z" fill="url(#f3-rainbow)" stroke="#14532D" stroke-opacity="0.35" stroke-width="2"/>
-    <path d="M 156 108 Q 165 116 174 108 M 176 108 Q 185 116 194 108 M 160 133 Q 169 141 178 133 M 180 133 Q 189 141 198 133"
-          fill="none" stroke="#FFFFFF" stroke-opacity="0.48" stroke-width="2.5" stroke-linecap="round"/>
-
-    <!-- Fluffy White Sheep Hoodie (Front-Left) -->
-    <g fill="url(#f3-wool)" stroke="#B8B2A4" stroke-width="2">
-      <circle cx="138" cy="106" r="27"/>
-      <circle cx="136" cy="142" r="27"/>
-      <circle cx="108" cy="94" r="28"/>
-      <circle cx="102" cy="133" r="30"/>
-      <circle cx="116" cy="156" r="25"/>
-      <circle cx="84" cy="106" r="24"/>
+  <!-- Mac OS Two-Tone Finder Face Squircle Backdrop -->
+  <g filter="url(#ch-tile-shadow)">
+    <g clip-path="url(#ch-squircle)">
+      <rect x="14" y="14" width="228" height="228" fill="url(#ch-f-right)"/>
+      <path d="M 14 14 L 142 14 C 122 68, 114 106, 112 138 L 146 138 C 138 176, 140 208, 152 242 L 14 242 Z" fill="url(#ch-f-left)"/>
+      <!-- Subtle Classic Finder Nose & Smile -->
+      <path d="M 142 14 C 122 68, 114 106, 112 138 L 145 138 C 137 176, 139 208, 151 242" fill="none" stroke="#475569" stroke-opacity="0.26" stroke-width="7" stroke-linejoin="round"/>
+      <path d="M 64 176 Q 128 208 192 176" fill="none" stroke="#475569" stroke-opacity="0.26" stroke-width="8" stroke-linecap="round"/>
     </g>
+    <rect x="15" y="15" width="226" height="226" rx="51" fill="none" stroke="#FFFFFF" stroke-opacity="0.72" stroke-width="2.5"/>
+  </g>
 
-    <!-- Far-Side Sheep Ear -->
-    <ellipse cx="52" cy="98" rx="15" ry="7.5" transform="rotate(-24 52 98)" fill="#E5E1D7" stroke="#B8B2A4" stroke-width="2"/>
+  <!-- Bold Chameleon Mascot (scaled cleanly inside the Finder squircle) -->
+  <g transform="translate(128, 130) scale(0.84) translate(-128, -128)">
+    <!-- Soft Ground Shadows -->
+    <ellipse cx="144" cy="152" rx="92" ry="25" transform="rotate(-14 144 152)" fill="#1E293B" opacity="0.20"/>
+    <ellipse cx="96" cy="242" rx="48" ry="8" fill="#1E293B" opacity="0.20"/>
+    <ellipse cx="206" cy="232" rx="40" ry="10" transform="rotate(14 206 232)" fill="#1E293B" opacity="0.20"/>
 
-    <!-- Cozy Sheep Hood Over Head -->
-    <g fill="url(#f3-wool)" stroke="#B8B2A4" stroke-width="2">
-      <circle cx="80" cy="96" r="17"/>
-      <circle cx="62" cy="101" r="15"/>
-      <circle cx="94" cy="110" r="16"/>
-    </g>
+    <g stroke="#141416" stroke-width="5.4" stroke-linejoin="round" stroke-linecap="round">
+      <!-- Curled Chameleon Tail at Top-Right -->
+      <path d="M 206 44 C 228 34, 244 22, 240 12 C 236 5, 222 8, 220 18 C 218 26, 226 32, 232 27"
+            fill="none" stroke="#141416" stroke-width="21"/>
+      <path d="M 206 44 C 228 34, 244 22, 240 12 C 236 5, 222 8, 220 18 C 218 26, 226 32, 232 27"
+            fill="none" stroke="url(#ch-lizard)" stroke-width="11.5"/>
 
-    <!-- Left-Facing Reptile Head -->
-    <path d="M 90 110 C 74 102, 52 106, 35 118 C 24 126, 18 132, 21 140 C 24 152, 46 158, 70 156 C 88 154, 98 140, 95 126 Z"
-          fill="url(#f3-lizard)" stroke="#064E3B" stroke-opacity="0.4" stroke-width="2"/>
+      <!-- Hind Reptile Legs -->
+      <path d="M 182 96 L 182 128 C 182 136, 200 136, 200 128 L 200 96 Z" fill="#0F766E"/>
+      <path d="M 210 84 L 210 126 C 210 135, 228 135, 228 126 L 228 80 Z" fill="#16A34A"/>
 
-    <!-- Near-Side Hood Rim & Floppy Ear -->
-    <circle cx="96" cy="130" r="11.5" fill="#FFFFFF"/>
-    <circle cx="93" cy="148" r="11" fill="#F2EFE8"/>
-    <ellipse cx="98" cy="116" rx="17" ry="8.5" transform="rotate(34 98 116)" fill="#EDEAE2" stroke="#B8B2A4" stroke-width="2"/>
-    <ellipse cx="98" cy="116" rx="10.5" ry="4.5" transform="rotate(34 98 116)" fill="#F9A8D4"/>
+      <!-- Front Reptile Legs -->
+      <path d="M 54 108 L 54 156 C 54 166, 74 166, 74 156 L 74 108 Z" fill="#15803D"/>
+      <path d="M 86 112 L 86 164 C 86 174, 106 174, 106 164 L 106 112 Z" fill="#22C55E"/>
 
-    <!-- Expressive Eye glancing up at the clippers -->
-    <circle cx="59" cy="127" r="12" fill="#FEF9C3" stroke="#14532D" stroke-width="2"/>
-    <circle cx="63" cy="124" r="5.8" fill="#111827"/>
-    <circle cx="65" cy="121.5" r="2.1" fill="#FFFFFF"/>
-    <path d="M 45 144 Q 33 144 24 138" fill="none" stroke="#064E3B" stroke-width="2.6" stroke-linecap="round"/>
+      <!-- 6-Color Classic Mac Rainbow Shaved Rear Half -->
+      <path d="M 124 30 C 146 18, 168 16, 190 22 C 216 28, 232 48, 232 76 C 232 96, 222 108, 202 114 C 178 120, 150 124, 112 126 Z"
+            fill="url(#ch-rainbow)"/>
 
-    <!-- Orange Clippers Mid-Shave Right on the Back -->
-    <g transform="translate(158, 66) rotate(28)">
-      <rect x="-14" y="-50" width="28" height="48" rx="11" fill="#F97316" stroke="#9A3412" stroke-width="2"/>
-      <rect x="-9" y="-38" width="18" height="16" rx="4" fill="#1E293B"/>
-      <rect x="-19" y="-4" width="38" height="12" rx="3.5" fill="#F8FAFC" stroke="#475569" stroke-width="2"/>
-      <path d="M -14 8 L -14 14 M -7 8 L -7 14 M 0 8 L 0 14 M 7 8 L 7 14 M 14 8 L 14 14" stroke="#CBD5E1" stroke-width="2.6" stroke-linecap="round"/>
-    </g>
+      <!-- Fluffy Warm Cream-Yellow Sheep Hoodie -->
+      <path d="M 88 46
+               C 92 32, 106 22, 122 26
+               C 132 18, 148 22, 152 36
+               C 164 40, 170 54, 164 66
+               C 176 72, 180 86, 172 98
+               C 180 104, 176 116, 162 120
+               C 144 126, 124 128, 100 128
+               C 82 128, 72 118, 74 104
+               C 66 92, 70 74, 82 68
+               C 78 56, 82 48, 88 46 Z"
+            fill="url(#ch-wool)"/>
+      <path d="M 114 48 Q 124 40 136 48 M 112 90 Q 124 82 136 90 M 130 108 Q 142 101 152 107"
+            fill="none" stroke="#DFC045" stroke-width="3"/>
 
-    <!-- Shaved Wool Pile at Bottom-Left + Floating Puffs -->
-    <g fill="url(#f3-wool)" stroke="#B8B2A4" stroke-width="1.8">
-      <circle cx="72" cy="222" r="14"/>
-      <circle cx="92" cy="215" r="17"/>
-      <circle cx="110" cy="223" r="14"/>
-      <circle cx="188" cy="204" r="7.5"/>
-      <circle cx="204" cy="214" r="5.5"/>
+      <!-- Far-Side Wavy Grey Sheep Ear -->
+      <path d="M 38 46 C 24 40, 14 46, 6 45 C 1 44, 1 52, 7 57 C 16 62, 26 57, 36 59 Z" fill="url(#ch-ear)"/>
+
+      <!-- Cream-Yellow Sheep Hood -->
+      <path d="M 42 52 C 44 36, 58 28, 72 34 C 82 26, 98 32, 100 46 C 106 54, 104 68, 96 78 C 86 90, 74 96, 62 94 Z"
+            fill="url(#ch-wool)"/>
+
+      <!-- Bold Left-Facing Reptile Head -->
+      <path d="M 88 52
+               C 74 44, 50 48, 30 62
+               C 14 74, 6 88, 10 102
+               C 14 118, 40 126, 68 120
+               C 88 116, 100 98, 98 76
+               C 97 64, 93 56, 88 52 Z"
+            fill="url(#ch-lizard)"/>
+
+      <!-- Near-Side Wavy Grey Sheep Ear -->
+      <path d="M 94 52 C 108 48, 118 56, 128 60 C 136 64, 138 74, 128 78 C 120 82, 110 74, 102 74 C 94 74, 90 62, 94 52 Z" fill="url(#ch-ear)"/>
+
+      <!-- Expressive Eye + Friendly Smile -->
+      <circle cx="52" cy="78" r="14" fill="#FEF9C3" stroke="#141416" stroke-width="4.5"/>
+      <circle cx="56" cy="76" r="6.8" fill="#141416" stroke="none"/>
+      <circle cx="58.5" cy="73.5" r="2.4" fill="#FFFFFF" stroke="none"/>
+      <path d="M 18 102 Q 34 111 52 104" fill="none" stroke="#064E3B" stroke-width="4.8"/>
+
+      <!-- Fluffy Cream-Yellow Sheared Wool Pile -->
+      <path d="M 52 222
+               C 46 208, 58 194, 74 198
+               C 82 186, 104 186, 114 196
+               C 128 188, 144 198, 144 214
+               C 150 226, 142 244, 126 244
+               C 116 250, 94 250, 84 246
+               C 68 250, 54 240, 52 222 Z"
+            fill="url(#ch-wool)"/>
+      <path d="M 70 218 Q 82 226 94 219 M 108 212 Q 120 220 132 213"
+            fill="none" stroke="#DFC045" stroke-width="3"/>
+
+      <!-- Symmetrical Forged-Steel Hand Sheep Shears (matches SheepShaver, ~18% bigger!) -->
+      <g transform="translate(206, 202) rotate(-46) scale(1.18)">
+        <path d="M -10 2 L -11 33 C -11 45, 11 45, 11 33 L 10 2 Z" fill="#94A3B8"/>
+        <path d="M -4.5 11 L -4.5 31 C -4.5 36.5, 4.5 36.5, 4.5 31 L 4.5 11 Z" fill="#141416" stroke="none"/>
+        <path d="M -2.5 4 L -16 -38 C -30 -25, -28 -3, -9 7 Z" fill="url(#ch-blade)"/>
+        <path d="M 2.5 4 L 16 -38 C 30 -25, 28 -3, 9 7 Z" fill="url(#ch-blade)"/>
+        <ellipse cx="0" cy="4" rx="10.5" ry="6.5" fill="#CBD5E1"/>
+      </g>
     </g>
   </g>
 </svg>

@@ -120,8 +120,8 @@
     <path d="M 76 218 Q 86 226 98 219 M 112 212 Q 124 220 136 213"
           fill="none" stroke="#DFC045" stroke-width="2.8"/>
 
-    <!-- Mathematically Symmetrical Forged-Steel Hand Sheep Shears (exact ±x mirror symmetry!) -->
-    <g transform="translate(211, 206) rotate(-46)">
+    <!-- Mathematically Symmetrical Forged-Steel Hand Sheep Shears (~18% bigger for Dock legibility!) -->
+    <g transform="translate(206, 202) rotate(-46) scale(1.18)">
       <!-- Symmetric Compact Spring-Bow Handle Loop -->
       <path d="M -10 2 L -11 33 C -11 45, 11 45, 11 33 L 10 2 Z" fill="#94A3B8"/>
       <path d="M -4.5 11 L -4.5 31 C -4.5 36.5, 4.5 36.5, 4.5 31 L 4.5 11 Z" fill="#141416" stroke="none"/>
