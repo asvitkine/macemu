@@ -1,6 +1,5 @@
-/*
- *  x86-basic-ops.hpp - Pure-C++ x86_64 & x86_32 basic Kheperix JIT backend ops
- */
+// x86-basic-ops.hpp - Pure-C++ x86_64 & x86_32 basic Kheperix JIT backend ops
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #ifdef DYNGEN_IMPL
 #include "cpu/jit/x86/x86-emit.hpp"
@@ -88,7 +87,7 @@ static inline void x86_emit_execute(basic_jit_cache &c, unsigned long expected_o
 	c.emit_8(0x48); c.emit_8(0x89); c.emit_8(0xf5);
 	{
 		uintptr vmbase = kpx_vm_base();
-#if !defined(REAL_ADDRESSING) || !REAL_ADDRESSING
+#if DIRECT_ADDRESSING
 		if (!vmbase) kpx_jit_unimplemented_op("x86_64 fastmem: VMBaseDiff is 0");
 #endif
 		x86_mov_p_imm(c, XE_VMBASE, vmbase);

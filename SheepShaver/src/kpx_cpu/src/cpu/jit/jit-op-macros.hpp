@@ -1,12 +1,11 @@
-/*
- *  jit-op-macros.hpp - Preprocessor helpers for pure-C++ dyngen op headers
- *
- *  Included at the top of basic-dyngen-ops.hpp and ppc-dyngen-ops.hpp.
- *  In declaration mode (DYNGEN_IMPL unset), KPX_OP* expands to a member
- *  function declaration via DEFINE_GEN and discards the body.
- *  In definition mode (DYNGEN_IMPL set), KPX_OP* expands to the out-of-line
- *  member function definition with its body.
- */
+// jit-op-macros.hpp - Preprocessor helpers for pure-C++ dyngen op headers
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Included at the top of basic-dyngen-ops.hpp and ppc-dyngen-ops.hpp.
+// In declaration mode (DYNGEN_IMPL unset), KPX_OP* expands to a member
+// function declaration via DEFINE_GEN and discards the body.
+// In definition mode (DYNGEN_IMPL set), KPX_OP* expands to the out-of-line
+// member function definition with its body.
 
 #ifndef DEFINE_CST
 #define DEFINE_CST(NAME, VALUE)

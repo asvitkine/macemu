@@ -1,15 +1,6 @@
-/*
- *  jit-helpers.hpp - Arch-independent C helper declarations for generated
- *                    Kheperix JIT backends (arm64, x86_64, x86_32)
- *
- *  PocketShaver arm64 JIT backend (C) 2026 Sierra Burkhart
- *  Kheperix (C) 2003-2005 Gwenole Beauchesne
- *
- *  This program is free software; you can redistribute it and/or modify
- *  it under the terms of the GNU General Public License as published by
- *  the Free Software Foundation; either version 2 of the License, or
- *  (at your option) any later version.
- */
+// jit-helpers.hpp - Arch-independent C helper declarations for JIT backends
+// (C) 2026 Sierra Burkhart (PocketShaver arm64 JIT backend)
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #ifndef JIT_HELPERS_H
 #define JIT_HELPERS_H

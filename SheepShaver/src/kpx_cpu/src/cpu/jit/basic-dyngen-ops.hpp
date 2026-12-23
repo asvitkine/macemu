@@ -1,6 +1,5 @@
-/*
- *  basic-dyngen-ops.hpp - Pure-C++ basic Kheperix JIT backend ops dispatcher
- */
+// basic-dyngen-ops.hpp - Pure-C++ basic Kheperix JIT backend ops dispatcher
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "cpu/jit/jit-op-macros.hpp"
 

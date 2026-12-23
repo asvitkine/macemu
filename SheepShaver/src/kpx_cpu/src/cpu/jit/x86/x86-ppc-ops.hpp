@@ -1,6 +1,5 @@
-/*
- *  x86-ppc-ops.hpp - Pure-C++ x86_64 & x86_32 PowerPC Kheperix JIT backend ops
- */
+// x86-ppc-ops.hpp - Pure-C++ x86_64 & x86_32 PowerPC Kheperix JIT backend ops
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #ifdef DYNGEN_IMPL
 #include "cpu/jit/x86/x86-emit.hpp"

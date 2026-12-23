@@ -1,6 +1,5 @@
-/*
- *  ppc-dyngen-ops.hpp - Pure-C++ PowerPC Kheperix JIT backend ops dispatcher
- */
+// ppc-dyngen-ops.hpp - Pure-C++ PowerPC Kheperix JIT backend ops dispatcher
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "cpu/jit/jit-op-macros.hpp"
 

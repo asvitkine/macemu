@@ -1,18 +1,10 @@
-/*
- *  jit-helpers.cpp - Arch-independent C helpers called by generated JIT code
- *
- *  XER carry/overflow arithmetic, divides and XER packing are transcribed
- *  from the interpreter (ppc-execute.hpp do_execute_addition/subtract,
- *  ppc-registers.hpp XER accessors).
- *
- *  PocketShaver arm64 JIT backend (C) 2026 Sierra Burkhart
- *  Kheperix (C) 2003-2005 Gwenole Beauchesne
- *
- *  This program is free software; you can redistribute it and/or modify
- *  it under the terms of the GNU General Public License as published by
- *  the Free Software Foundation; either version 2 of the License, or
- *  (at your option) any later version.
- */
+// jit-helpers.cpp - Arch-independent C helpers called by generated JIT code
+// (C) 2026 Sierra Burkhart (PocketShaver arm64 JIT backend)
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// XER carry/overflow arithmetic, divides and XER packing are transcribed
+// from the interpreter (ppc-execute.hpp do_execute_addition/subtract,
+// ppc-registers.hpp XER accessors).
 
 #include "sysdeps.h"
 

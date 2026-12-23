@@ -1,6 +1,6 @@
-/*
- *  arm64-ppc-ops.hpp - Pure-C++ ARM64 PowerPC Kheperix JIT backend ops
- */
+// arm64-ppc-ops.hpp - Pure-C++ ARM64 PowerPC Kheperix JIT backend ops
+// (C) 2026 Sierra Burkhart (PocketShaver arm64 JIT backend)
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #ifdef DYNGEN_IMPL
 #include "cpu/jit/arm64/arm64-emit.hpp"

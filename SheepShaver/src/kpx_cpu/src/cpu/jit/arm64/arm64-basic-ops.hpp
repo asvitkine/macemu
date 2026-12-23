@@ -1,6 +1,6 @@
-/*
- *  arm64-basic-ops.hpp - Pure-C++ ARM64 basic Kheperix JIT backend ops
- */
+// arm64-basic-ops.hpp - Pure-C++ ARM64 basic Kheperix JIT backend ops
+// (C) 2026 Sierra Burkhart (PocketShaver arm64 JIT backend)
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #ifdef DYNGEN_IMPL
 #include "cpu/jit/arm64/arm64-emit.hpp"
@@ -55,7 +55,7 @@ static inline void a64_emit_mem_store(basic_jit_cache &c, int sz, uintptr helper
 static inline void a64_emit_execute(basic_jit_cache &c)
 {
 	const uintptr vmbase = kpx_vm_base();
-#if defined(DIRECT_ADDRESSING) && DIRECT_ADDRESSING
+#if DIRECT_ADDRESSING
 	if (!vmbase) kpx_jit_unimplemented_op("op_execute: vm_init() must precede JIT construction");
 #endif
 	c.emit_32(a64_stp_x_pre(A64_FP, A64_LR, A64_SP, -0x60));
