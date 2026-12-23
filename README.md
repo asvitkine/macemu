@@ -102,6 +102,7 @@ $ make links
 $ cd src/Unix
 $ ./autogen.sh
 $ make
+$ make SheepShaver_app   # optional: builds SheepShaver.app bundle
 ```
 
 ##### Linux
