@@ -1813,8 +1813,36 @@ for fpe in $FPE_CORE_TEST_ORDER; do
         FPE_CORE="IEEE fpu core (MPFR)"
         DEFINES="$DEFINES -DFPU_MPFR"
         FPUSRCS="$UAE_PATH/fpu/fpu_mpfr.cpp"
-	    LIBS="$LIBS -lmpfr -lgmp"
-	  else
+        MPFR_LIBS="-lmpfr -lgmp"
+        case "$host_os" in
+        darwin*)
+          MPFR_STATIC=""
+          GMP_STATIC=""
+          for d in /opt/homebrew/lib /opt/homebrew/opt/mpfr/lib /usr/local/lib; do
+            if test -f "$d/libmpfr.a" && lipo "$d/libmpfr.a" -verify_arch arm64 2>/dev/null; then
+              MPFR_STATIC="$d/libmpfr.a"
+              if test -f "${d%/lib}/include/mpfr.h"; then
+                CPPFLAGS="$CPPFLAGS -I${d%/lib}/include"
+              fi
+              break
+            fi
+          done
+          for d in /opt/homebrew/lib /opt/homebrew/opt/gmp/lib /usr/local/lib; do
+            if test -f "$d/libgmp.a" && lipo "$d/libgmp.a" -verify_arch arm64 2>/dev/null; then
+              GMP_STATIC="$d/libgmp.a"
+              if test -f "${d%/lib}/include/gmp.h"; then
+                CPPFLAGS="$CPPFLAGS -I${d%/lib}/include"
+              fi
+              break
+            fi
+          done
+          if test -n "$MPFR_STATIC" && test -n "$GMP_STATIC"; then
+            MPFR_LIBS="$MPFR_STATIC $GMP_STATIC"
+          fi
+          ;;
+        esac
+        LIBS="$LIBS $MPFR_LIBS"
+      else
         FPE_CORE="IEEE fpu core"
         DEFINES="$DEFINES -DFPU_IEEE"
         FPUSRCS="$UAE_PATH/fpu/fpu_ieee.cpp"
