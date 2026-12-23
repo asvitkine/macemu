@@ -5,25 +5,8 @@
 #ifdef DYNGEN_IMPL
 #include "cpu/jit/arm64/arm64-emit.hpp"
 
-static inline void a64_ea_w0_0(basic_jit_cache &c)
-{
-	c.emit_32(a64_mov_w(0, A64_T1));
-}
-static inline void a64_ea_w0_T2(basic_jit_cache &c)
-{
-	c.emit_32(a64_add_reg(0, A64_T1, A64_T2));
-}
-static inline void a64_ea_w0_im(basic_jit_cache &c, uint32 imm)
-{
-	if (imm == 0) c.emit_32(a64_mov_w(0, A64_T1));
-	else if (imm < 4096) c.emit_32(a64_add_imm(0, A64_T1, imm));
-	else if ((uint32)-imm < 4096) c.emit_32(a64_sub_imm(0, A64_T1, (uint32)-imm));
-	else { a64_emit_mov_imm32(c, A64_X16, imm); c.emit_32(a64_add_reg(0, A64_T1, A64_X16)); }
-}
-
 static inline void a64_emit_mem_load(basic_jit_cache &c, int sz, bool is_signed, uintptr helper)
 {
-#if (defined(DIRECT_ADDRESSING) && DIRECT_ADDRESSING) || (defined(REAL_ADDRESSING) && REAL_ADDRESSING)
 #ifdef KPX_JIT_INSTRUMENT
 	{ extern unsigned long kpx_jit_inline_mem_emitted; kpx_jit_inline_mem_emitted++; }
 #endif
@@ -42,9 +25,6 @@ static inline void a64_emit_mem_load(basic_jit_cache &c, int sz, bool is_signed,
 	}
 	c.emit_32(a64_b(6 * 4));
 	a64_emit_call(c, helper);
-#else
-	a64_emit_call(c, helper);
-#endif
 	if (is_signed && sz == 1) c.emit_32(a64_sxtb(A64_T0, 0));
 	else if (is_signed && sz == 2) c.emit_32(a64_sxth(A64_T0, 0));
 	else c.emit_32(a64_mov_w(A64_T0, 0));
@@ -53,7 +33,6 @@ static inline void a64_emit_mem_load(basic_jit_cache &c, int sz, bool is_signed,
 static inline void a64_emit_mem_store(basic_jit_cache &c, int sz, uintptr helper)
 {
 	c.emit_32(a64_mov_w(1, A64_T0));
-#if (defined(DIRECT_ADDRESSING) && DIRECT_ADDRESSING) || (defined(REAL_ADDRESSING) && REAL_ADDRESSING)
 #ifdef KPX_JIT_INSTRUMENT
 	{ extern unsigned long kpx_jit_inline_mem_emitted; kpx_jit_inline_mem_emitted++; }
 #endif
@@ -72,9 +51,6 @@ static inline void a64_emit_mem_store(basic_jit_cache &c, int sz, uintptr helper
 	}
 	c.emit_32(a64_b(6 * 4));
 	a64_emit_call(c, helper);
-#else
-	a64_emit_call(c, helper);
-#endif
 }
 static inline void a64_emit_execute(basic_jit_cache &c)
 {

@@ -17,7 +17,7 @@
 // Gen-time services provided by the C++ side of the engine
 extern "C" void kpx_jit_unimplemented_op(const char *name);
 extern "C" void *kpx_jit_jump_next(void *cpu, void *bi);
-extern "C" uintptr kpx_vm_base(void);	// VMBaseDiff (0 when not MEM_BULK)
+extern "C" uintptr kpx_vm_base(void);	// VMBaseDiff (0 under REAL_ADDRESSING)
 extern "C" unsigned long kpx_jit_pc_offset(void *cpu);
 extern "C" unsigned long kpx_jit_spcflags_offset(void *cpu);
 extern "C" unsigned long kpx_jit_gpr_offset(void *cpu, int i);

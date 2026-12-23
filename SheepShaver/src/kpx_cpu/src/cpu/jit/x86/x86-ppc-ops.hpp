@@ -5,14 +5,6 @@
 #ifdef DYNGEN_IMPL
 #include "cpu/jit/x86/x86-emit.hpp"
 
-static inline void x86_ea_eax_0(basic_jit_cache &c)  { x86_mov_r32_r32(c, XE_RAX, XE_T1); }
-static inline void x86_ea_eax_T2(basic_jit_cache &c) { x86_mov_r32_r32(c, XE_RAX, XE_T1); x86_alu_r32_r32(c, 0, XE_RAX, XE_T2); }
-static inline void x86_ea_eax_im(basic_jit_cache &c, uint32 imm)
-{
-	x86_mov_r32_r32(c, XE_RAX, XE_T1);
-	if (imm) x86_alu_r32_imm(c, 0, XE_RAX, imm);
-}
-
 static inline void x86_emit_cmp_nibble(basic_jit_cache &c, void *cpu_p, int lt_cc, int gt_cc)
 {
 	x86_cmovcc(c, lt_cc, XE_RAX, XE_RCX);
@@ -51,7 +43,7 @@ static inline void x86_emit_prep_branch(basic_jit_cache &c, void *cpu_p, bool te
 
 static inline void x86_emit_fp_load_double(basic_jit_cache &c)
 {
-#if defined(__x86_64__) && ((defined(DIRECT_ADDRESSING) && DIRECT_ADDRESSING) || (defined(REAL_ADDRESSING) && REAL_ADDRESSING))
+#if defined(__x86_64__)
 #if defined(__APPLE__) && !defined(MEM_BULK)
 	x86_mov_r32_r32(c, XE_RCX, XE_RAX);
 	x86_alu_r32_imm(c, 5, XE_RCX, 0x3000u);
@@ -76,7 +68,7 @@ static inline void x86_emit_fp_load_double(basic_jit_cache &c)
 
 static inline void x86_emit_fp_store_double(basic_jit_cache &c)
 {
-#if defined(__x86_64__) && ((defined(DIRECT_ADDRESSING) && DIRECT_ADDRESSING) || (defined(REAL_ADDRESSING) && REAL_ADDRESSING))
+#if defined(__x86_64__)
 #if defined(__APPLE__) && !defined(MEM_BULK)
 	x86_mov_r32_r32(c, XE_RCX, XE_RAX);
 	x86_alu_r32_imm(c, 5, XE_RCX, 0x3000u);
@@ -154,9 +146,6 @@ KPX_OP1(gen_op_inc_PC,
 	x86_mov_r32_m32(*this, XE_RAX, XE_CPU, (int32)kpx_jit_pc_offset(cpu()));
 	x86_alu_r32_imm(*this, 0, XE_RAX, (uint32)param1);
 	x86_mov_m32_r32(*this, XE_CPU, (int32)kpx_jit_pc_offset(cpu()), XE_RAX);)
-#ifdef DYNGEN_IMPL
-#define HAVE_gen_op_spcflags_check
-#endif
 KPX_OP0(gen_op_spcflags_check,
 	x86_mov_r32_m32(*this, XE_RAX, XE_CPU, (int32)kpx_jit_spcflags_offset(cpu()));
 	x86_test_r32_r32(*this, XE_RAX, XE_RAX);

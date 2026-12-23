@@ -24,7 +24,7 @@
 #define DYNGEN_TARGET_EXEC_H
 
 /*
- *  Register plan of the hand emitters (*-dyngen-ops-arm64.hpp). No
+ *  Register plan of the hand emitters (arm64-{basic,ppc}-ops.hpp). No
  *  dyngen-compiled op templates consume these on arm64.
  *    x19 = CPU (powerpc_cpu *), x20 = T0/A0, x21 = T1/A1, x22 = T2/A2.
  *  All are AAPCS64 callee-saved, so they survive C helper calls;
@@ -51,7 +51,7 @@ enum {
  *  DYNGEN_FAST_DISPATCH enables direct block chaining in the translator
  *  (direct_chaining_possible, ppc-translate.cpp). On arm64 only its
  *  definedness matters: gen_op_branch_chain_1/2 are hand-emitted in
- *  ppc-dyngen-ops-arm64.hpp.
+ *  arm64-ppc-ops.hpp.
  */
 #define DYNGEN_FAST_DISPATCH(TARGET) do { } while (0)
 

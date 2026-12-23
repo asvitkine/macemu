@@ -143,10 +143,10 @@ static inline uint32 a64_lslv_x(int d,int n,int m){ return 0x9ac02000|(m<<16)|(n
 static inline uint32 a64_lsrv_x(int d,int n,int m){ return 0x9ac02400|(m<<16)|(n<<5)|d; }
 
 // immediate shifts via UBFM/SBFM (W-form, immr/imms in 0..31)
-static inline uint32 a64_lsl_imm(int d,int n,int sh){ int immr=(-sh)&31, imms=31-sh; return 0x53000000|(immr<<16)|(imms<<10)|(n<<5)|d; }
-static inline uint32 a64_lsr_imm(int d,int n,int sh){ return 0x53000000|(sh<<16)|(31<<10)|(n<<5)|d; }   // UBFM d,n,#sh,#31
-static inline uint32 a64_asr_imm(int d,int n,int sh){ return 0x13000000|(sh<<16)|(31<<10)|(n<<5)|d; }   // SBFM d,n,#sh,#31
-static inline uint32 a64_ror_imm(int d,int n,int sh){ return 0x13800000|(n<<16)|(sh<<10)|(n<<5)|d; }    // EXTR d,n,n,#sh
+static inline uint32 a64_lsl_imm(int d,int n,int sh){ assert(sh >= 0 && sh < 32); int immr=(-sh)&31, imms=31-sh; return 0x53000000|(immr<<16)|(imms<<10)|(n<<5)|d; }
+static inline uint32 a64_lsr_imm(int d,int n,int sh){ assert(sh >= 0 && sh < 32); return 0x53000000|(sh<<16)|(31<<10)|(n<<5)|d; }   // UBFM d,n,#sh,#31
+static inline uint32 a64_asr_imm(int d,int n,int sh){ assert(sh >= 0 && sh < 32); return 0x13000000|(sh<<16)|(31<<10)|(n<<5)|d; }   // SBFM d,n,#sh,#31
+static inline uint32 a64_ror_imm(int d,int n,int sh){ assert(sh >= 0 && sh < 32); return 0x13800000|(n<<16)|(sh<<10)|(n<<5)|d; }    // EXTR d,n,n,#sh
 static inline uint32 a64_ubfm(int d,int n,int immr,int imms){ return 0x53000000|(immr<<16)|(imms<<10)|(n<<5)|d; }
 static inline uint32 a64_bfm(int d,int n,int immr,int imms){ return 0x33000000|(immr<<16)|(imms<<10)|(n<<5)|d; }
 // X-form logical shift-right immediate (extract high word of a 64-bit product)
@@ -327,6 +327,16 @@ static inline uint32 a64_retarget_branch(uint32 insn, const uint8 *insn_addr, co
 	}
 	kpx_jit_unimplemented_op("a64_retarget_branch: unknown patch site");
 	return insn;
+}
+
+static inline void a64_ea_w0_0(basic_jit_cache &c)  { c.emit_32(a64_mov_w(0, A64_T1)); }
+static inline void a64_ea_w0_T2(basic_jit_cache &c) { c.emit_32(a64_add_reg(0, A64_T1, A64_T2)); }
+static inline void a64_ea_w0_im(basic_jit_cache &c, uint32 imm)
+{
+	if (imm == 0) c.emit_32(a64_mov_w(0, A64_T1));
+	else if (imm < 4096) c.emit_32(a64_add_imm(0, A64_T1, imm));
+	else if ((uint32)-imm < 4096) c.emit_32(a64_sub_imm(0, A64_T1, (uint32)-imm));
+	else { a64_emit_mov_imm32(c, A64_X16, imm); c.emit_32(a64_add_reg(0, A64_T1, A64_X16)); }
 }
 
 #endif /* ARM64_EMIT_H */

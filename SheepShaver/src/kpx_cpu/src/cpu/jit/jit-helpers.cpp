@@ -152,11 +152,7 @@ void   kpx_op_store_xer(powerpc_cpu *c, uint32 v) { c->jit_xer().set(v); }
 // wild addresses), where the vm accessors apply the exact rules.
 extern "C" uintptr kpx_vm_base(void)
 {
-#if (defined(DIRECT_ADDRESSING) && DIRECT_ADDRESSING) || (defined(REAL_ADDRESSING) && REAL_ADDRESSING)
 	return VMBaseDiff;
-#else
-	return 0;
-#endif
 }
 
 static inline void kpx_mem_cold_instrument()

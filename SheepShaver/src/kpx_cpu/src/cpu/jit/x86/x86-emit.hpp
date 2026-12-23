@@ -927,4 +927,12 @@ static inline void x86_call_fp3(basic_jit_cache &c, uintptr fn, int xmm_a, int x
 #endif
 }
 
+static inline void x86_ea_eax_0(basic_jit_cache &c)  { x86_mov_r32_r32(c, XE_RAX, XE_T1); }
+static inline void x86_ea_eax_T2(basic_jit_cache &c) { x86_mov_r32_r32(c, XE_RAX, XE_T1); x86_alu_r32_r32(c, 0, XE_RAX, XE_T2); }
+static inline void x86_ea_eax_im(basic_jit_cache &c, uint32 imm)
+{
+	x86_mov_r32_r32(c, XE_RAX, XE_T1);
+	if (imm) x86_alu_r32_imm(c, 0, XE_RAX, imm);
+}
+
 #endif /* X86_EMIT_H */

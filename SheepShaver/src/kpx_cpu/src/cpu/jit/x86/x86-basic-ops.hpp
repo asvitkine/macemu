@@ -5,17 +5,9 @@
 #ifdef DYNGEN_IMPL
 #include "cpu/jit/x86/x86-emit.hpp"
 
-static inline void x86_ea_eax_0(basic_jit_cache &c)  { x86_mov_r32_r32(c, XE_RAX, XE_T1); }
-static inline void x86_ea_eax_T2(basic_jit_cache &c) { x86_mov_r32_r32(c, XE_RAX, XE_T1); x86_alu_r32_r32(c, 0, XE_RAX, XE_T2); }
-static inline void x86_ea_eax_im(basic_jit_cache &c, uint32 imm)
-{
-	x86_mov_r32_r32(c, XE_RAX, XE_T1);
-	if (imm) x86_alu_r32_imm(c, 0, XE_RAX, imm);
-}
-
 static inline void x86_emit_mem_load(basic_jit_cache &c, int sz, bool is_signed, uintptr helper)
 {
-#if defined(__x86_64__) && ((defined(DIRECT_ADDRESSING) && DIRECT_ADDRESSING) || (defined(REAL_ADDRESSING) && REAL_ADDRESSING))
+#if defined(__x86_64__)
 #if defined(__APPLE__) && !defined(MEM_BULK)
 	x86_mov_r32_r32(c, XE_RCX, XE_RAX);
 	x86_alu_r32_imm(c, 5, XE_RCX, 0x3000u);
@@ -54,7 +46,7 @@ static inline void x86_emit_mem_load(basic_jit_cache &c, int sz, bool is_signed,
 
 static inline void x86_emit_mem_store(basic_jit_cache &c, int sz, uintptr helper)
 {
-#if defined(__x86_64__) && ((defined(DIRECT_ADDRESSING) && DIRECT_ADDRESSING) || (defined(REAL_ADDRESSING) && REAL_ADDRESSING))
+#if defined(__x86_64__)
 #if defined(__APPLE__) && !defined(MEM_BULK)
 	x86_mov_r32_r32(c, XE_RCX, XE_RAX);
 	x86_alu_r32_imm(c, 5, XE_RCX, 0x3000u);
@@ -94,7 +86,6 @@ static inline void x86_emit_execute(basic_jit_cache &c, unsigned long expected_o
 	c.emit_8(0x41); c.emit_8(0x56); c.emit_8(0x41); c.emit_8(0x57);
 	c.emit_8(0x48); c.emit_8(0x83); c.emit_8(0xec); c.emit_8(0x08);
 	c.emit_8(0x48); c.emit_8(0x89); c.emit_8(0xf5);
-#if (defined(DIRECT_ADDRESSING) && DIRECT_ADDRESSING) || (defined(REAL_ADDRESSING) && REAL_ADDRESSING)
 	{
 		uintptr vmbase = kpx_vm_base();
 #if !defined(REAL_ADDRESSING) || !REAL_ADDRESSING
@@ -102,7 +93,6 @@ static inline void x86_emit_execute(basic_jit_cache &c, unsigned long expected_o
 #endif
 		x86_mov_p_imm(c, XE_VMBASE, vmbase);
 	}
-#endif
 	c.emit_8(0xff); c.emit_8(0xe7);
 	assert((unsigned long)(c.code_ptr() - prologue_start) == expected_offset);
 	// epilogue: add rsp,8; pop r15..r12; pop rbp; pop rbx; ret
@@ -125,10 +115,8 @@ static inline void x86_emit_execute(basic_jit_cache &c, unsigned long expected_o
 }
 #endif // DYNGEN_IMPL
 
-#if defined(__x86_64__) && ((defined(DIRECT_ADDRESSING) && DIRECT_ADDRESSING) || (defined(REAL_ADDRESSING) && REAL_ADDRESSING))
+#if defined(__x86_64__)
 DEFINE_CST(op_exec_return_offset, 0x1dL)
-#elif defined(__x86_64__)
-DEFINE_CST(op_exec_return_offset, 0x13L)
 #else
 DEFINE_CST(op_exec_return_offset, 0x11L)
 #endif

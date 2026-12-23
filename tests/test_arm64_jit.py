@@ -38,7 +38,9 @@ SHIM_CONFIG_H = """\
 /* WORDS_BIGENDIAN intentionally undefined on little-endian hosts */
 #define REAL_ADDRESSING 0
 #define DIRECT_ADDRESSING 1
+#if !(defined(__APPLE__) && defined(__x86_64__))
 #define MEM_BULK 1
+#endif
 #define HAVE_FENV_H 1
 #endif
 """
@@ -69,6 +71,7 @@ typedef int64_t int64;
 typedef uint64_t uint64;
 typedef uintptr_t uintptr;
 typedef intptr_t intptr;
+extern uintptr VMBaseDiff;
 
 #define VAL64(a) (a##LL)
 #define UVAL64(a) (a##ULL)
@@ -263,6 +266,9 @@ static int compare_run(const char *name, uint8 *arena,
     write_prog(code_mem, prog);
 
     memset(data_mem, 0, 256);
+    memset(gZeroPage, 0, sizeof(gZeroPage));
+    memset(gKernelData, 0, sizeof(gKernelData));
+    memset(arena + 0x200, 0, 16);
     test_ppc_cpu cpu_interp;
     cpu_interp.reset_state();
     cpu_interp.set_gpr(1, GUEST_DATA_BASE);
@@ -271,6 +277,9 @@ static int compare_run(const char *name, uint8 *arena,
     memcpy(data_interp, data_mem, 256);
 
     memset(data_mem, 0, 256);
+    memset(gZeroPage, 0, sizeof(gZeroPage));
+    memset(gKernelData, 0, sizeof(gKernelData));
+    memset(arena + 0x200, 0, 16);
     test_ppc_cpu cpu_jit;
     cpu_jit.enable_jit();
     if (!cpu_jit.jit_enabled()) {
@@ -429,7 +438,10 @@ int main() {
         enc_lmw(28, 1, 32),
         enc_addi(12, 0, 64),
         enc_x(0, 1, 12, 1014, 0),        // dcbz r1, r12
-        // MEM_BULK cold-path kernel-data windows (0x5fffe000 and 0x68ffe000)
+        // Cold-path windows: low memory (< 0x3000 -> gZeroPage on macOS x86_64)
+        // and kernel-data windows (0x5fffe000 and 0x68ffe000 -> gKernelData)
+        enc_stw(3, 0, 0x200),
+        enc_lwz(23, 0, 0x200),
         enc_addis(13, 0, (int16)0x5fff),
         enc_ori(13, 13, 0xe000),
         enc_stw(3, 13, 0),

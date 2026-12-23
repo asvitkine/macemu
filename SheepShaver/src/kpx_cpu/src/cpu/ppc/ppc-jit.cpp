@@ -96,7 +96,7 @@ bool powerpc_jit::initialize(void)
 #if defined(__aarch64__)
 		// NEON handlers: dyngen-op route through the generic handlers
 		// (V0/V1/V2 pointers in x20-x22, VD in x24); op bodies live in
-		// ppc-dyngen-ops-arm64.hpp. The mmx_* op names are historical --
+		// arm64-ppc-ops.hpp. The mmx_* op names are historical --
 		// on arm64 they are plain NEON bodies with the same semantics.
 		static const jit_info_t neon_vector[] = {
 #define DEFINE_OP(MNEMO, GEN_OP, DYNGEN_OP) \

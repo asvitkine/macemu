@@ -5,16 +5,6 @@
 #ifdef DYNGEN_IMPL
 #include "cpu/jit/arm64/arm64-emit.hpp"
 
-static inline void a64_ea_w0_0(basic_jit_cache &c)  { c.emit_32(a64_mov_w(0, A64_T1)); }
-static inline void a64_ea_w0_T2(basic_jit_cache &c) { c.emit_32(a64_add_reg(0, A64_T1, A64_T2)); }
-static inline void a64_ea_w0_im(basic_jit_cache &c, uint32 imm)
-{
-	if (imm == 0) c.emit_32(a64_mov_w(0, A64_T1));
-	else if (imm < 4096) c.emit_32(a64_add_imm(0, A64_T1, imm));
-	else if ((uint32)-imm < 4096) c.emit_32(a64_sub_imm(0, A64_T1, (uint32)-imm));
-	else { a64_emit_mov_imm32(c, A64_X16, imm); c.emit_32(a64_add_reg(0, A64_T1, A64_X16)); }
-}
-
 static inline void a64_emit_cr_nibble(basic_jit_cache &c, void *cpu_p, int gt_cond, int lt_cond)
 {
 	c.emit_32(a64_movz_w(A64_X16, 2, 0));
@@ -48,7 +38,6 @@ static inline void a64_emit_prep_branch(basic_jit_cache &c, void *cpu_p, bool de
 
 static inline void a64_emit_fp_load_double(basic_jit_cache &c)
 {
-#if (defined(DIRECT_ADDRESSING) && DIRECT_ADDRESSING) || (defined(REAL_ADDRESSING) && REAL_ADDRESSING)
 #ifdef KPX_JIT_INSTRUMENT
 	{ extern unsigned long kpx_jit_inline_mem_emitted; kpx_jit_inline_mem_emitted++; }
 #endif
@@ -59,15 +48,11 @@ static inline void a64_emit_fp_load_double(basic_jit_cache &c)
 	c.emit_32(a64_rev_x(0, 0));
 	c.emit_32(a64_b(6 * 4));
 	a64_emit_call(c, (uintptr)&kpx_vm_read_8);
-#else
-	a64_emit_call(c, (uintptr)&kpx_vm_read_8);
-#endif
 	c.emit_32(a64_fmov_d_x(11, 0));
 }
 
 static inline void a64_emit_fp_load_single(basic_jit_cache &c)
 {
-#if (defined(DIRECT_ADDRESSING) && DIRECT_ADDRESSING) || (defined(REAL_ADDRESSING) && REAL_ADDRESSING)
 #ifdef KPX_JIT_INSTRUMENT
 	{ extern unsigned long kpx_jit_inline_mem_emitted; kpx_jit_inline_mem_emitted++; }
 #endif
@@ -81,16 +66,11 @@ static inline void a64_emit_fp_load_single(basic_jit_cache &c)
 	c.emit_32(a64_b(7 * 4));
 	a64_emit_call(c, (uintptr)&kpx_fp_load_single);
 	c.emit_32(a64_fmov_d_x(11, 0));
-#else
-	a64_emit_call(c, (uintptr)&kpx_fp_load_single);
-	c.emit_32(a64_fmov_d_x(11, 0));
-#endif
 }
 
 static inline void a64_emit_fp_store_double(basic_jit_cache &c)
 {
 	c.emit_32(a64_fmov_x_d(1, 8));
-#if (defined(DIRECT_ADDRESSING) && DIRECT_ADDRESSING) || (defined(REAL_ADDRESSING) && REAL_ADDRESSING)
 #ifdef KPX_JIT_INSTRUMENT
 	{ extern unsigned long kpx_jit_inline_mem_emitted; kpx_jit_inline_mem_emitted++; }
 #endif
@@ -101,9 +81,6 @@ static inline void a64_emit_fp_store_double(basic_jit_cache &c)
 	c.emit_32(a64_str_x_uxtw(A64_X16, A64_VMBASE, 0));
 	c.emit_32(a64_b(6 * 4));
 	a64_emit_call(c, (uintptr)&kpx_vm_write_8);
-#else
-	a64_emit_call(c, (uintptr)&kpx_vm_write_8);
-#endif
 }
 
 static inline void a64_emit_vr_addr(basic_jit_cache &c, void *cpu_p, int reg, int vr)
@@ -122,9 +99,6 @@ KPX_OP1(gen_op_inc_PC,
 	a64_emit_mov_imm32(*this, A64_X17, (uint32)param1);
 	emit_32(a64_add_reg(A64_X16, A64_X16, A64_X17));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_pc_offset(cpu())));)
-#ifdef DYNGEN_IMPL
-#define HAVE_gen_op_spcflags_check
-#endif
 KPX_OP0(gen_op_spcflags_check,
 	emit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_spcflags_offset(cpu())));
 	jmp_addr[0] = code_ptr();
