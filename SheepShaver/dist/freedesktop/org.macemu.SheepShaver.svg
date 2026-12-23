@@ -25,9 +25,9 @@
       <stop offset="100%" stop-color="#4B5563"/>
     </linearGradient>
     <linearGradient id="v11-blade" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#FFFFFF"/>
-      <stop offset="55%" stop-color="#DCE3EC"/>
-      <stop offset="100%" stop-color="#8B96A6"/>
+      <stop offset="0%" stop-color="#CBD5E1"/>
+      <stop offset="55%" stop-color="#64748B"/>
+      <stop offset="100%" stop-color="#334155"/>
     </linearGradient>
   </defs>
 
@@ -120,17 +120,17 @@
     <path d="M 76 218 Q 86 226 98 219 M 112 212 Q 124 220 136 213"
           fill="none" stroke="#DFC045" stroke-width="2.8"/>
 
-    <!-- Mathematically Symmetrical Forged-Steel Hand Sheep Shears (~18% bigger for Dock legibility!) -->
-    <g transform="translate(206, 202) rotate(-46) scale(1.18)">
+    <!-- Mathematically Symmetrical Forged-Steel Hand Sheep Shears (large, dark steel!) -->
+    <g transform="translate(202, 198) rotate(-46) scale(1.32)">
       <!-- Symmetric Compact Spring-Bow Handle Loop -->
-      <path d="M -10 2 L -11 33 C -11 45, 11 45, 11 33 L 10 2 Z" fill="#94A3B8"/>
+      <path d="M -10 2 L -11 33 C -11 45, 11 45, 11 33 L 10 2 Z" fill="#475569"/>
       <path d="M -4.5 11 L -4.5 31 C -4.5 36.5, 4.5 36.5, 4.5 31 L 4.5 11 Z" fill="#141416" stroke="none"/>
       <!-- Left Broad Symmetrical Shearing Blade (straight inner cutting edge, convex outer spine) -->
       <path d="M -2.5 4 L -16 -38 C -30 -25, -28 -3, -9 7 Z" fill="url(#v11-blade)"/>
       <!-- Right Broad Symmetrical Shearing Blade (exact mirror of left!) -->
       <path d="M 2.5 4 L 16 -38 C 30 -25, 28 -3, 9 7 Z" fill="url(#v11-blade)"/>
       <!-- Symmetric Pivot / Neck Junction -->
-      <ellipse cx="0" cy="4" rx="10.5" ry="6.5" fill="#CBD5E1"/>
+      <ellipse cx="0" cy="4" rx="10.5" ry="6.5" fill="#64748B"/>
     </g>
   </g>
 </svg>

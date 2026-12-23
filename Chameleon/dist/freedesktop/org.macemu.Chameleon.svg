@@ -39,9 +39,9 @@
       <stop offset="100%" stop-color="#4B5563"/>
     </linearGradient>
     <linearGradient id="ch-blade" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#FFFFFF"/>
-      <stop offset="55%" stop-color="#E2E8F0"/>
-      <stop offset="100%" stop-color="#94A3B8"/>
+      <stop offset="0%" stop-color="#CBD5E1"/>
+      <stop offset="55%" stop-color="#64748B"/>
+      <stop offset="100%" stop-color="#334155"/>
     </linearGradient>
     <clipPath id="ch-squircle">
       <rect x="14" y="14" width="228" height="228" rx="52"/>
@@ -60,9 +60,10 @@
     <rect x="15" y="15" width="226" height="226" rx="51" fill="none" stroke="#FFFFFF" stroke-opacity="0.50" stroke-width="2.5"/>
   </g>
 
-  <!-- Large, Bold Chameleon-in-Sheep-Costume Mascot (no bottom wool pile — bigger animal!) -->
+  <!-- Large, Bold Chameleon-in-Sheep-Costume Mascot (angled diagonally for maximum size!) -->
   <g stroke="#141416" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
-    <!-- Curled Chameleon Tail at Top-Right -->
+    <g transform="translate(124, 126) rotate(-17) scale(1.03) translate(-120, -108)">
+      <!-- Curled Chameleon Tail at Top-Right -->
     <path d="M 196 66 C 218 54, 234 40, 230 28 C 226 20, 212 24, 210 34 C 208 42, 216 48, 222 43"
           fill="none" stroke="#141416" stroke-width="20"/>
     <path d="M 196 66 C 218 54, 234 40, 230 28 C 226 20, 212 24, 210 34 C 208 42, 216 48, 222 43"
@@ -114,19 +115,20 @@
     <!-- Near-Side Wavy Grey Sheep Ear -->
     <path d="M 96 74 C 110 70, 120 78, 130 82 C 138 86, 140 96, 130 100 C 122 104, 112 96, 104 96 C 96 96, 92 84, 96 74 Z" fill="url(#ch-ear)"/>
 
-    <!-- Expressive Bright Reptile Eye + Friendly Smile -->
-    <circle cx="56" cy="100" r="14.5" fill="#FEF9C3" stroke="#141416" stroke-width="4.5"/>
-    <circle cx="60" cy="98" r="7" fill="#141416" stroke="none"/>
-    <circle cx="62.5" cy="95.5" r="2.5" fill="#FFFFFF" stroke="none"/>
-    <path d="M 24 126 Q 40 135 58 128" fill="none" stroke="#064E3B" stroke-width="4.8"/>
+      <!-- Expressive Bright Reptile Eye + Friendly Smile -->
+      <circle cx="56" cy="100" r="14.5" fill="#FEF9C3" stroke="#141416" stroke-width="4.5"/>
+      <circle cx="60" cy="98" r="7" fill="#141416" stroke="none"/>
+      <circle cx="62.5" cy="95.5" r="2.5" fill="#FFFFFF" stroke="none"/>
+      <path d="M 24 126 Q 40 135 58 128" fill="none" stroke="#064E3B" stroke-width="4.8"/>
+    </g>
 
-    <!-- Prominent Symmetrical Forged-Steel Hand Sheep Shears (popping crisply against Finder blue!) -->
-    <g transform="translate(194, 198) rotate(-46) scale(1.12)">
-      <path d="M -10 2 L -11 33 C -11 45, 11 45, 11 33 L 10 2 Z" fill="#CBD5E1"/>
+    <!-- Prominent Symmetrical Forged-Steel Hand Sheep Shears (bold, large & dark steel!) -->
+    <g transform="translate(186, 194) rotate(-46) scale(1.38)">
+      <path d="M -10 2 L -11 33 C -11 45, 11 45, 11 33 L 10 2 Z" fill="#475569"/>
       <path d="M -4.5 11 L -4.5 31 C -4.5 36.5, 4.5 36.5, 4.5 31 L 4.5 11 Z" fill="#141416" stroke="none"/>
       <path d="M -2.5 4 L -16 -38 C -30 -25, -28 -3, -9 7 Z" fill="url(#ch-blade)"/>
       <path d="M 2.5 4 L 16 -38 C 30 -25, 28 -3, 9 7 Z" fill="url(#ch-blade)"/>
-      <ellipse cx="0" cy="4" rx="10.5" ry="6.5" fill="#E2E8F0"/>
+      <ellipse cx="0" cy="4" rx="10.5" ry="6.5" fill="#64748B"/>
     </g>
   </g>
 </svg>
