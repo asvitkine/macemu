@@ -73,7 +73,7 @@ for name in [n for n in list(REAL) if n.startswith("gen_op_invoke")]:
 # 13 prologue instructions -> op_exec_return_offset = 0x34.
 REAL["gen_op_execute"] = (
     "\tconst uintptr vmbase = kpx_vm_base();\n"
-    "#if defined(MEM_BULK) || (defined(DIRECT_ADDRESSING) && DIRECT_ADDRESSING)\n"
+    "#if defined(DIRECT_ADDRESSING) && DIRECT_ADDRESSING\n"
     "\tif (!vmbase) kpx_jit_unimplemented_op(\"op_execute: vm_init() must precede JIT construction\");\n"
     "#endif\n"
     "\temit_32(a64_stp_x_pre(A64_FP, A64_LR, A64_SP, -0x60));\n"
@@ -439,7 +439,7 @@ def _fastmem_body(pre, hot, helper, tail_cold=(), tail_shared=()):
             "#endif\n" + "".join("\t" + l + "\n" for l in lines))
 
 def _mem_bulk_gated(fast, legacy):
-    return ("#if defined(MEM_BULK) || (defined(DIRECT_ADDRESSING) && DIRECT_ADDRESSING)"
+    return ("#if (defined(DIRECT_ADDRESSING) && DIRECT_ADDRESSING)"
             " || (defined(REAL_ADDRESSING) && REAL_ADDRESSING)\n"
             + fast + "#else\n" + legacy + "#endif\n")
 

@@ -28,8 +28,7 @@ HEADER = """/*
 """
 FOOTER = "\n#undef DEFINE_CST\n#undef DEFINE_GEN\n"
 FASTMEM_COND = (
-    "defined(__x86_64__) && (defined(MEM_BULK)"
-    " || (defined(DIRECT_ADDRESSING) && DIRECT_ADDRESSING)"
+    "defined(__x86_64__) && ((defined(DIRECT_ADDRESSING) && DIRECT_ADDRESSING)"
     " || (defined(REAL_ADDRESSING) && REAL_ADDRESSING))"
 )
 
@@ -77,7 +76,7 @@ REAL["gen_op_invoke_CPU_A0_ret_A0"] = emit(
 for _n in [n for n in list(REAL) if n.startswith("gen_op_invoke")]:
     REAL[_n.replace("gen_op_invoke", "gen_op_invoke_direct", 1)] = REAL[_n]
 
-# Fixed prologue: 29B (0x1d) on x86_64+MEM_BULK, 19B (0x13) on x86_64, 17B (0x11) on x86_32
+# Fixed prologue: 29B (0x1d) on x86_64+fastmem, 19B (0x13) on x86_64, 17B (0x11) on x86_32
 REAL["gen_op_execute"] = (
     "\tconst uint8 *prologue_start = code_ptr();\n"
     "#if defined(__x86_64__)\n"
@@ -507,7 +506,7 @@ def _ea_eax(kind):
             "if ((uint32)param1) x86_alu_r32_imm(*this, 0, XE_RAX, (uint32)param1);"]
 
 def _fastmem_x64(ea_lines, hot_lines, cold_lines):
-    # Under x86_64 + (MEM_BULK | DIRECT_ADDRESSING | REAL_ADDRESSING):
+    # Under x86_64 + (DIRECT_ADDRESSING | REAL_ADDRESSING):
     # 32-bit EA in eax zero-extends into rax.
     # Coarse filter: ea >= 0x5ff80000 (matches arm64's ea >> 19 >= 0xbff);
     # on macOS x86_64 without MEM_BULK, vm.hpp also redirects ea < 0x3000 to

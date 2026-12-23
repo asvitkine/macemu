@@ -23,7 +23,7 @@
 /*
  *  Register plan:
  *    x86_64 (SysV AMD64 — Linux & macOS):
- *      rbx (3)  = VMBASE (VMBaseDiff under MEM_BULK)
+ *      rbx (3)  = VMBASE (VMBaseDiff for inline fastmem)
  *      rbp (5)  = CPU (powerpc_cpu *)
  *      r12 (12) = T0 / A0 / V0
  *      r13 (13) = T1 / A1 / V1
@@ -42,7 +42,7 @@
  *      eax, ecx, edx = intra-op scratch
  *      xmm4..xmm7 = F0, F1, F2, FD
  *
- *  Fixed op_execute prologue sizes: 29B (0x1d) on x86_64+MEM_BULK,
+ *  Fixed op_execute prologue sizes: 29B (0x1d) on x86_64+fastmem,
  *  19B (0x13) on x86_64, 17B (0x11) on x86_32; all maintain 16-byte stack
  *  alignment before every C helper call.
  */
@@ -348,7 +348,7 @@ static inline void x86_rol_r16_8(basic_jit_cache &c, int r)
 	c.emit_8(8);
 }
 
-// Fastmem [base + idx] loads/stores (used on x86_64 under MEM_BULK)
+// Fastmem [base + idx] loads/stores (used on x86_64 under DIRECT/REAL_ADDRESSING)
 static inline void x86_movzx_r32_m8_bi(basic_jit_cache &c, int dst, int base, int idx)
 {
 	x86_rex(c, false, dst, idx, base);
