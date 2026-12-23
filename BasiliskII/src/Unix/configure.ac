@@ -271,13 +271,24 @@ AC_DEFUN([AC_CHECK_SDLFRAMEWORK], [
     AC_TRY_LINK(
       [$2
 #undef main], [],
-      [AS_VAR_SET(ac_Framework, yes); $3], [AS_VAR_SET(ac_Framework, no);
-LIBS="$saved_LIBS"; CPPFLAGS="$saved_CPPFLAGS"; $4]
+      [AS_VAR_SET(ac_Framework, yes)], [AS_VAR_SET(ac_Framework, no)]
     )
+    LIBS="$saved_LIBS"
+    CPPFLAGS="$saved_CPPFLAGS"
   ])
-  AS_IF([test AS_VAR_GET(ac_Framework) = yes],
-    [AC_DEFINE(AS_TR_CPP(HAVE_FRAMEWORK_$1), 1, [Define if framework $1 is available.])]
-  )
+  AS_IF([test AS_VAR_GET(ac_Framework) = yes], [
+    if [[ "x$SDL_FRAMEWORK" != "x/System/Library/Frameworks" ]]; then
+      LIBS="$LIBS -F$SDL_FRAMEWORK -framework $1 -Wl,-rpath,$SDL_FRAMEWORK"
+      CPPFLAGS="$CPPFLAGS -F$SDL_FRAMEWORK"
+    else
+      LIBS="$LIBS -framework $1"
+    fi
+    CPPFLAGS="$CPPFLAGS -I$SDL_FRAMEWORK/$1.framework/Headers"
+    AC_DEFINE(AS_TR_CPP(HAVE_FRAMEWORK_$1), 1, [Define if framework $1 is available.])
+    $3
+  ], [
+    $4
+  ])
   AS_VAR_POPDEF([ac_Framework])
 ])
 
@@ -712,12 +723,14 @@ AC_DEFUN([AC_CHECK_FRAMEWORK], [
     LIBS="$LIBS -framework $1"
     AC_TRY_LINK(
       [$2], [],
-      [AS_VAR_SET(ac_Framework, yes)], [AS_VAR_SET(ac_Framework, no); LIBS="$saved_LIBS"]
+      [AS_VAR_SET(ac_Framework, yes)], [AS_VAR_SET(ac_Framework, no)]
     )
+    LIBS="$saved_LIBS"
   ])
-  AS_IF([test AS_VAR_GET(ac_Framework) = yes],
-    [AC_DEFINE(AS_TR_CPP(HAVE_FRAMEWORK_$1), 1, [Define if framework $1 is available.])]
-  )
+  AS_IF([test AS_VAR_GET(ac_Framework) = yes], [
+    LIBS="$LIBS -framework $1"
+    AC_DEFINE(AS_TR_CPP(HAVE_FRAMEWORK_$1), 1, [Define if framework $1 is available.])
+  ])
   AS_VAR_POPDEF([ac_Framework])dnl
 ])
 
@@ -1110,10 +1123,11 @@ if [[ "$OS_TYPE" != "darwin" ]]; then
       ac_cv_no_pie="yes"],[
       ac_cv_no_pie="no"
     ])
-    if [[ "$ac_cv_no_pie" = "no" ]]; then
-      LDFLAGS="$saved_LDFLAGS"
-    fi
+    LDFLAGS="$saved_LDFLAGS"
   ])
+  if [[ "$ac_cv_no_pie" = "yes" ]]; then
+    LDFLAGS="$LDFLAGS -no-pie"
+  fi
 fi
 
 dnl Check if we can modify the __PAGEZERO segment for use as Low Memory
@@ -1193,8 +1207,9 @@ AC_TRANSLATE_DEFINE(SIGACTION_NEED_REINSTALL, "$ac_cv_sigaction_need_reinstall",
   [Define if your system requires sigactions to be reinstalled.])
 
 dnl Check if Mach exceptions supported.
+sigsegv_recovery=""
 case $target_os:$target_cpu in
-darwin*:arm|darwin*:aarch64)
+darwin*:arm|darwin*:arm64|darwin*:aarch64)
   ac_cv_have_mach_exceptions=yes
   ;;
 darwin*)
@@ -1356,9 +1371,11 @@ if [[ -z "$sigsegv_recovery" ]]; then
 fi
 
 dnl Check if we can ignore the fault (instruction skipping in SIGSEGV handler)
-if [[ "$target_cpu" = "arm" -o "$target_cpu" = "aarch64" ]]; then
+case "$target_cpu" in
+arm|arm64|aarch64)
   ac_cv_have_skip_instruction=yes
-else
+  ;;
+*)
   AC_CACHE_CHECK([whether we can skip instruction in SIGSEGV handler],
     ac_cv_have_skip_instruction, [
     AC_LANG_SAVE
@@ -1370,12 +1387,13 @@ else
       #include "../CrossPlatform/sigsegv.cpp"
     ], ac_cv_have_skip_instruction=yes, ac_cv_have_skip_instruction=no,
     dnl When cross-compiling, do not assume anything.
-    ac_cv_have_skip_instruction="$BII_CROSS_SIGSEGV_SKIP_INSTRUCTION"
+      ac_cv_have_skip_instruction="$BII_CROSS_SIGSEGV_SKIP_INSTRUCTION"
     )
     AC_LANG_RESTORE
     ]
   )
-fi
+  ;;
+esac
 
 AC_TRANSLATE_DEFINE(HAVE_SIGSEGV_SKIP_INSTRUCTION, "$ac_cv_have_skip_instruction",
   [Define if we can ignore the fault (instruction skipping in SIGSEGV handler).])
@@ -1412,11 +1430,13 @@ if [[ -n "$LINKER_SCRIPT_FLAGS" ]]; then
       [ac_cv_linker_script_works="guessing yes"]
     )
     AC_LANG_RESTORE
-    if [[ "$ac_cv_linker_script_works" = "no" ]]; then
-      LDFLAGS="$saved_LDFLAGS"
-      LINKER_SCRIPT_FLAGS=""
-    fi
+    LDFLAGS="$saved_LDFLAGS"
   ])
+  if [[ "$ac_cv_linker_script_works" = "no" ]]; then
+    LINKER_SCRIPT_FLAGS=""
+  else
+    LDFLAGS="$LDFLAGS $LINKER_SCRIPT_FLAGS"
+  fi
 fi
 AC_TRANSLATE_DEFINE(HAVE_LINKER_SCRIPT, "$ac_cv_linker_script_works",
   [Define if there is a linker script to relocate the executable above 0x70000000.])
