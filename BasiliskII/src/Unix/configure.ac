@@ -69,7 +69,7 @@ AC_ARG_ENABLE(addressing,
 ])
 
 dnl External packages.
-AC_ARG_WITH(esd,             [  --with-esd              support ESD for sound under Linux/FreeBSD [default=yes]], [WANT_ESD=$withval], [WANT_ESD=yes])
+AC_ARG_WITH(esd,             [  --with-esd              support ESD for sound under Linux/FreeBSD [default=no]], [WANT_ESD=$withval], [WANT_ESD=no])
 AC_ARG_ENABLE(imgui,         [  --enable-imgui          use Dear ImGui preferences editor (requires SDL2 or SDL3) [default=auto]], [WANT_IMGUI=$enableval], [WANT_IMGUI=auto])
 AC_ARG_ENABLE(sandbox,       [  --enable-sandbox        enable OS sandboxing for emulator processes [default=yes]], [WANT_SANDBOX=$enableval], [WANT_SANDBOX=yes])
 AC_ARG_WITH(mon,             [  --with-mon              use mon as debugger [default=no]], [WANT_MON=$withval], [WANT_MON=no])
@@ -242,9 +242,14 @@ if [[ "x$WANT_MON" = "xyes" ]]; then
 fi
 
 dnl Checks for libraries.
-AC_CHECK_LIB(posix4, sem_init)
-AC_CHECK_LIB(rt, timer_create)
-AC_CHECK_LIB(rt, shm_open)
+case "$target_os" in
+darwin*) ;;
+*)
+  AC_CHECK_LIB(posix4, sem_init)
+  AC_CHECK_LIB(rt, timer_create)
+  AC_CHECK_LIB(rt, shm_open)
+  ;;
+esac
 AC_CHECK_LIB(m, cos)
 
 dnl AC_CHECK_SDLFRAMEWORK($1=NAME, $2=INCLUDES, $3=ACTION_IF_SUCCESSFUL, $4=ACTION_IF_UNSUCCESSFUL)
@@ -1188,56 +1193,75 @@ AC_TRANSLATE_DEFINE(SIGACTION_NEED_REINSTALL, "$ac_cv_sigaction_need_reinstall",
   [Define if your system requires sigactions to be reinstalled.])
 
 dnl Check if Mach exceptions supported.
-AC_CACHE_CHECK([whether your system supports Mach exceptions],
-  ac_cv_have_mach_exceptions, [
-  AC_LANG_SAVE
-  AC_LANG_CPLUSPLUS
-  AC_TRY_RUN([
-    #define HAVE_UNISTD_H 1
-    #define HAVE_MACH_VM 1
-    #define HAVE_MACH_TASK_SELF 1
-    #define HAVE_MACH_EXCEPTIONS 1
-    #define CONFIGURE_TEST_SIGSEGV_RECOVERY
-    #include "../CrossPlatform/vm_alloc.cpp"
-    #include "../CrossPlatform/sigsegv.cpp"
-  ], [
-  ac_cv_have_mach_exceptions=yes
-  ],
-  ac_cv_have_mach_exceptions=no,
-  dnl When cross-compiling, do not assume anything.
-  ac_cv_have_mach_exceptions="$BII_CROSS_HAVE_MACH_EXCEPTIONS"
-  )
-  AC_LANG_RESTORE
-  ]
-)
-
 case $target_os:$target_cpu in
-darwin*:arm) ac_cv_have_mach_exceptions=yes;;
+darwin*:arm|darwin*:aarch64)
+  ac_cv_have_mach_exceptions=yes
+  ;;
+darwin*)
+  AC_CACHE_CHECK([whether your system supports Mach exceptions],
+    ac_cv_have_mach_exceptions, [
+    AC_LANG_SAVE
+    AC_LANG_CPLUSPLUS
+    AC_TRY_RUN([
+      #define HAVE_UNISTD_H 1
+      #define HAVE_MACH_VM 1
+      #define HAVE_MACH_TASK_SELF 1
+      #define HAVE_MACH_EXCEPTIONS 1
+      #define CONFIGURE_TEST_SIGSEGV_RECOVERY
+      #include "../CrossPlatform/vm_alloc.cpp"
+      #include "../CrossPlatform/sigsegv.cpp"
+    ], [
+    ac_cv_have_mach_exceptions=yes
+    ],
+    ac_cv_have_mach_exceptions=no,
+    dnl When cross-compiling, do not assume anything.
+    ac_cv_have_mach_exceptions="$BII_CROSS_HAVE_MACH_EXCEPTIONS"
+    )
+    AC_LANG_RESTORE
+    ]
+  )
+  ;;
+*)
+  ac_cv_have_mach_exceptions=no
+  ;;
 esac
+if [[ "x$ac_cv_have_mach_exceptions" = "xyes" ]]; then
+  sigsegv_recovery=mach
+fi
 
 AC_TRANSLATE_DEFINE(HAVE_MACH_EXCEPTIONS, "$ac_cv_have_mach_exceptions",
   [Define if your system supports Mach exceptions.])
 
 dnl Check if Windows exceptions are supported.
-AC_CACHE_CHECK([whether your system supports Windows exceptions],
-  ac_cv_have_win32_exceptions, [
-  AC_LANG_SAVE
-  AC_LANG_CPLUSPLUS
-  AC_TRY_RUN([
-    #define HAVE_WIN32_EXCEPTIONS 1
-    #define CONFIGURE_TEST_SIGSEGV_RECOVERY
-    #include "../CrossPlatform/vm_alloc.cpp"
-    #include "../CrossPlatform/sigsegv.cpp"
-  ], [
-  ac_cv_have_win32_exceptions=yes
-  ],
-  ac_cv_have_win32_exceptions=no,
-  dnl When cross-compiling, do not assume anything.
-  ac_cv_have_win32_exceptions="$BII_CROSS_HAVE_WIN32_EXCEPTIONS"
+case $target_os in
+cygwin*|mingw*)
+  AC_CACHE_CHECK([whether your system supports Windows exceptions],
+    ac_cv_have_win32_exceptions, [
+    AC_LANG_SAVE
+    AC_LANG_CPLUSPLUS
+    AC_TRY_RUN([
+      #define HAVE_WIN32_EXCEPTIONS 1
+      #define CONFIGURE_TEST_SIGSEGV_RECOVERY
+      #include "../CrossPlatform/vm_alloc.cpp"
+      #include "../CrossPlatform/sigsegv.cpp"
+    ], [
+    ac_cv_have_win32_exceptions=yes
+    ],
+    ac_cv_have_win32_exceptions=no,
+    dnl When cross-compiling, do not assume anything.
+    ac_cv_have_win32_exceptions="$BII_CROSS_HAVE_WIN32_EXCEPTIONS"
+    )
+    AC_LANG_RESTORE
+    ]
   )
-  AC_LANG_RESTORE
-  ]
-)
+  ;;
+*)
+  ac_cv_have_win32_exceptions=no
+  ;;
+esac
+if [[ -z "$sigsegv_recovery" -a "x$ac_cv_have_win32_exceptions" = "xyes" ]]; then
+  sigsegv_recovery=win32
+fi
 AC_TRANSLATE_DEFINE(HAVE_WIN32_EXCEPTIONS, "$ac_cv_have_win32_exceptions",
   [Define if your system supports Windows exceptions.])
 
@@ -1266,6 +1290,9 @@ if [[ -z "$sigsegv_recovery" ]]; then
     AC_LANG_RESTORE
     ]
   )
+  if [[ "x$ac_cv_have_asm_extended_signals" = "xyes" ]]; then
+    sigsegv_recovery=siginfo
+  fi
   AC_TRANSLATE_DEFINE(HAVE_ASM_UCONTEXT, "$ac_cv_have_asm_extended_signals",
     [Define if your system has <asm/ucontext.h> header.])
   AC_TRANSLATE_DEFINE(HAVE_SIGINFO_T, "$ac_cv_have_asm_extended_signals",
@@ -1295,65 +1322,59 @@ if [[ -z "$sigsegv_recovery" ]]; then
     AC_LANG_RESTORE
     ]
   )
+  if [[ "x$ac_cv_have_extended_signals" = "xyes" ]]; then
+    sigsegv_recovery=siginfo
+  fi
   AC_TRANSLATE_DEFINE(HAVE_SIGINFO_T, "$ac_cv_have_extended_signals",
     [Define if your system supports extended signals.])
 fi
 
-AC_CACHE_CHECK([whether we then have a subterfuge for your system],
-ac_cv_have_sigcontext_hack, [
-  AC_LANG_SAVE
-  AC_LANG_CPLUSPLUS
-  AC_TRY_RUN([
-    #define HAVE_SIGCONTEXT_SUBTERFUGE 1
-    #define CONFIGURE_TEST_SIGSEGV_RECOVERY
-    #include "../CrossPlatform/vm_alloc.cpp"
-    #include "../CrossPlatform/sigsegv.cpp"
-  ], [
-  ac_cv_have_sigcontext_hack=yes
-  ],
-  ac_cv_have_sigcontext_hack=no,
-  dnl When cross-compiling, do not assume anything.
-  ac_cv_have_sigcontext_hack="$BII_CROSS_HAVE_SIGCONTEXT_SUBTERFUGE"
-  )
-  AC_LANG_RESTORE
-])
-AC_TRANSLATE_DEFINE(HAVE_SIGCONTEXT_SUBTERFUGE, "$ac_cv_have_sigcontext_hack",
-  [Define if we know a hack to replace siginfo_t->si_addr member.])
-
-
-dnl Resolve and set the proper sigsegv_recovery method... 
-if [[ "x$ac_cv_have_mach_exceptions" = "xyes" ]]; then
-  sigsegv_recovery=mach
-elif [[ "x$ac_cv_have_win32_exceptions" = "xyes" ]]; then
-  sigsegv_recovery=win32
-elif [[ "x$ac_cv_have_asm_extended_signals" = "xyes" ]]; then
-  sigsegv_recovery=siginfo
-elif [[ "x$ac_cv_have_extended_signals" = "xyes" ]]; then
-  sigsegv_recovery=siginfo
-elif [[ "x$ac_cv_have_sigcontext_hack" = "xyes" ]]; then
-  sigsegv_recovery=sigcontext
+if [[ -z "$sigsegv_recovery" ]]; then
+  AC_CACHE_CHECK([whether we then have a subterfuge for your system],
+  ac_cv_have_sigcontext_hack, [
+    AC_LANG_SAVE
+    AC_LANG_CPLUSPLUS
+    AC_TRY_RUN([
+      #define HAVE_SIGCONTEXT_SUBTERFUGE 1
+      #define CONFIGURE_TEST_SIGSEGV_RECOVERY
+      #include "../CrossPlatform/vm_alloc.cpp"
+      #include "../CrossPlatform/sigsegv.cpp"
+    ], [
+    ac_cv_have_sigcontext_hack=yes
+    ],
+    ac_cv_have_sigcontext_hack=no,
+    dnl When cross-compiling, do not assume anything.
+    ac_cv_have_sigcontext_hack="$BII_CROSS_HAVE_SIGCONTEXT_SUBTERFUGE"
+    )
+    AC_LANG_RESTORE
+  ])
+  if [[ "x$ac_cv_have_sigcontext_hack" = "xyes" ]]; then
+    sigsegv_recovery=sigcontext
+  fi
+  AC_TRANSLATE_DEFINE(HAVE_SIGCONTEXT_SUBTERFUGE, "$ac_cv_have_sigcontext_hack",
+    [Define if we know a hack to replace siginfo_t->si_addr member.])
 fi
-  
-dnl Check if we can ignore the fault (instruction skipping in SIGSEGV handler)
-AC_CACHE_CHECK([whether we can skip instruction in SIGSEGV handler],
-  ac_cv_have_skip_instruction, [
-  AC_LANG_SAVE
-  AC_LANG_CPLUSPLUS
-  AC_TRY_RUN([
-    #define HAVE_SIGSEGV_SKIP_INSTRUCTION 1
-    #define CONFIGURE_TEST_SIGSEGV_RECOVERY
-    #include "../CrossPlatform/vm_alloc.cpp"
-    #include "../CrossPlatform/sigsegv.cpp"
-  ], ac_cv_have_skip_instruction=yes, ac_cv_have_skip_instruction=no,
-  dnl When cross-compiling, do not assume anything.
-  ac_cv_have_skip_instruction="$BII_CROSS_SIGSEGV_SKIP_INSTRUCTION"
-  )
-  AC_LANG_RESTORE
-  ]
-)
 
+dnl Check if we can ignore the fault (instruction skipping in SIGSEGV handler)
 if [[ "$target_cpu" = "arm" -o "$target_cpu" = "aarch64" ]]; then
   ac_cv_have_skip_instruction=yes
+else
+  AC_CACHE_CHECK([whether we can skip instruction in SIGSEGV handler],
+    ac_cv_have_skip_instruction, [
+    AC_LANG_SAVE
+    AC_LANG_CPLUSPLUS
+    AC_TRY_RUN([
+      #define HAVE_SIGSEGV_SKIP_INSTRUCTION 1
+      #define CONFIGURE_TEST_SIGSEGV_RECOVERY
+      #include "../CrossPlatform/vm_alloc.cpp"
+      #include "../CrossPlatform/sigsegv.cpp"
+    ], ac_cv_have_skip_instruction=yes, ac_cv_have_skip_instruction=no,
+    dnl When cross-compiling, do not assume anything.
+    ac_cv_have_skip_instruction="$BII_CROSS_SIGSEGV_SKIP_INSTRUCTION"
+    )
+    AC_LANG_RESTORE
+    ]
+  )
 fi
 
 AC_TRANSLATE_DEFINE(HAVE_SIGSEGV_SKIP_INSTRUCTION, "$ac_cv_have_skip_instruction",
