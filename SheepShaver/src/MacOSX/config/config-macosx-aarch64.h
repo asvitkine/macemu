@@ -12,7 +12,7 @@
 #define EMULATED_PPC 1
 
 /* Define to enable dyngen engine */
-#define ENABLE_DYNGEN 0
+#define ENABLE_DYNGEN 1
 
 /* Define is using ESD. */
 /* #undef ENABLE_ESD */

@@ -1615,12 +1615,16 @@ if [[ "x$EMULATED_PPC" = "xyes" ]]; then
       i?86:mach)
         ac_cv_use_dyngen=yes
         ;;
+      aarch64:mach|arm64:mach|arm:mach|aarch64:elf|arm64:elf)
+        ac_cv_use_dyngen=yes
+        ac_cv_use_dyngen_precompiled=yes
+        ;;
       *:*)
         ac_cv_use_dyngen=no
         ;;
       esac
       dnl Check for a suitable synthetic opcodes compiler (icc is faking itself as gcc 3.2.2)
-      if [[ -z "$DYNGEN_CC" ]]; then
+      if [[ "x$ac_cv_use_dyngen_precompiled" != "xyes" -a -z "$DYNGEN_CC" ]]; then
         if [[ "x$HAVE_GCC27" = "xyes" -a "x$HAVE_GCC40" = "xno" -a "x$HAVE_ICC" = "xno" ]]; then
           DYNGEN_CC=$CXX
         elif command -v g++ >/dev/null; then
@@ -1638,6 +1642,16 @@ if [[ "x$EMULATED_PPC" = "xyes" ]]; then
             ;;
           x86_64)
             ac_cv_use_dyngen_precompiled=yes
+            ;;
+          aarch64|arm64)
+            ac_cv_use_dyngen_precompiled=yes
+            ;;
+          arm)
+            if [[ "x$ac_cv_object_format" = "xmach" ]]; then
+              ac_cv_use_dyngen_precompiled=yes
+            else
+              ac_cv_use_dyngen=no
+            fi
             ;;
           *)
             ac_cv_use_dyngen=no
@@ -1699,6 +1713,7 @@ if [[ "x$EMULATED_PPC" = "xyes" ]]; then
       CPUSRCS="\
         ../kpx_cpu/src/cpu/jit/jit-cache.cpp \
         ../kpx_cpu/src/cpu/jit/basic-dyngen.cpp \
+        ../kpx_cpu/src/cpu/jit/arm64/arm64-helpers.cpp \
         ../kpx_cpu/src/cpu/ppc/ppc-dyngen.cpp \
         ../kpx_cpu/src/cpu/ppc/ppc-jit.cpp $CPUSRCS"
     fi

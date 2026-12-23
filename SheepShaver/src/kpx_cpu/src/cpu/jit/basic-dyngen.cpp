@@ -177,6 +177,10 @@ basic_dyngen::gen_align(int align)
 	if (nbytes)
 		emit_block(f32_patt[nbytes - 1], nbytes);
 #endif
+#elif defined(__aarch64__)
+	assert((nbytes & 3) == 0);
+	for (int i = 0; i < nbytes; i += 4)
+		emit_32(0xd503201fu);	// NOP
 #else
 #warning "FIXME: tune for your target"
 	for (int i = 0; i < nbytes; i++)
