@@ -1814,30 +1814,55 @@ for fpe in $FPE_CORE_TEST_ORDER; do
         DEFINES="$DEFINES -DFPU_MPFR"
         FPUSRCS="$UAE_PATH/fpu/fpu_mpfr.cpp"
         MPFR_LIBS="-lmpfr -lgmp"
-        case "$host_os" in
+        case "$target_os" in
         darwin*)
           MPFR_STATIC=""
           GMP_STATIC=""
-          for d in /opt/homebrew/lib /opt/homebrew/opt/mpfr/lib /usr/local/lib; do
-            if test -f "$d/libmpfr.a" && lipo "$d/libmpfr.a" -verify_arch arm64 2>/dev/null; then
-              MPFR_STATIC="$d/libmpfr.a"
-              if test -f "${d%/lib}/include/mpfr.h"; then
-                CPPFLAGS="$CPPFLAGS -I${d%/lib}/include"
-              fi
+          MPFR_INC=""
+          GMP_INC=""
+          dnl Collect user -L prefixes from LDFLAGS first, then standard prefixes.
+          MPFR_PREFIXES=""
+          for f in $LDFLAGS; do
+            case "$f" in
+            -L*/lib)
+              p=`echo "$f" | sed 's/^-L//; s|/lib$||'`
+              MPFR_PREFIXES="$MPFR_PREFIXES $p"
+              ;;
+            esac
+          done
+          MPFR_PREFIXES="$MPFR_PREFIXES ${HOMEBREW_PREFIX:-/opt/homebrew} /usr/local /opt/local"
+          dnl Prefer both static archives from the same prefix to avoid ABI mismatches.
+          for p in $MPFR_PREFIXES; do
+            if test -f "$p/lib/libmpfr.a" && test -f "$p/lib/libgmp.a" && \
+               lipo "$p/lib/libmpfr.a" -verify_arch arm64 2>/dev/null && \
+               lipo "$p/lib/libgmp.a" -verify_arch arm64 2>/dev/null; then
+              MPFR_STATIC="$p/lib/libmpfr.a"
+              GMP_STATIC="$p/lib/libgmp.a"
+              if test -f "$p/include/mpfr.h"; then MPFR_INC="$p/include"; fi
+              if test -f "$p/include/gmp.h"; then GMP_INC="$p/include"; fi
               break
             fi
           done
-          for d in /opt/homebrew/lib /opt/homebrew/opt/gmp/lib /usr/local/lib; do
-            if test -f "$d/libgmp.a" && lipo "$d/libgmp.a" -verify_arch arm64 2>/dev/null; then
-              GMP_STATIC="$d/libgmp.a"
-              if test -f "${d%/lib}/include/gmp.h"; then
-                CPPFLAGS="$CPPFLAGS -I${d%/lib}/include"
-              fi
-              break
+          dnl Fallback for keg-only Homebrew installs (opt/mpfr + opt/gmp).
+          if test -z "$MPFR_STATIC"; then
+            HB="${HOMEBREW_PREFIX:-/opt/homebrew}"
+            if test -f "$HB/opt/mpfr/lib/libmpfr.a" && test -f "$HB/opt/gmp/lib/libgmp.a" && \
+               lipo "$HB/opt/mpfr/lib/libmpfr.a" -verify_arch arm64 2>/dev/null && \
+               lipo "$HB/opt/gmp/lib/libgmp.a" -verify_arch arm64 2>/dev/null; then
+              MPFR_STATIC="$HB/opt/mpfr/lib/libmpfr.a"
+              GMP_STATIC="$HB/opt/gmp/lib/libgmp.a"
+              if test -f "$HB/opt/mpfr/include/mpfr.h"; then MPFR_INC="$HB/opt/mpfr/include"; fi
+              if test -f "$HB/opt/gmp/include/gmp.h"; then GMP_INC="$HB/opt/gmp/include"; fi
             fi
-          done
+          fi
           if test -n "$MPFR_STATIC" && test -n "$GMP_STATIC"; then
             MPFR_LIBS="$MPFR_STATIC $GMP_STATIC"
+            for inc in $MPFR_INC $GMP_INC; do
+              case " $CPPFLAGS " in
+              *" -I$inc "*) ;;
+              *) CPPFLAGS="$CPPFLAGS -I$inc" ;;
+              esac
+            done
           fi
           ;;
         esac
