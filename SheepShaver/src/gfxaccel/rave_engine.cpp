@@ -836,6 +836,7 @@ int32_t NativeEngineAccessResourceEnd(uint32_t resAddr, RaveResourceType expecte
 	}
 
 	entry->detached = true;
+	entry->pixmap_mac_addr = 0;
 	if (RaveIsIndexedPixelType(entry->pixel_type)) {
 		if (entry->bound_clut != 0 && entry->gpu_texture) {
 			RaveResourceEntry *clutEntry = RaveResourceGet(entry->bound_clut);
@@ -1369,6 +1370,7 @@ int32_t NativeATITextureUpdate(uint32_t, uint32_t pixelType, uint32_t imagesAddr
 	entry->pixel_type = pixelType;
 	entry->row_bytes = img.rowBytes;
 	entry->detached = true;
+	entry->pixmap_mac_addr = 0;
 	const uint32_t neededBytes = (uint32_t)img.imgBytes;
 	if (entry->cpu_pixel_mac_addr != 0) {
 		RaveReallocGuestBuffer(&entry->cpu_pixel_mac_addr, &entry->cpu_pixel_data,
