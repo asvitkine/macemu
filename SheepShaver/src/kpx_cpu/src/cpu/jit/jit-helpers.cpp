@@ -147,22 +147,12 @@ extern "C" uintptr kpx_vm_base(void)
 	return VMBaseDiff;
 }
 
-static inline void kpx_mem_cold_instrument()
-{
-#ifdef KPX_JIT_INSTRUMENT
-	// Differential-harness hook counting cold-path hits (not defined in
-	// shipping builds)
-	extern unsigned long kpx_jit_mem_cold_count;
-	kpx_jit_mem_cold_count++;
-#endif
-}
-
-uint32 kpx_vm_read_1(uint32 ea) { kpx_mem_cold_instrument(); return vm_read_memory_1(ea); }
-uint32 kpx_vm_read_2(uint32 ea) { kpx_mem_cold_instrument(); return vm_read_memory_2(ea); }
-uint32 kpx_vm_read_4(uint32 ea) { kpx_mem_cold_instrument(); return vm_read_memory_4(ea); }
-void kpx_vm_write_1(uint32 ea, uint32 v) { kpx_mem_cold_instrument(); vm_write_memory_1(ea, v); }
-void kpx_vm_write_2(uint32 ea, uint32 v) { kpx_mem_cold_instrument(); vm_write_memory_2(ea, v); }
-void kpx_vm_write_4(uint32 ea, uint32 v) { kpx_mem_cold_instrument(); vm_write_memory_4(ea, v); }
+uint32 kpx_vm_read_1(uint32 ea) { return vm_read_memory_1(ea); }
+uint32 kpx_vm_read_2(uint32 ea) { return vm_read_memory_2(ea); }
+uint32 kpx_vm_read_4(uint32 ea) { return vm_read_memory_4(ea); }
+void kpx_vm_write_1(uint32 ea, uint32 v) { vm_write_memory_1(ea, v); }
+void kpx_vm_write_2(uint32 ea, uint32 v) { vm_write_memory_2(ea, v); }
+void kpx_vm_write_4(uint32 ea, uint32 v) { vm_write_memory_4(ea, v); }
 
 void kpx_op_lmw(powerpc_cpu *c, uint32 ea, uint32 r)
 {
@@ -209,7 +199,7 @@ void kpx_op_dcbz(uint32 ea)
 // AltiVec 128-bit and element loads/stores, transcribed from the dyngen ops
 // (op_load_vect_VD_T0 etc.). w[i] holds guest word i host-endian; the vm
 // accessors handle byteswap and the kernel-window redirect.
-void kpx_op_load_vect(void *cpu, void *vrp, uint32 ea)
+void kpx_op_load_vect(void *vrp, uint32 ea)
 {
 	powerpc_vr &v = *(powerpc_vr *)vrp;
 	ea &= ~15;
@@ -218,7 +208,7 @@ void kpx_op_load_vect(void *cpu, void *vrp, uint32 ea)
 	v.w[2] = vm_read_memory_4(ea +  8);
 	v.w[3] = vm_read_memory_4(ea + 12);
 }
-void kpx_op_store_vect(void *cpu, void *vrp, uint32 ea)
+void kpx_op_store_vect(void *vrp, uint32 ea)
 {
 	powerpc_vr &v = *(powerpc_vr *)vrp;
 	ea &= ~15;
@@ -227,12 +217,12 @@ void kpx_op_store_vect(void *cpu, void *vrp, uint32 ea)
 	vm_write_memory_4(ea +  8, v.w[2]);
 	vm_write_memory_4(ea + 12, v.w[3]);
 }
-void kpx_op_load_word_vect(void *cpu, void *vrp, uint32 ea)
+void kpx_op_load_word_vect(void *vrp, uint32 ea)
 {
 	powerpc_vr &v = *(powerpc_vr *)vrp;
 	v.w[(ea >> 2) & 3] = vm_read_memory_4(ea & ~3);
 }
-void kpx_op_store_word_vect(void *cpu, void *vrp, uint32 ea)
+void kpx_op_store_word_vect(void *vrp, uint32 ea)
 {
 	powerpc_vr &v = *(powerpc_vr *)vrp;
 	vm_write_memory_4(ea & ~3, v.w[(ea >> 2) & 3]);
@@ -280,24 +270,14 @@ static inline void kpx_fp_classify(powerpc_cpu *c, FP x)
 // Result commit for double- and float-typed instructions (the decode table's
 // FP template parameter): classify the same-typed value the interpreter does;
 // the FPR always receives the double.
-static inline void kpx_fp_instrument()
-{
-#ifdef KPX_JIT_INSTRUMENT
-	// Differential-harness hook (not defined in shipping builds)
-	extern unsigned long kpx_jit_fp_helper_count;
-	kpx_jit_fp_helper_count++;
-#endif
-}
 static inline double kpx_fp_ret_d(powerpc_cpu *c, double d)
 {
-	kpx_fp_instrument();
 	if (!FPSCR_VE_field::test(c->jit_regs().fpscr))
 		kpx_fp_classify(c, d);
 	return d;
 }
 static inline double kpx_fp_ret_f(powerpc_cpu *c, float d)
 {
-	kpx_fp_instrument();
 	if (!FPSCR_VE_field::test(c->jit_regs().fpscr))
 		kpx_fp_classify(c, d);
 	return d;
@@ -332,12 +312,11 @@ double kpx_fp_fnmsubs(powerpc_cpu *c, double a, double b, double x) { return kpx
 // read_8/write_8/load_single are cold-path only (inline: flat access + REV,
 // FCVT for load_single). store_single is always a helper: its out-of-range
 // denormalization cases are not a plain FCVT.
-uint64 kpx_vm_read_8(uint32 ea) { kpx_mem_cold_instrument(); return vm_read_memory_8(ea); }
-void kpx_vm_write_8(uint32 ea, uint64 v) { kpx_mem_cold_instrument(); vm_write_memory_8(ea, v); }
+uint64 kpx_vm_read_8(uint32 ea) { return vm_read_memory_8(ea); }
+void kpx_vm_write_8(uint32 ea, uint64 v) { vm_write_memory_8(ea, v); }
 
 uint64 kpx_fp_load_single(uint32 ea)
 {
-	kpx_mem_cold_instrument();
 	union { uint32 i; float f; } s;
 	union { uint64 j; double d; } t;
 	s.i = vm_read_memory_4(ea);

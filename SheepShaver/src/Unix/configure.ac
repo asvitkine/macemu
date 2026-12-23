@@ -1525,27 +1525,6 @@ if $CXX -V -v 2>&1 | grep -q "Intel(R) C++ Compiler"; then
 fi
 AC_MSG_RESULT($HAVE_ICC)
 
-dnl Determine the generated object format
-AC_CACHE_CHECK([the format of compiler generated objects],
-  ac_cv_object_format, [
-  echo 'int i;' > conftest.$ac_ext
-  ac_cv_object_format=no
-  if AC_TRY_EVAL(ac_compile); then
-    case `/usr/bin/file conftest.$ac_objext` in
-    *"ELF"*)
-      ac_cv_object_format=elf
-      ;;
-    *"Mach-O"*)
-      ac_cv_object_format=mach
-      ;;
-    *)
-      ac_cv_object_format=unknown
-      ;;
-    esac
-  fi
-  rm -rf conftest*
-])
-
 dnl Add -fno-strict-aliasing for slirp sources
 if [[ "x$HAVE_GCC30" = "xyes" ]]; then
   SAVED_CFLAGS="$CFLAGS"
@@ -1592,8 +1571,8 @@ if [[ "x$EMULATED_PPC" = "xyes" ]]; then
     AC_CACHE_CHECK([whether JIT backend is supported],
       ac_cv_use_dyngen, [
       ac_cv_use_dyngen=no
-      case $host_cpu:$ac_cv_object_format in
-      x86_64:elf|amd64:elf|x86_64:mach|i?86:elf|i?86:mach|aarch64:mach|arm64:mach|arm:mach|aarch64:elf|arm64:elf)
+      case $host_os:$host_cpu in
+      *:x86_64|*:amd64|*:i?86|*:aarch64|*:arm64|darwin*:arm)
         ac_cv_use_dyngen=yes
         ;;
       esac

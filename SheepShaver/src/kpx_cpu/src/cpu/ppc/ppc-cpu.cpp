@@ -331,54 +331,24 @@ extern "C" void *kpx_jit_jump_next(void *cpu, void *bi)
 	return ((powerpc_cpu *)cpu)->jit_jump_next((powerpc_block_info *)bi);
 }
 
-extern "C" unsigned long kpx_jit_pc_offset(void *cpu)
-{
-	return ((powerpc_cpu *)cpu)->jit_pc_offset();
-}
-extern "C" unsigned long kpx_jit_spcflags_offset(void *cpu)
-{
-	return ((powerpc_cpu *)cpu)->jit_spcflags_offset();
-}
-extern "C" unsigned long kpx_jit_gpr_offset(void *cpu, int i)
-{
-	return ((powerpc_cpu *)cpu)->jit_gpr_offset(i);
-}
-extern "C" unsigned long kpx_jit_cr_offset(void *cpu)
-{
-	return ((powerpc_cpu *)cpu)->jit_cr_offset();
-}
-extern "C" unsigned long kpx_jit_xer_offset(void *cpu)
-{
-	return ((powerpc_cpu *)cpu)->jit_xer_offset();
-}
-extern "C" unsigned long kpx_jit_lr_offset(void *cpu)
-{
-	return ((powerpc_cpu *)cpu)->jit_lr_offset();
-}
-extern "C" unsigned long kpx_jit_ctr_offset(void *cpu)
-{
-	return ((powerpc_cpu *)cpu)->jit_ctr_offset();
-}
-extern "C" unsigned long kpx_jit_vrsave_offset(void *cpu)
-{
-	return ((powerpc_cpu *)cpu)->jit_vrsave_offset();
-}
-extern "C" unsigned long kpx_jit_vscr_offset(void *cpu)
-{
-	return ((powerpc_cpu *)cpu)->jit_vscr_offset();
-}
-extern "C" unsigned long kpx_jit_fpr_offset(void *cpu, int i)
-{
-	return ((powerpc_cpu *)cpu)->jit_fpr_offset(i);
-}
-extern "C" unsigned long kpx_jit_fpscr_offset(void *cpu)
-{
-	return ((powerpc_cpu *)cpu)->jit_fpscr_offset();
-}
-extern "C" unsigned long kpx_jit_vr_offset(void *cpu, int i)
-{
-	return ((powerpc_cpu *)cpu)->jit_vr_offset(i);
-}
+#define DEFINE_KPX_OFFSET(NAME) \
+	extern "C" unsigned long kpx_jit_##NAME##_offset(void *cpu) { return ((powerpc_cpu *)cpu)->jit_##NAME##_offset(); }
+#define DEFINE_KPX_IDX_OFFSET(NAME) \
+	extern "C" unsigned long kpx_jit_##NAME##_offset(void *cpu, int i) { return ((powerpc_cpu *)cpu)->jit_##NAME##_offset(i); }
+DEFINE_KPX_OFFSET(pc)
+DEFINE_KPX_OFFSET(spcflags)
+DEFINE_KPX_IDX_OFFSET(gpr)
+DEFINE_KPX_OFFSET(cr)
+DEFINE_KPX_OFFSET(xer)
+DEFINE_KPX_OFFSET(lr)
+DEFINE_KPX_OFFSET(ctr)
+DEFINE_KPX_OFFSET(vrsave)
+DEFINE_KPX_OFFSET(vscr)
+DEFINE_KPX_IDX_OFFSET(fpr)
+DEFINE_KPX_OFFSET(fpscr)
+DEFINE_KPX_IDX_OFFSET(vr)
+#undef DEFINE_KPX_OFFSET
+#undef DEFINE_KPX_IDX_OFFSET
 extern "C" unsigned long kpx_jit_bi_pc_offset(void)
 {
 	static const powerpc_block_info bi{};

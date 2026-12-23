@@ -7,13 +7,7 @@
 
 static inline void a64_emit_mem_load(basic_jit_cache &c, int sz, bool is_signed, uintptr helper)
 {
-#ifdef KPX_JIT_INSTRUMENT
-	{ extern unsigned long kpx_jit_inline_mem_emitted; kpx_jit_inline_mem_emitted++; }
-#endif
-	const int h = (sz == 1) ? 1 : 2;
-	c.emit_32(a64_lsr_imm(A64_X16, 0, 19));
-	c.emit_32(a64_cmp_imm(A64_X16, 0xbff));
-	c.emit_32(a64_b_cond(A64_HS, (h + 2) * 4));
+	a64_emit_fastmem_guard(c, (sz == 1) ? 1 : 2);
 	if (sz == 1) {
 		c.emit_32(a64_ldrb_uxtw(0, A64_VMBASE, 0));
 	} else if (sz == 2) {
@@ -33,13 +27,7 @@ static inline void a64_emit_mem_load(basic_jit_cache &c, int sz, bool is_signed,
 static inline void a64_emit_mem_store(basic_jit_cache &c, int sz, uintptr helper)
 {
 	c.emit_32(a64_mov_w(1, A64_T0));
-#ifdef KPX_JIT_INSTRUMENT
-	{ extern unsigned long kpx_jit_inline_mem_emitted; kpx_jit_inline_mem_emitted++; }
-#endif
-	const int h = (sz == 1) ? 1 : 2;
-	c.emit_32(a64_lsr_imm(A64_X16, 0, 19));
-	c.emit_32(a64_cmp_imm(A64_X16, 0xbff));
-	c.emit_32(a64_b_cond(A64_HS, (h + 2) * 4));
+	a64_emit_fastmem_guard(c, (sz == 1) ? 1 : 2);
 	if (sz == 1) {
 		c.emit_32(a64_strb_uxtw(1, A64_VMBASE, 0));
 	} else if (sz == 2) {
@@ -52,8 +40,9 @@ static inline void a64_emit_mem_store(basic_jit_cache &c, int sz, uintptr helper
 	c.emit_32(a64_b(6 * 4));
 	a64_emit_call(c, helper);
 }
-static inline void a64_emit_execute(basic_jit_cache &c)
+static inline void a64_emit_execute(basic_jit_cache &c, unsigned long expected_offset)
 {
+	const uint8 *prologue_start = c.code_ptr();
 	const uintptr vmbase = kpx_vm_base();
 #if DIRECT_ADDRESSING
 	if (!vmbase) kpx_jit_unimplemented_op("op_execute: vm_init() must precede JIT construction");
@@ -68,6 +57,7 @@ static inline void a64_emit_execute(basic_jit_cache &c)
 	c.emit_32(a64_mov_x(A64_CPU, 1));
 	a64_emit_mov_imm64(c, A64_VMBASE, (uint64)vmbase);
 	c.emit_32(a64_br(0));
+	assert((unsigned long)(c.code_ptr() - prologue_start) == expected_offset);
 	c.emit_32(a64_ldp_d(10, 11, A64_SP, 0x50));
 	c.emit_32(a64_ldp_d(8, 9, A64_SP, 0x40));
 	c.emit_32(a64_ldp_x(A64_VMBASE, A64_VD, A64_SP, 0x30));
@@ -110,7 +100,7 @@ KPX_A64_INV1(_CPU_A0_ret_A0, emit_32(a64_mov_x(0, A64_CPU)); emit_32(a64_mov_x(1
 KPX_OP1(gen_op_jmp_fast, { intptr rel = (intptr)param1 - (intptr)code_ptr(); if (rel >= -(intptr)0x8000000 && rel < (intptr)0x8000000) emit_32(a64_b(rel)); else a64_emit_jmp_abs(*this, (uintptr)param1); })
 KPX_OP1(gen_op_jmp_slow, a64_emit_jmp_abs(*this, (uintptr)param1);)
 KPX_OP0(gen_op_jmp_A0, emit_32(a64_br(A64_T0));)
-KPX_OP0(gen_op_execute, a64_emit_execute(*this);)
+KPX_OP0(gen_op_execute, a64_emit_execute(*this, op_exec_return_offset);)
 
 // ---- Moves & extends -------------------------------------------------------
 KPX_OP0(gen_op_mov_32_T0_0, emit_32(a64_mov_w(A64_T0, A64_ZR));)
@@ -190,15 +180,15 @@ KPX_OP0(gen_op_xchg_32_T0_T1, emit_32(a64_mov_w(A64_X16, A64_T0)); emit_32(a64_m
 
 // ---- Shifts & rotates ------------------------------------------------------
 KPX_OP0(gen_op_lsl_32_T0_T1, emit_32(a64_lslv(A64_T0, A64_T0, A64_T1));)
-KPX_OP1(gen_op_lsl_32_T0_im, if ((uint32)param1) emit_32(a64_lsl_imm(A64_T0, A64_T0, (int)param1));)
+KPX_OP1(gen_op_lsl_32_T0_im, { int sh = (int)param1 & 31; if (sh) emit_32(a64_lsl_imm(A64_T0, A64_T0, sh)); })
 KPX_OP0(gen_op_lsr_32_T0_T1, emit_32(a64_lsrv(A64_T0, A64_T0, A64_T1));)
-KPX_OP1(gen_op_lsr_32_T0_im, if ((uint32)param1) emit_32(a64_lsr_imm(A64_T0, A64_T0, (int)param1));)
+KPX_OP1(gen_op_lsr_32_T0_im, { int sh = (int)param1 & 31; if (sh) emit_32(a64_lsr_imm(A64_T0, A64_T0, sh)); })
 KPX_OP0(gen_op_asr_32_T0_T1, emit_32(a64_asrv(A64_T0, A64_T0, A64_T1));)
-KPX_OP1(gen_op_asr_32_T0_im, if ((uint32)param1) emit_32(a64_asr_imm(A64_T0, A64_T0, (int)param1));)
+KPX_OP1(gen_op_asr_32_T0_im, { int sh = (int)param1 & 31; if (sh) emit_32(a64_asr_imm(A64_T0, A64_T0, sh)); })
 KPX_OP0(gen_op_rol_32_T0_T1, emit_32(a64_neg_reg(A64_X16, A64_T1)); emit_32(a64_rorv(A64_T0, A64_T0, A64_X16));)
-KPX_OP1(gen_op_rol_32_T0_im, if ((uint32)param1) emit_32(a64_ror_imm(A64_T0, A64_T0, 32 - (int)param1));)
+KPX_OP1(gen_op_rol_32_T0_im, { int sh = (int)param1 & 31; if (sh) emit_32(a64_ror_imm(A64_T0, A64_T0, 32 - sh)); })
 KPX_OP0(gen_op_ror_32_T0_T1, emit_32(a64_rorv(A64_T0, A64_T0, A64_T1));)
-KPX_OP1(gen_op_ror_32_T0_im, if ((uint32)param1) emit_32(a64_ror_imm(A64_T0, A64_T0, (int)param1));)
+KPX_OP1(gen_op_ror_32_T0_im, { int sh = (int)param1 & 31; if (sh) emit_32(a64_ror_imm(A64_T0, A64_T0, sh)); })
 
 // ---- Memory loads & stores -------------------------------------------------
 #define KPX_A64_LOAD(SFX, SZ, SIGNED, HELPER) \

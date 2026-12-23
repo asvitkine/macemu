@@ -86,16 +86,7 @@ bool jit_wx_publish(void *dst, const void *src, uint32 len)
 	return true;
 }
 
-bool jit_wx_available(void)
-{
-	static int cached = -1;
-	if (cached < 0) {
-		void *p = jit_wx_map(16 * 1024);
-		cached = (p != NULL);
-		jit_wx_unmap(p, 16 * 1024);
-	}
-	return cached != 0;
-}
+static bool jit_wx_available(void);
 
 // Single registered shadow region (one translation cache per process)
 static uint8 *g_wx_exec_base;
@@ -182,16 +173,7 @@ bool jit_wx_publish(void *dst, const void *src, uint32 len)
 	return true;
 }
 
-bool jit_wx_available(void)
-{
-	static int cached = -1;
-	if (cached < 0) {
-		void *p = jit_wx_map(16 * 1024);
-		cached = (p != NULL);
-		jit_wx_unmap(p, 16 * 1024);
-	}
-	return cached != 0;
-}
+static bool jit_wx_available(void);
 
 void jit_wx_register_shadow(void *, void *, uint32)
 {
@@ -227,6 +209,17 @@ bool jit_wx_selftest(void)
 }
 
 #endif
+
+static bool jit_wx_available(void)
+{
+	static int cached = -1;
+	if (cached < 0) {
+		void *p = jit_wx_map(16 * 1024);
+		cached = (p != NULL);
+		jit_wx_unmap(p, 16 * 1024);
+	}
+	return cached != 0;
+}
 
 #if ENABLE_DYNGEN
 

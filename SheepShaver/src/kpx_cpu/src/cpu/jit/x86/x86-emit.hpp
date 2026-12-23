@@ -33,9 +33,8 @@
  *      eax, ecx, edx = intra-op scratch
  *      xmm4..xmm7 = F0, F1, F2, FD
  *
- *  Fixed op_execute prologue sizes: 29B (0x1d) on x86_64+fastmem,
- *  19B (0x13) on x86_64, 17B (0x11) on x86_32; all maintain 16-byte stack
- *  alignment before every C helper call.
+ *  Fixed op_execute prologue sizes: 29B (0x1d) on x86_64, 17B (0x11) on
+ *  x86_32; both maintain 16-byte stack alignment before every C helper call.
  */
 
 enum {
@@ -444,16 +443,6 @@ static inline void x86_mul_edx_eax(basic_jit_cache &c, int r, bool is_signed)
 	x86_modrm_rr(c, is_signed ? 5 : 4, r);
 }
 
-// EAX = EDX:EAX / r (signed=true -> IDIV, signed=false -> DIV)
-static inline void x86_div_edx_eax(basic_jit_cache &c, int r, bool is_signed)
-{
-	x86_rex(c, false, 0, 0, r);
-	c.emit_8(0xf7);
-	x86_modrm_rr(c, is_signed ? 7 : 6, r);
-}
-
-static inline void x86_cdq(basic_jit_cache &c) { c.emit_8(0x99); }
-
 // Shifts/rotates: op 0=ROL, 1=ROR, 4=SHL, 5=SHR, 7=SAR
 static inline void x86_shift_imm(basic_jit_cache &c, int op, int dst, uint8 cnt)
 {
@@ -642,13 +631,6 @@ static inline void x86_sse_rr(basic_jit_cache &c, uint8 op, int dst, int src)
 	x86_modrm_rr(c, dst, src);
 }
 
-static inline void x86_movd_xmm_r32(basic_jit_cache &c, int xmm, int r)
-{
-	c.emit_8(0x66); x86_rex(c, false, xmm, 0, r);
-	c.emit_8(0x0f); c.emit_8(0x6e);
-	x86_modrm_rr(c, xmm, r);
-}
-
 static inline void x86_movq_xmm_r64(basic_jit_cache &c, int xmm, int r)
 {
 #if defined(__x86_64__)
@@ -835,20 +817,6 @@ static inline void x86_call_3uuu(basic_jit_cache &c, uintptr fn, int r0, int r1,
 	x86_emit_call_target(c, fn);
 }
 
-static inline void x86_call_3ppu(basic_jit_cache &c, uintptr fn, int r0, int r1, int r2)
-{
-#if defined(__x86_64__)
-	x86_mov_p_p(c, XE_RDI, r0);
-	x86_mov_p_p(c, XE_RSI, r1);
-	x86_mov_r32_r32(c, XE_RDX, r2);
-#else
-	x86_mov_mp_p(c, XE_RSP, 0, r0);
-	x86_mov_mp_p(c, XE_RSP, 4, r1);
-	x86_mov_m32_r32(c, XE_RSP, 8, r2);
-#endif
-	x86_emit_call_target(c, fn);
-}
-
 // Call uint64 fn(uint32 ea) and land 64-bit bit-pattern into xmm dst (FD)
 static inline void x86_call_u64_to_xmm(basic_jit_cache &c, uintptr fn, int ea_reg, int xmm_dst)
 {
@@ -925,5 +893,28 @@ static inline void x86_ea_eax_im(basic_jit_cache &c, uint32 imm)
 	x86_mov_r32_r32(c, XE_RAX, XE_T1);
 	if (imm) x86_alu_r32_imm(c, 0, XE_RAX, imm);
 }
+
+static inline void x86_patch_rel8(basic_jit_cache &c, uint8 *j)
+{
+	intptr d = c.code_ptr() - (j + 2);
+	assert(d >= -128 && d <= 127);
+	j[1] = (uint8)d;
+}
+
+#if defined(__x86_64__)
+static inline uint8 *x86_emit_fastmem_guard(basic_jit_cache &c)
+{
+#if defined(__APPLE__) && !defined(MEM_BULK)
+	x86_mov_r32_r32(c, XE_RCX, XE_RAX);
+	x86_alu_r32_imm(c, 5, XE_RCX, 0x3000u);
+	x86_alu_r32_imm(c, 7, XE_RCX, 0x5ff80000u - 0x3000u);
+#else
+	x86_alu_r32_imm(c, 7, XE_RAX, 0x5ff80000u);
+#endif
+	uint8 *j_slow = c.code_ptr();
+	x86_jcc_rel8(c, XE_CC_AE, 0);
+	return j_slow;
+}
+#endif
 
 #endif /* X86_EMIT_H */

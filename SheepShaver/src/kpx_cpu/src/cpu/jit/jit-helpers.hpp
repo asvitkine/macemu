@@ -61,10 +61,10 @@ double kpx_fp_fmadd(powerpc_cpu*,double,double,double);   double kpx_fp_fmadds(p
 double kpx_fp_fmsub(powerpc_cpu*,double,double,double);   double kpx_fp_fmsubs(powerpc_cpu*,double,double,double);
 double kpx_fp_fnmadd(powerpc_cpu*,double,double,double);  double kpx_fp_fnmadds(powerpc_cpu*,double,double,double);
 double kpx_fp_fnmsub(powerpc_cpu*,double,double,double);  double kpx_fp_fnmsubs(powerpc_cpu*,double,double,double);
-void   kpx_op_load_vect(void *cpu, void *vr, uint32 ea);
-void   kpx_op_store_vect(void *cpu, void *vr, uint32 ea);
-void   kpx_op_load_word_vect(void *cpu, void *vr, uint32 ea);
-void   kpx_op_store_word_vect(void *cpu, void *vr, uint32 ea);
+void   kpx_op_load_vect(void *vr, uint32 ea);
+void   kpx_op_store_vect(void *vr, uint32 ea);
+void   kpx_op_load_word_vect(void *vr, uint32 ea);
+void   kpx_op_store_word_vect(void *vr, uint32 ea);
 }
 
 #endif /* JIT_HELPERS_H */

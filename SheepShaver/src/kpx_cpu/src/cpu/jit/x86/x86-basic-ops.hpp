@@ -7,15 +7,7 @@
 static inline void x86_emit_mem_load(basic_jit_cache &c, int sz, bool is_signed, uintptr helper)
 {
 #if defined(__x86_64__)
-#if defined(__APPLE__) && !defined(MEM_BULK)
-	x86_mov_r32_r32(c, XE_RCX, XE_RAX);
-	x86_alu_r32_imm(c, 5, XE_RCX, 0x3000u);
-	x86_alu_r32_imm(c, 7, XE_RCX, 0x5ff80000u - 0x3000u);
-#else
-	x86_alu_r32_imm(c, 7, XE_RAX, 0x5ff80000u);
-#endif
-	uint8 *j_slow = c.code_ptr();
-	x86_jcc_rel8(c, XE_CC_AE, 0);
+	uint8 *j_slow = x86_emit_fastmem_guard(c);
 	if (sz == 1) {
 		if (is_signed) x86_movsx_r32_m8_bi(c, XE_T0, XE_VMBASE, XE_RAX);
 		else           x86_movzx_r32_m8_bi(c, XE_T0, XE_VMBASE, XE_RAX);
@@ -29,12 +21,12 @@ static inline void x86_emit_mem_load(basic_jit_cache &c, int sz, bool is_signed,
 	}
 	uint8 *j_done = c.code_ptr();
 	x86_jmp_rel8(c, 0);
-	{ intptr d = c.code_ptr() - (j_slow + 2); assert(d >= -128 && d <= 127); j_slow[1] = (uint8)d; }
+	x86_patch_rel8(c, j_slow);
 	x86_call_1u(c, helper, XE_RAX);
 	if (is_signed && sz == 1)      x86_movsx_r32_r8(c, XE_T0, XE_RAX);
 	else if (is_signed && sz == 2) x86_movsx_r32_r16(c, XE_T0, XE_RAX);
 	else                           x86_mov_r32_r32(c, XE_T0, XE_RAX);
-	{ intptr d = c.code_ptr() - (j_done + 2); assert(d >= -128 && d <= 127); j_done[1] = (uint8)d; }
+	x86_patch_rel8(c, j_done);
 #else
 	x86_call_1u(c, helper, XE_RAX);
 	if (is_signed && sz == 1)      x86_movsx_r32_r8(c, XE_T0, XE_RAX);
@@ -46,15 +38,7 @@ static inline void x86_emit_mem_load(basic_jit_cache &c, int sz, bool is_signed,
 static inline void x86_emit_mem_store(basic_jit_cache &c, int sz, uintptr helper)
 {
 #if defined(__x86_64__)
-#if defined(__APPLE__) && !defined(MEM_BULK)
-	x86_mov_r32_r32(c, XE_RCX, XE_RAX);
-	x86_alu_r32_imm(c, 5, XE_RCX, 0x3000u);
-	x86_alu_r32_imm(c, 7, XE_RCX, 0x5ff80000u - 0x3000u);
-#else
-	x86_alu_r32_imm(c, 7, XE_RAX, 0x5ff80000u);
-#endif
-	uint8 *j_slow = c.code_ptr();
-	x86_jcc_rel8(c, XE_CC_AE, 0);
+	uint8 *j_slow = x86_emit_fastmem_guard(c);
 	if (sz == 1) {
 		x86_mov_m8_r8_bi(c, XE_VMBASE, XE_RAX, XE_T0);
 	} else if (sz == 2) {
@@ -68,9 +52,9 @@ static inline void x86_emit_mem_store(basic_jit_cache &c, int sz, uintptr helper
 	}
 	uint8 *j_done = c.code_ptr();
 	x86_jmp_rel8(c, 0);
-	{ intptr d = c.code_ptr() - (j_slow + 2); assert(d >= -128 && d <= 127); j_slow[1] = (uint8)d; }
+	x86_patch_rel8(c, j_slow);
 	x86_call_2uu(c, helper, XE_RAX, XE_T0);
-	{ intptr d = c.code_ptr() - (j_done + 2); assert(d >= -128 && d <= 127); j_done[1] = (uint8)d; }
+	x86_patch_rel8(c, j_done);
 #else
 	x86_call_2uu(c, helper, XE_RAX, XE_T0);
 #endif
@@ -79,7 +63,7 @@ static inline void x86_emit_execute(basic_jit_cache &c, unsigned long expected_o
 {
 	const uint8 *prologue_start = c.code_ptr();
 #if defined(__x86_64__)
-	// push rbx; push rbp; push r12..r15; sub rsp,8; mov rbp,rsi; [movabs rbx,VMBaseDiff;] jmp rdi
+	// push rbx; push rbp; push r12..r15; sub rsp,8; mov rbp,rsi; movabs rbx,VMBaseDiff; jmp rdi
 	c.emit_8(0x53); c.emit_8(0x55);
 	c.emit_8(0x41); c.emit_8(0x54); c.emit_8(0x41); c.emit_8(0x55);
 	c.emit_8(0x41); c.emit_8(0x56); c.emit_8(0x41); c.emit_8(0x57);

@@ -62,23 +62,10 @@ static inline uint32 a64_str_w(int rt, int rn, uint32 byte_off)
 static inline uint32 a64_br(int rn)	 { return 0xd61f0000 | (rn << 5); }
 static inline uint32 a64_blr(int rn) { return 0xd63f0000 | (rn << 5); }
 static inline uint32 a64_ret(void)	 { return 0xd65f03c0; }
-static inline uint32 a64_nop(void)	 { return 0xd503201f; }
 
-// byte / halfword memory (unscaled unsigned offset, 0..4095 * size)
+// byte load (unscaled unsigned offset, 0..4095)
 static inline uint32 a64_ldrb(int rt,int rn,uint32 off)
 	{ assert(off < 4096); return 0x39400000|(off<<10)|(rn<<5)|rt; }
-static inline uint32 a64_strb(int rt,int rn,uint32 off)
-	{ assert(off < 4096); return 0x39000000|(off<<10)|(rn<<5)|rt; }
-static inline uint32 a64_ldrh(int rt,int rn,uint32 off)
-	{ assert((off & 1) == 0 && (off >> 1) < 4096); return 0x79400000|((off>>1)<<10)|(rn<<5)|rt; }
-static inline uint32 a64_strh(int rt,int rn,uint32 off)
-	{ assert((off & 1) == 0 && (off >> 1) < 4096); return 0x79000000|((off>>1)<<10)|(rn<<5)|rt; }
-
-// 64-bit GPR memory (scaled unsigned offset)
-static inline uint32 a64_ldr_x(int rt,int rn,uint32 off)
-	{ assert((off & 7) == 0 && (off >> 3) < 4096); return 0xf9400000|((off>>3)<<10)|(rn<<5)|rt; }
-static inline uint32 a64_str_x(int rt,int rn,uint32 off)
-	{ assert((off & 7) == 0 && (off >> 3) < 4096); return 0xf9000000|((off>>3)<<10)|(rn<<5)|rt; }
 
 // register-offset memory, [Xn, Wm, UXTW] (no scaling: byte index) — the
 // inline-fastmem access shape: base = pinned VMBASE, index = 32-bit guest EA
@@ -103,8 +90,8 @@ static inline uint32 a64_mvn_reg(int d,int m){ return 0x2a2003e0|(m<<16)|d; }   
 static inline uint32 a64_neg_reg(int d,int m){ return 0x4b0003e0|(m<<16)|d; }                // SUB Rd,ZR,Rm
 
 // immediate add/sub (unsigned imm12)
-static inline uint32 a64_add_imm(int d,int n,uint32 imm){ return 0x11000000|((imm&0xfff)<<10)|(n<<5)|d; }
-static inline uint32 a64_sub_imm(int d,int n,uint32 imm){ return 0x51000000|((imm&0xfff)<<10)|(n<<5)|d; }
+static inline uint32 a64_add_imm(int d,int n,uint32 imm){ assert(imm < 4096); return 0x11000000|(imm<<10)|(n<<5)|d; }
+static inline uint32 a64_sub_imm(int d,int n,uint32 imm){ assert(imm < 4096); return 0x51000000|(imm<<10)|(n<<5)|d; }
 
 // multiply
 static inline uint32 a64_mul(int d,int n,int m){ return 0x1b007c00|(m<<16)|(n<<5)|d; }        // MADD Rd,Rn,Rm,ZR (W)
@@ -129,8 +116,6 @@ static inline uint32 a64_lsl_imm(int d,int n,int sh){ assert(sh >= 0 && sh < 32)
 static inline uint32 a64_lsr_imm(int d,int n,int sh){ assert(sh >= 0 && sh < 32); return 0x53000000|(sh<<16)|(31<<10)|(n<<5)|d; }   // UBFM d,n,#sh,#31
 static inline uint32 a64_asr_imm(int d,int n,int sh){ assert(sh >= 0 && sh < 32); return 0x13000000|(sh<<16)|(31<<10)|(n<<5)|d; }   // SBFM d,n,#sh,#31
 static inline uint32 a64_ror_imm(int d,int n,int sh){ assert(sh >= 0 && sh < 32); return 0x13800000|(n<<16)|(sh<<10)|(n<<5)|d; }    // EXTR d,n,n,#sh
-static inline uint32 a64_ubfm(int d,int n,int immr,int imms){ return 0x53000000|(immr<<16)|(imms<<10)|(n<<5)|d; }
-static inline uint32 a64_bfm(int d,int n,int immr,int imms){ return 0x33000000|(immr<<16)|(imms<<10)|(n<<5)|d; }
 // X-form logical shift-right immediate (extract high word of a 64-bit product)
 static inline uint32 a64_lsr_imm_x(int d,int n,int sh){ return 0xd340fc00|(sh<<16)|(n<<5)|d; } // UBFM x,#sh,#63
 
@@ -160,7 +145,6 @@ static inline uint32 a64_neon_add(int sz,int d,int n,int m){ return 0x4e208400|(
 static inline uint32 a64_neon_sub(int sz,int d,int n,int m){ return 0x6e208400|(sz<<22)|(m<<16)|(n<<5)|d; }
 static inline uint32 a64_neon_cmeq(int sz,int d,int n,int m){ return 0x6e208c00|(sz<<22)|(m<<16)|(n<<5)|d; }
 static inline uint32 a64_neon_cmgt(int sz,int d,int n,int m){ return 0x4e203400|(sz<<22)|(m<<16)|(n<<5)|d; }  // signed >
-static inline uint32 a64_neon_cmhi(int sz,int d,int n,int m){ return 0x6e203400|(sz<<22)|(m<<16)|(n<<5)|d; }  // unsigned >
 static inline uint32 a64_neon_smax(int sz,int d,int n,int m){ return 0x4e206400|(sz<<22)|(m<<16)|(n<<5)|d; }
 static inline uint32 a64_neon_smin(int sz,int d,int n,int m){ return 0x4e206c00|(sz<<22)|(m<<16)|(n<<5)|d; }
 static inline uint32 a64_neon_umax(int sz,int d,int n,int m){ return 0x6e206400|(sz<<22)|(m<<16)|(n<<5)|d; }
@@ -170,20 +154,17 @@ static inline uint32 a64_neon_urhadd(int sz,int d,int n,int m){ return 0x6e20140
 static inline uint32 a64_neon_and(int d,int n,int m){ return 0x4e201c00|(m<<16)|(n<<5)|d; }
 static inline uint32 a64_neon_bic(int d,int n,int m){ return 0x4e601c00|(m<<16)|(n<<5)|d; }  // Vn & ~Vm
 static inline uint32 a64_neon_orr(int d,int n,int m){ return 0x4ea01c00|(m<<16)|(n<<5)|d; }
-static inline uint32 a64_neon_orn(int d,int n,int m){ return 0x4ee01c00|(m<<16)|(n<<5)|d; }
 static inline uint32 a64_neon_eor(int d,int n,int m){ return 0x6e201c00|(m<<16)|(n<<5)|d; }
 static inline uint32 a64_neon_bsl(int d,int n,int m){ return 0x6e601c00|(m<<16)|(n<<5)|d; }  // d = (d&n)|(~d&m)
 static inline uint32 a64_neon_not(int d,int n){ return 0x6e205800|(n<<5)|d; }
 // three-same float (.4s)
 static inline uint32 a64_neon_fadd(int d,int n,int m){ return 0x4e20d400|(m<<16)|(n<<5)|d; }
 static inline uint32 a64_neon_fsub(int d,int n,int m){ return 0x4ea0d400|(m<<16)|(n<<5)|d; }
-static inline uint32 a64_neon_fmul(int d,int n,int m){ return 0x6e20dc00|(m<<16)|(n<<5)|d; }
 static inline uint32 a64_neon_fmla(int d,int n,int m){ return 0x4e20cc00|(m<<16)|(n<<5)|d; }  // d += n*m (fused)
 static inline uint32 a64_neon_fmls(int d,int n,int m){ return 0x4ea0cc00|(m<<16)|(n<<5)|d; }  // d -= n*m (fused)
 static inline uint32 a64_neon_fcmeq(int d,int n,int m){ return 0x4e20e400|(m<<16)|(n<<5)|d; }
 static inline uint32 a64_neon_fcmge(int d,int n,int m){ return 0x6e20e400|(m<<16)|(n<<5)|d; }
 static inline uint32 a64_neon_fcmgt(int d,int n,int m){ return 0x6ea0e400|(m<<16)|(n<<5)|d; }
-static inline uint32 a64_neon_fneg(int d,int n){ return 0x6ea0f800|(n<<5)|d; }               // .4s
 // across-lanes / element moves
 static inline uint32 a64_neon_umaxv_b(int d,int n){ return 0x6e30a800|(n<<5)|d; }            // Bd = max of .16b
 static inline uint32 a64_neon_uminv_b(int d,int n){ return 0x6e31a800|(n<<5)|d; }            // Bd = min of .16b
@@ -200,8 +181,6 @@ static inline uint32 a64_neon_movi_b(int d,uint32 imm8)
 	{ assert(imm8 <= 0xff); return 0x4f00e400|(((imm8>>5)&7)<<16)|((imm8&0x1f)<<5)|d; }
 // tbl with a two-register table {Vn, Vn+1}
 static inline uint32 a64_neon_tbl2(int d,int n,int m){ return 0x4e002000|(m<<16)|(n<<5)|d; }
-// rev32 .16b: byte-reverse within each 32-bit element (guest<->host vector layout)
-static inline uint32 a64_neon_rev32_b(int d,int n){ return 0x6e200800|(n<<5)|d; }
 // X-form add (pointer arithmetic for VR addresses)
 static inline uint32 a64_add_imm_x(int d,int n,uint32 imm)
 	{ assert(imm < 4096); return 0x91000000|(imm<<10)|(n<<5)|d; }
@@ -219,7 +198,7 @@ static inline uint32 a64_rev_x(int d,int n){ return 0xdac00c00|(n<<5)|d; }  // R
 
 // compare / conditional-select (W-form). cond codes: EQ0 NE1 CS/HS2 CC/LO3 HI8 LS9 GE10 LT11 GT12 LE13
 static inline uint32 a64_cmp_reg(int n,int m){ return 0x6b00001f|(m<<16)|(n<<5); }           // SUBS ZR,Rn,Rm
-static inline uint32 a64_cmp_imm(int n,uint32 imm){ return 0x7100001f|((imm&0xfff)<<10)|(n<<5); }
+static inline uint32 a64_cmp_imm(int n,uint32 imm){ assert(imm < 4096); return 0x7100001f|(imm<<10)|(n<<5); }
 static inline uint32 a64_cset(int d,int cond){ int inv=cond^1; return 0x1a9f07e0|(inv<<12)|d; } // CSINC d,ZR,ZR,!cond
 static inline uint32 a64_csel(int d,int n,int m,int cond){ return 0x1a800000|(m<<16)|(cond<<12)|(n<<5)|d; }
 
@@ -319,6 +298,13 @@ static inline void a64_ea_w0_im(basic_jit_cache &c, uint32 imm)
 	else if (imm < 4096) c.emit_32(a64_add_imm(0, A64_T1, imm));
 	else if ((uint32)-imm < 4096) c.emit_32(a64_sub_imm(0, A64_T1, (uint32)-imm));
 	else { a64_emit_mov_imm32(c, A64_X16, imm); c.emit_32(a64_add_reg(0, A64_T1, A64_X16)); }
+}
+
+static inline void a64_emit_fastmem_guard(basic_jit_cache &c, int fast_insns)
+{
+	c.emit_32(a64_lsr_imm(A64_X16, 0, 19));
+	c.emit_32(a64_cmp_imm(A64_X16, 0xbff));
+	c.emit_32(a64_b_cond(A64_HS, (fast_insns + 2) * 4));
 }
 
 #endif /* ARM64_EMIT_H */

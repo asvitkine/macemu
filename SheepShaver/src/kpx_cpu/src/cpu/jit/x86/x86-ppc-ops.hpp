@@ -43,23 +43,15 @@ static inline void x86_emit_prep_branch(basic_jit_cache &c, void *cpu_p, bool te
 static inline void x86_emit_fp_load_double(basic_jit_cache &c)
 {
 #if defined(__x86_64__)
-#if defined(__APPLE__) && !defined(MEM_BULK)
-	x86_mov_r32_r32(c, XE_RCX, XE_RAX);
-	x86_alu_r32_imm(c, 5, XE_RCX, 0x3000u);
-	x86_alu_r32_imm(c, 7, XE_RCX, 0x5ff80000u - 0x3000u);
-#else
-	x86_alu_r32_imm(c, 7, XE_RAX, 0x5ff80000u);
-#endif
-	uint8 *j_slow = c.code_ptr();
-	x86_jcc_rel8(c, XE_CC_AE, 0);
+	uint8 *j_slow = x86_emit_fastmem_guard(c);
 	x86_mov_r64_m64_bi(c, XE_RCX, XE_VMBASE, XE_RAX);
 	x86_bswap_r64(c, XE_RCX);
 	x86_movq_xmm_r64(c, XE_FD, XE_RCX);
 	uint8 *j_done = c.code_ptr();
 	x86_jmp_rel8(c, 0);
-	{ intptr d = c.code_ptr() - (j_slow + 2); assert(d >= -128 && d <= 127); j_slow[1] = (uint8)d; }
+	x86_patch_rel8(c, j_slow);
 	x86_call_u64_to_xmm(c, (uintptr)&kpx_vm_read_8, XE_RAX, XE_FD);
-	{ intptr d = c.code_ptr() - (j_done + 2); assert(d >= -128 && d <= 127); j_done[1] = (uint8)d; }
+	x86_patch_rel8(c, j_done);
 #else
 	x86_call_u64_to_xmm(c, (uintptr)&kpx_vm_read_8, XE_RAX, XE_FD);
 #endif
@@ -68,23 +60,15 @@ static inline void x86_emit_fp_load_double(basic_jit_cache &c)
 static inline void x86_emit_fp_store_double(basic_jit_cache &c)
 {
 #if defined(__x86_64__)
-#if defined(__APPLE__) && !defined(MEM_BULK)
-	x86_mov_r32_r32(c, XE_RCX, XE_RAX);
-	x86_alu_r32_imm(c, 5, XE_RCX, 0x3000u);
-	x86_alu_r32_imm(c, 7, XE_RCX, 0x5ff80000u - 0x3000u);
-#else
-	x86_alu_r32_imm(c, 7, XE_RAX, 0x5ff80000u);
-#endif
-	uint8 *j_slow = c.code_ptr();
-	x86_jcc_rel8(c, XE_CC_AE, 0);
+	uint8 *j_slow = x86_emit_fastmem_guard(c);
 	x86_movq_r64_xmm(c, XE_RCX, XE_F0);
 	x86_bswap_r64(c, XE_RCX);
 	x86_mov_m64_r64_bi(c, XE_VMBASE, XE_RAX, XE_RCX);
 	uint8 *j_done = c.code_ptr();
 	x86_jmp_rel8(c, 0);
-	{ intptr d = c.code_ptr() - (j_slow + 2); assert(d >= -128 && d <= 127); j_slow[1] = (uint8)d; }
+	x86_patch_rel8(c, j_slow);
 	x86_call_u32_xmm64(c, (uintptr)&kpx_vm_write_8, XE_RAX, XE_F0);
-	{ intptr d = c.code_ptr() - (j_done + 2); assert(d >= -128 && d <= 127); j_done[1] = (uint8)d; }
+	x86_patch_rel8(c, j_done);
 #else
 	x86_call_u32_xmm64(c, (uintptr)&kpx_vm_write_8, XE_RAX, XE_F0);
 #endif
@@ -107,7 +91,7 @@ static inline void x86_emit_jump_next_A0(basic_jit_cache &c, void *cpu_p)
 	x86_jcc_rel8(c, XE_CC_NE, 0);
 	x86_mov_p_mp(c, XE_RAX, XE_T0, (int32)kpx_jit_bi_entry_offset());
 	x86_jmp_r(c, XE_RAX);
-	{ intptr d = c.code_ptr() - (j_miss + 2); assert(d >= -128 && d <= 127); j_miss[1] = (uint8)d; }
+	x86_patch_rel8(c, j_miss);
 	x86_call_2pp(c, (uintptr)&kpx_jit_jump_next, XE_CPU, XE_T0);
 #if defined(__x86_64__)
 	x86_rex(c, true, XE_RAX, 0, XE_RAX); c.emit_8(0x85); x86_modrm_rr(c, XE_RAX, XE_RAX);
@@ -453,7 +437,7 @@ KPX_OP0(gen_op_mtvscr_V0,
 	x86_load_vd(*this, XE_RAX);
 	x86_mov_r32_m32(*this, XE_RCX, XE_RAX, 12);
 	x86_mov_m32_r32(*this, XE_CPU, (int32)kpx_jit_vscr_offset(cpu()), XE_RCX);)
-KPX_OP0(gen_op_load_vect_VD_T0,  x86_load_vd(*this, XE_RAX); x86_call_3ppu(*this, (uintptr)&kpx_op_load_vect, XE_CPU, XE_RAX, XE_T0);)
-KPX_OP0(gen_op_store_vect_VD_T0, x86_load_vd(*this, XE_RAX); x86_call_3ppu(*this, (uintptr)&kpx_op_store_vect, XE_CPU, XE_RAX, XE_T0);)
-KPX_OP0(gen_op_load_word_VD_T0,  x86_load_vd(*this, XE_RAX); x86_call_3ppu(*this, (uintptr)&kpx_op_load_word_vect, XE_CPU, XE_RAX, XE_T0);)
-KPX_OP0(gen_op_store_word_VD_T0, x86_load_vd(*this, XE_RAX); x86_call_3ppu(*this, (uintptr)&kpx_op_store_word_vect, XE_CPU, XE_RAX, XE_T0);)
+KPX_OP0(gen_op_load_vect_VD_T0,  x86_load_vd(*this, XE_RAX); x86_call_2pu(*this, (uintptr)&kpx_op_load_vect, XE_RAX, XE_T0);)
+KPX_OP0(gen_op_store_vect_VD_T0, x86_load_vd(*this, XE_RAX); x86_call_2pu(*this, (uintptr)&kpx_op_store_vect, XE_RAX, XE_T0);)
+KPX_OP0(gen_op_load_word_VD_T0,  x86_load_vd(*this, XE_RAX); x86_call_2pu(*this, (uintptr)&kpx_op_load_word_vect, XE_RAX, XE_T0);)
+KPX_OP0(gen_op_store_word_VD_T0, x86_load_vd(*this, XE_RAX); x86_call_2pu(*this, (uintptr)&kpx_op_store_word_vect, XE_RAX, XE_T0);)

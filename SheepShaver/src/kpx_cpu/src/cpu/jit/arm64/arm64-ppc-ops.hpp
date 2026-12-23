@@ -38,12 +38,7 @@ static inline void a64_emit_prep_branch(basic_jit_cache &c, void *cpu_p, bool de
 
 static inline void a64_emit_fp_load_double(basic_jit_cache &c)
 {
-#ifdef KPX_JIT_INSTRUMENT
-	{ extern unsigned long kpx_jit_inline_mem_emitted; kpx_jit_inline_mem_emitted++; }
-#endif
-	c.emit_32(a64_lsr_imm(A64_X16, 0, 19));
-	c.emit_32(a64_cmp_imm(A64_X16, 0xbff));
-	c.emit_32(a64_b_cond(A64_HS, 4 * 4));
+	a64_emit_fastmem_guard(c, 2);
 	c.emit_32(a64_ldr_x_uxtw(0, A64_VMBASE, 0));
 	c.emit_32(a64_rev_x(0, 0));
 	c.emit_32(a64_b(6 * 4));
@@ -53,12 +48,7 @@ static inline void a64_emit_fp_load_double(basic_jit_cache &c)
 
 static inline void a64_emit_fp_load_single(basic_jit_cache &c)
 {
-#ifdef KPX_JIT_INSTRUMENT
-	{ extern unsigned long kpx_jit_inline_mem_emitted; kpx_jit_inline_mem_emitted++; }
-#endif
-	c.emit_32(a64_lsr_imm(A64_X16, 0, 19));
-	c.emit_32(a64_cmp_imm(A64_X16, 0xbff));
-	c.emit_32(a64_b_cond(A64_HS, 6 * 4));
+	a64_emit_fastmem_guard(c, 4);
 	c.emit_32(a64_ldr_w_uxtw(0, A64_VMBASE, 0));
 	c.emit_32(a64_rev(0, 0));
 	c.emit_32(a64_fmov_s_w(0, 0));
@@ -71,12 +61,7 @@ static inline void a64_emit_fp_load_single(basic_jit_cache &c)
 static inline void a64_emit_fp_store_double(basic_jit_cache &c)
 {
 	c.emit_32(a64_fmov_x_d(1, 8));
-#ifdef KPX_JIT_INSTRUMENT
-	{ extern unsigned long kpx_jit_inline_mem_emitted; kpx_jit_inline_mem_emitted++; }
-#endif
-	c.emit_32(a64_lsr_imm(A64_X16, 0, 19));
-	c.emit_32(a64_cmp_imm(A64_X16, 0xbff));
-	c.emit_32(a64_b_cond(A64_HS, 4 * 4));
+	a64_emit_fastmem_guard(c, 2);
 	c.emit_32(a64_rev_x(A64_X16, 1));
 	c.emit_32(a64_str_x_uxtw(A64_X16, A64_VMBASE, 0));
 	c.emit_32(a64_b(6 * 4));
@@ -154,10 +139,10 @@ KPX_OP0(gen_op_slw_T0_T1,    emit_32(a64_movz_w(A64_X17, 0x3f, 0)); emit_32(a64_
 KPX_OP0(gen_op_srw_T0_T1,    emit_32(a64_movz_w(A64_X17, 0x3f, 0)); emit_32(a64_and_reg(A64_X16, A64_T1, A64_X17)); emit_32(a64_lsrv_x(A64_X16, A64_T0, A64_X16)); emit_32(a64_mov_w(A64_T0, A64_X16));)
 KPX_OP0(gen_op_sraw_T0_T1,   emit_32(a64_mov_x(0, A64_CPU)); emit_32(a64_mov_w(1, A64_T0)); emit_32(a64_mov_w(2, A64_T1)); a64_emit_call(*this, (uintptr)&kpx_op_sraw); emit_32(a64_mov_w(A64_T0, 0));)
 KPX_OP1(gen_op_sraw_T0_im,   emit_32(a64_mov_x(0, A64_CPU)); emit_32(a64_mov_w(1, A64_T0)); a64_emit_mov_imm32(*this, 2, (uint32)param1); a64_emit_call(*this, (uintptr)&kpx_op_srawi); emit_32(a64_mov_w(A64_T0, 0));)
-KPX_OP2(gen_op_rlwinm_T0_T1, if ((uint32)param1) emit_32(a64_ror_imm(A64_T0, A64_T0, 32 - (int)param1)); a64_emit_mov_imm32(*this, A64_X16, (uint32)param2); emit_32(a64_and_reg(A64_T0, A64_T0, A64_X16));)
+KPX_OP2(gen_op_rlwinm_T0_T1, { int sh = (int)param1 & 31; if (sh) emit_32(a64_ror_imm(A64_T0, A64_T0, 32 - sh)); } a64_emit_mov_imm32(*this, A64_X16, (uint32)param2); emit_32(a64_and_reg(A64_T0, A64_T0, A64_X16));)
 KPX_OP1(gen_op_rlwnm_T0_T1,  emit_32(a64_neg_reg(A64_X16, A64_T1)); emit_32(a64_rorv(A64_T0, A64_T0, A64_X16)); a64_emit_mov_imm32(*this, A64_X17, (uint32)param1); emit_32(a64_and_reg(A64_T0, A64_T0, A64_X17));)
 KPX_OP2(gen_op_rlwimi_T0_T1,
-	if ((uint32)param1) emit_32(a64_ror_imm(A64_X16, A64_T1, 32 - (int)param1)); else emit_32(a64_mov_w(A64_X16, A64_T1));
+	{ int sh = (int)param1 & 31; if (sh) emit_32(a64_ror_imm(A64_X16, A64_T1, 32 - sh)); else emit_32(a64_mov_w(A64_X16, A64_T1)); }
 	a64_emit_mov_imm32(*this, A64_X17, (uint32)param2);
 	emit_32(a64_and_reg(A64_X16, A64_X16, A64_X17));
 	emit_32(a64_bic_reg(A64_T0, A64_T0, A64_X17));
@@ -392,10 +377,10 @@ KPX_OP0(gen_op_mfvscr_VD,
 KPX_OP0(gen_op_mtvscr_V0,
 	emit_32(a64_ldr_w(A64_X16, A64_VD, 12));
 	emit_32(a64_str_w(A64_X16, A64_CPU, (uint32)kpx_jit_vscr_offset(cpu())));)
-KPX_OP0(gen_op_load_vect_VD_T0,  emit_32(a64_mov_x(0, A64_CPU)); emit_32(a64_mov_x(1, A64_VD)); emit_32(a64_mov_w(2, A64_T0)); a64_emit_call(*this, (uintptr)&kpx_op_load_vect);)
-KPX_OP0(gen_op_store_vect_VD_T0, emit_32(a64_mov_x(0, A64_CPU)); emit_32(a64_mov_x(1, A64_VD)); emit_32(a64_mov_w(2, A64_T0)); a64_emit_call(*this, (uintptr)&kpx_op_store_vect);)
-KPX_OP0(gen_op_load_word_VD_T0,  emit_32(a64_mov_x(0, A64_CPU)); emit_32(a64_mov_x(1, A64_VD)); emit_32(a64_mov_w(2, A64_T0)); a64_emit_call(*this, (uintptr)&kpx_op_load_word_vect);)
-KPX_OP0(gen_op_store_word_VD_T0, emit_32(a64_mov_x(0, A64_CPU)); emit_32(a64_mov_x(1, A64_VD)); emit_32(a64_mov_w(2, A64_T0)); a64_emit_call(*this, (uintptr)&kpx_op_store_word_vect);)
+KPX_OP0(gen_op_load_vect_VD_T0,  emit_32(a64_mov_x(0, A64_VD)); emit_32(a64_mov_w(1, A64_T0)); a64_emit_call(*this, (uintptr)&kpx_op_load_vect);)
+KPX_OP0(gen_op_store_vect_VD_T0, emit_32(a64_mov_x(0, A64_VD)); emit_32(a64_mov_w(1, A64_T0)); a64_emit_call(*this, (uintptr)&kpx_op_store_vect);)
+KPX_OP0(gen_op_load_word_VD_T0,  emit_32(a64_mov_x(0, A64_VD)); emit_32(a64_mov_w(1, A64_T0)); a64_emit_call(*this, (uintptr)&kpx_op_load_word_vect);)
+KPX_OP0(gen_op_store_word_VD_T0, emit_32(a64_mov_x(0, A64_VD)); emit_32(a64_mov_w(1, A64_T0)); a64_emit_call(*this, (uintptr)&kpx_op_store_word_vect);)
 
 // ---- ARM64-only trap-chaining guard ----------------------------------------
 KPX_OP1(gen_op_sheep_guard_im,

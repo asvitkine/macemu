@@ -18,9 +18,6 @@
  *  instruction cache invalidation where required (e.g. Linux AArch64).
  */
 
-// True when this process can map and use W^X code memory
-extern bool jit_wx_available(void);
-
 // Map a code region of `size` bytes (page-rounded). NULL on failure.
 extern void *jit_wx_map(uint32 size);
 extern void jit_wx_unmap(void *base, uint32 size);
