@@ -101,7 +101,7 @@ static const uint32 kAllOptionalFeatures2 =
 	(1u << 3) | (1u << 4) | (1u << 8) | (1u << 10); // Busy | SwapBuffers | PriorityBits | BitmapScale
 
 static const uint32 kAllFastFeatures =
-	((1u << 13) - 1u) & ~(1u << 5); // Line..BitmapScale (bits 0..12), excluding Antialiasing (bit 5)
+	((1u << 13) - 1u) & ~((1u << 5) | (1u << 6)); // Line..BitmapScale (bits 0..12), excluding Antialiasing (bit 5) and ZSorted (bit 6)
 
 // Resource handle table -- 1-based handles (same pattern as draw context table)
 static RaveResourceEntry rave_resource_table[RAVE_MAX_RESOURCES] = {};
@@ -540,8 +540,7 @@ static void RaveUploadBGRAPixels(RaveResourceEntry *entry, const uint8_t *bgra, 
 
 static bool RaveConvertAndUploadDirectPixels(RaveResourceEntry *entry, uint32_t pixelType,
 											 uint32_t srcAddr, uint32_t rowBytes,
-											 bool isTexture, bool createIfNull,
-											 bool uploadOnConvertFail)
+											 bool createIfNull, bool uploadOnConvertFail)
 {
 	const uint32_t w = entry->width, h = entry->height;
 	uint8_t *expanded = new uint8_t[(size_t)w * (size_t)h * 4u]();
@@ -603,7 +602,7 @@ static bool RaveCreateImageResource(uint32_t flags, uint32_t pixelType, uint32 i
 	entry->last_refresh_gen = 0;
 	if (!RaveIsIndexedPixelType(pixelType)) {
 		RaveConvertAndUploadDirectPixels(entry, pixelType, img.pixmap, img.rowBytes,
-										 isTexture, true, !isTexture);
+										 true, !isTexture);
 	}
 	return true;
 }
@@ -622,9 +621,8 @@ void RaveRealizeDeferredTexture(RaveResourceEntry *entry)
 		return;
 	}
 
-	const bool isTexture = (entry->type == kRaveResourceTexture);
 	RaveConvertAndUploadDirectPixels(entry, entry->pixel_type, src_mac,
-									 entry->row_bytes, isTexture, true, true);
+									 entry->row_bytes, true, true);
 }
 
 
@@ -717,9 +715,8 @@ void RaveRefreshResourceFromGuest(RaveResourceEntry *entry)
 			}
 		}
 	} else {
-		const bool isTexture = (entry->type == kRaveResourceTexture);
 		RaveConvertAndUploadDirectPixels(entry, entry->pixel_type, entry->pixmap_mac_addr,
-										 entry->row_bytes, isTexture, true, false);
+										 entry->row_bytes, true, false);
 	}
 }
 
@@ -770,6 +767,7 @@ int32_t NativeEngineResourceDetach(uint32_t resAddr, RaveResourceType expectedTy
 	if (entry) {
 		RaveRefreshResourceFromGuest(entry);
 		entry->detached = true;
+		entry->pixmap_mac_addr = 0;
 	}
 	return kQANoErr;
 }
@@ -847,8 +845,7 @@ int32_t NativeEngineAccessResourceEnd(uint32_t resAddr, RaveResourceType expecte
 		}
 	} else if (entry->gpu_texture) {
 		RaveConvertAndUploadDirectPixels(entry, entry->pixel_type, entry->cpu_pixel_mac_addr,
-										 entry->row_bytes, expectedType == kRaveResourceTexture,
-										 false, false);
+										 entry->row_bytes, false, false);
 	} else {
 		entry->pixmap_mac_addr = entry->cpu_pixel_mac_addr;
 	}
@@ -1365,7 +1362,7 @@ int32_t NativeATITextureUpdate(uint32_t, uint32_t pixelType, uint32_t imagesAddr
 	}
 
 	if (!RaveConvertAndUploadDirectPixels(entry, pixelType, img.pixmap, img.rowBytes,
-										  true, true, false)) {
+										  true, false)) {
 		RAVE_LOG("ATITextureUpdate: unsupported pixel type %u", pixelType);
 		return kQAError;
 	}

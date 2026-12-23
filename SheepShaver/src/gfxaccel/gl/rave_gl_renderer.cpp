@@ -900,7 +900,7 @@ static GLuint bind_current_texture(RaveDrawPrivate *priv)
 	return tex;
 }
 
-// ---- Vertices (defined before z-sort / emit helpers) ----
+// ---- Vertices (defined before emit helpers) ----
 
 static bool accept_draw(RaveDrawPrivate *priv)
 {
