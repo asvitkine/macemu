@@ -248,6 +248,10 @@ private:
 
 	// Current execute() nested level
 	int execute_depth;
+#ifdef SHEEPSHAVER
+	bool deferred_nk2_interrupt;
+	bool deferred_nk2_preempt;
+#endif
 
 public:
 
@@ -288,6 +292,9 @@ public:
 
 	// Interrupts handling
 	void trigger_interrupt();
+#ifdef SHEEPSHAVER
+	void trigger_nk2_preempt();
+#endif
 	
 	// Set VALUE to register ID
 	void set_register(int id, any_register const & value);
@@ -550,7 +557,13 @@ inline void powerpc_cpu::trigger_interrupt()
 }
 
 #ifdef SHEEPSHAVER
+inline void powerpc_cpu::trigger_nk2_preempt()
+{
+	spcflags().set(SPCFLAG_NK2_PREEMPT);
+}
+
 extern void HandleInterrupt(powerpc_registers *r);
+extern void ppc_sync_rounding_mode(uint32 fpscr);
 #endif
 
 #endif /* PPC_CPU_H */

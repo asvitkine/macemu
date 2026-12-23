@@ -109,6 +109,7 @@
 #include "sys.h"
 #include "macos_util.h"
 #include "rom_patches.h"
+#include "nanokernel2.h"
 #include "user_strings.h"
 #include "vm_alloc.h"
 #include "sigsegv.h"
@@ -1420,20 +1421,46 @@ bool tick_inhibit;
 static void *tick_func(void *arg)
 {
 	int tick_counter = 0;
+	int sub_tick = 0;
+	static const int sub_delays[4] = { 4156, 4156, 4156, 4157 };
 	uint64 start = GetTicks_usec();
 	int64 ticks = 0;
 	uint64 next = start;
 
 	while (!tick_thread_cancel) {
 
-		// Wait
-		next += 16625;
+		// Wait: 4.15 ms sub-ticks while MP tasks are active, 16.625 ms otherwise
+		bool mp_active = NK2HasActiveMPTasks();
+		int step_usec;
+		bool fire_via;
+		if (mp_active) {
+			step_usec = sub_delays[sub_tick];
+			sub_tick = (sub_tick + 1) & 3;
+			fire_via = (sub_tick == 0);
+		} else if (sub_tick != 0) {
+			// Finish the remainder of the current 16.625 ms period cleanly
+			step_usec = 0;
+			while (sub_tick != 0) {
+				step_usec += sub_delays[sub_tick];
+				sub_tick = (sub_tick + 1) & 3;
+			}
+			fire_via = true;
+		} else {
+			step_usec = 16625;
+			fire_via = true;
+		}
+		next += step_usec;
 		int64 delay = next - GetTicks_usec();
 		if (delay > 0)
 			Delay_usec(delay);
 		else if (delay < -16625)
 			next = GetTicks_usec();
 		if (tick_inhibit) continue;
+
+		if (mp_active) {
+			NK2TriggerPreempt();
+		}
+		if (!fire_via) continue;
 		ticks++;
 
 #if !EMULATED_PPC

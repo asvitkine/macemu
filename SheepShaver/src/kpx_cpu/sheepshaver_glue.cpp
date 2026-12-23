@@ -22,6 +22,7 @@
 #include "cpu_emulation.h"
 #include "main.h"
 #include "prefs.h"
+#include "nanokernel2.h"
 #include "xlowmem.h"
 #include "emul_op.h"
 #include "rom_patches.h"
@@ -977,6 +978,14 @@ void TriggerInterrupt(void)
   if (ppc_cpu)
 	  ppc_cpu->trigger_interrupt();
 #endif
+}
+
+void NK2TriggerPreempt(void)
+{
+	idle_resume();
+	if (ppc_cpu) {
+		ppc_cpu->trigger_nk2_preempt();
+	}
 }
 SS_NS_END
 
