@@ -6,11 +6,7 @@
 
 #ifndef __APPLE__
 #include "chameleon_icon_data.h"
-#ifdef USE_SDL3
-#include <SDL3/SDL.h>
-#else
-#include <SDL.h>
-#endif
+#include "my_sdl.h"
 #endif
 
 void ChameleonApplyVmWindowIcon(SDL_Window *window, bool is_ppc)

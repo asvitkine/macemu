@@ -1,8 +1,6 @@
 #!/usr/bin/env perl
 # Generate chameleon_icon_data.h (64x64 RGBA bitmaps) from the ic12 PNG chunks
 # inside BasiliskII.icns and SheepShaver.icns.
-# Usage: perl gen_icon_data.pl <BasiliskII.icns> <SheepShaver.icns> <out.h>
-
 use strict;
 use warnings;
 use Compress::Zlib qw(uncompress);
@@ -10,134 +8,76 @@ use Compress::Zlib qw(uncompress);
 die "Usage: $0 <BasiliskII.icns> <SheepShaver.icns> <out.h>\n" unless @ARGV == 3;
 my ($b2_icns, $ss_icns, $out_path) = @ARGV;
 
-sub read_file {
+sub decode_ic12_rgba64 {
     my ($path) = @_;
     open my $fh, '<:raw', $path or die "Cannot open $path: $!\n";
-    local $/;
-    my $data = <$fh>;
-    close $fh;
-    return $data;
-}
+    local $/; my $d = <$fh>; close $fh;
+    die "$path: invalid icns\n" if length($d) < 8 || substr($d, 0, 4) ne 'icns';
 
-sub extract_ic12_png {
-    my ($path) = @_;
-    my $data = read_file($path);
-    die "$path: not a valid icns file\n"
-        if length($data) < 8 || substr($data, 0, 4) ne 'icns';
-    my $pos = 8;
-    my $len = length($data);
+    my ($png, $pos, $len) = (undef, 8, length($d));
     while ($pos + 8 <= $len) {
-        my ($ostype, $clen) = unpack('a4 N', substr($data, $pos, 8));
-        die "$path: invalid chunk length $clen at offset $pos\n"
-            if $clen < 8 || $pos + $clen > $len;
-        if ($ostype eq 'ic12') {
-            return substr($data, $pos + 8, $clen - 8);
-        }
-        $pos += $clen;
+        my ($t, $n) = unpack('a4 N', substr($d, $pos, 8));
+        die "$path: bad chunk\n" if $n < 8 || $pos + $n > $len;
+        $png = substr($d, $pos + 8, $n - 8), last if $t eq 'ic12';
+        $pos += $n;
     }
-    die "$path: missing ic12 (64x64 PNG) chunk\n";
-}
+    die "$path: missing ic12\n" unless defined $png && substr($png, 0, 8) eq "\x89PNG\r\n\x1a\n";
 
-sub decode_png_rgba64 {
-    my ($png, $label) = @_;
-    die "$label: not a PNG\n"
-        if length($png) < 8 || substr($png, 0, 8) ne "\x89PNG\r\n\x1a\n";
-    my ($w, $h, $bd, $ct, $interlace);
-    my $idat = '';
-    my $pos = 8;
-    my $len = length($png);
+    my ($w, $h, $bd, $ct, $il, $idat) = (0, 0, 0, 0, 0, '');
+    ($pos, $len) = (8, length($png));
     while ($pos + 12 <= $len) {
-        my ($clen, $ctype) = unpack('N a4', substr($png, $pos, 8));
-        die "$label: truncated PNG chunk $ctype\n" if $pos + 12 + $clen > $len;
-        my $cdata = substr($png, $pos + 8, $clen);
-        $pos += 12 + $clen;
-        if ($ctype eq 'IHDR') {
-            ($w, $h, $bd, $ct, undef, undef, $interlace) = unpack('N N C C C C C', $cdata);
-        } elsif ($ctype eq 'IDAT') {
-            $idat .= $cdata;
-        } elsif ($ctype eq 'IEND') {
-            last;
-        }
+        my ($n, $t) = unpack('N a4', substr($png, $pos, 8));
+        die "$path: truncated PNG\n" if $pos + 12 + $n > $len;
+        my $c = substr($png, $pos + 8, $n); $pos += 12 + $n;
+        ($w, $h, $bd, $ct, undef, undef, $il) = unpack('N N C C C C C', $c) if $t eq 'IHDR';
+        $idat .= $c if $t eq 'IDAT';
+        last if $t eq 'IEND';
     }
-    die "$label: expected 64x64 8-bit non-interlaced RGBA, got ${w}x${h} bd=$bd ct=$ct interlace=$interlace\n"
-        unless defined($w) && $w == 64 && $h == 64 && $bd == 8 && $ct == 6 && $interlace == 0;
+    die "$path: need 64x64 8-bit non-interlaced RGBA\n"
+        unless $w == 64 && $h == 64 && $bd == 8 && $ct == 6 && $il == 0;
 
-    my $raw = uncompress($idat);
-    die "$label: zlib uncompress failed\n" unless defined $raw;
-
-    my $bpp = 4;
-    my $stride = $w * $bpp;
-    die "$label: unexpected uncompressed length\n"
-        unless length($raw) == $h * ($stride + 1);
+    my $raw = uncompress($idat) // die "$path: zlib failed\n";
+    my ($bpp, $stride, $idx) = (4, $w * 4, 0);
+    die "$path: bad raw size\n" unless length($raw) == $h * ($stride + 1);
 
     my @out;
     my @prev = (0) x $stride;
-    my $idx = 0;
-    for my $y (0 .. $h - 1) {
-        my $ftype = ord(substr($raw, $idx++, 1));
-        my @row = unpack('C*', substr($raw, $idx, $stride));
-        $idx += $stride;
-        if ($ftype == 1) {
-            for my $i ($bpp .. $stride - 1) {
-                $row[$i] = ($row[$i] + $row[$i - $bpp]) & 0xFF;
-            }
-        } elsif ($ftype == 2) {
-            for my $i (0 .. $stride - 1) {
-                $row[$i] = ($row[$i] + $prev[$i]) & 0xFF;
-            }
-        } elsif ($ftype == 3) {
-            for my $i (0 .. $stride - 1) {
-                my $a = $i >= $bpp ? $row[$i - $bpp] : 0;
-                $row[$i] = ($row[$i] + (($a + $prev[$i]) >> 1)) & 0xFF;
-            }
-        } elsif ($ftype == 4) {
-            for my $i (0 .. $stride - 1) {
-                my $a = $i >= $bpp ? $row[$i - $bpp] : 0;
-                my $b = $prev[$i];
-                my $c = $i >= $bpp ? $prev[$i - $bpp] : 0;
-                my $p = $a + $b - $c;
-                my ($pa, $pb, $pc) = (abs($p - $a), abs($p - $b), abs($p - $c));
-                my $pr = ($pa <= $pb && $pa <= $pc) ? $a : ($pb <= $pc ? $b : $c);
-                $row[$i] = ($row[$i] + $pr) & 0xFF;
-            }
-        } elsif ($ftype != 0) {
-            die "$label: unsupported PNG filter type $ftype\n";
+    for (1 .. $h) {
+        my $f = ord(substr($raw, $idx++, 1));
+        my @r = unpack('C*', substr($raw, $idx, $stride)); $idx += $stride;
+        for my $i (0 .. $stride - 1) {
+            my $a = $i >= $bpp ? $r[$i - $bpp] : 0;
+            my $b = $prev[$i];
+            my $c = $i >= $bpp ? $prev[$i - $bpp] : 0;
+            my $p = $f == 0 ? 0 : $f == 1 ? $a : $f == 2 ? $b : $f == 3 ? (($a + $b) >> 1)
+                  : $f == 4 ? do { my $x = $a + $b - $c; my ($pa, $pb, $pc) = (abs($x - $a), abs($x - $b), abs($x - $c));
+                                   ($pa <= $pb && $pa <= $pc) ? $a : ($pb <= $pc ? $b : $c); }
+                  : die "$path: bad filter $f\n";
+            $r[$i] = ($r[$i] + $p) & 0xFF;
         }
-        push @out, @row;
-        @prev = @row;
+        push @out, @r; @prev = @r;
     }
-    return \@out;
+    return join("\n", map { '    ' . join(', ', map { sprintf('0x%02x', $out[$_]) } $_ .. ($_ + 15)) . ',' }
+                grep { $_ % 16 == 0 } 0 .. $#out);
 }
 
-sub format_c_array {
-    my ($bytes) = @_;
-    my @lines;
-    for (my $i = 0; $i < @$bytes; $i += 16) {
-        my $end = $i + 15;
-        $end = $#$bytes if $end > $#$bytes;
-        push @lines, '    ' . join(', ', map { sprintf('0x%02x', $bytes->[$_]) } $i .. $end) . ',';
-    }
-    return join("\n", @lines);
-}
-
-my $b2_rgba = decode_png_rgba64(extract_ic12_png($b2_icns), $b2_icns);
-my $ss_rgba = decode_png_rgba64(extract_ic12_png($ss_icns), $ss_icns);
-
-my $tmp_path = "$out_path.tmp.$$";
-open my $out, '>', $tmp_path or die "Cannot create $tmp_path: $!\n";
-print $out "// Auto-generated by gen_icon_data.pl from BasiliskII.icns and SheepShaver.icns.\n";
-print $out "// Straight (non-premultiplied) 64x64 RGBA, row-major, top-to-bottom.\n";
-print $out "#ifndef CHAMELEON_ICON_DATA_H\n";
-print $out "#define CHAMELEON_ICON_DATA_H\n\n";
-print $out "#include <cstdint>\n\n";
-print $out "constexpr int CHAMELEON_ICON_WIDTH = 64;\n";
-print $out "constexpr int CHAMELEON_ICON_HEIGHT = 64;\n\n";
-print $out "alignas(4) static const uint8_t kBasiliskIIIconRGBA[64 * 64 * 4] = {\n";
-print $out format_c_array($b2_rgba) . "\n";
-print $out "};\n\n";
-print $out "alignas(4) static const uint8_t kSheepShaverIconRGBA[64 * 64 * 4] = {\n";
-print $out format_c_array($ss_rgba) . "\n";
-print $out "};\n\n";
-print $out "#endif // CHAMELEON_ICON_DATA_H\n";
-close $out or die "Error closing $tmp_path: $!\n";
-rename $tmp_path, $out_path or die "Cannot rename $tmp_path to $out_path: $!\n";
+my ($b2, $ss, $tmp) = (decode_ic12_rgba64($b2_icns), decode_ic12_rgba64($ss_icns), "$out_path.tmp.$$");
+open my $out, '>', $tmp or die "Cannot create $tmp: $!\n";
+print $out <<"EOF";
+// Auto-generated by gen_icon_data.pl from BasiliskII.icns and SheepShaver.icns.
+// Straight (non-premultiplied) 64x64 RGBA, row-major, top-to-bottom.
+#ifndef CHAMELEON_ICON_DATA_H
+#define CHAMELEON_ICON_DATA_H
+#include <cstdint>
+constexpr int CHAMELEON_ICON_WIDTH = 64;
+constexpr int CHAMELEON_ICON_HEIGHT = 64;
+alignas(4) static const uint8_t kBasiliskIIIconRGBA[64 * 64 * 4] = {
+$b2
+};
+alignas(4) static const uint8_t kSheepShaverIconRGBA[64 * 64 * 4] = {
+$ss
+};
+#endif // CHAMELEON_ICON_DATA_H
+EOF
+close $out or die "Error closing $tmp: $!\n";
+rename $tmp, $out_path or die "Cannot rename $tmp: $!\n";

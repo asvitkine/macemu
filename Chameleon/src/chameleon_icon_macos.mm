@@ -3,6 +3,7 @@
 
 #import <AppKit/AppKit.h>
 
+#include <cstring>
 #include "chameleon_icon.h"
 #include "chameleon_icon_data.h"
 
