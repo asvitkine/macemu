@@ -452,13 +452,13 @@ static void wake_expired_tasks(uint64 now_usec)
 }
 
 // Wake all waiters on a deleted synchronization object with kMPDeletedErr.
-static void wake_waiters_deleted(Object *o)
+static void wake_waiters_deleted(uint32 id, Object *o)
 {
 	while (!o->waiters.empty()) {
 		uint32 tid = o->waiters.front();
 		o->waiters.pop_front();
 		Object *t = lookup(tid, OBJ_TASK);
-		if (t && !t->aborted) {
+		if (t && !t->aborted && t->wait_obj_id == id) {
 			t->ctx.gpr[3] = kMPDeletedErr;
 			enqueue_ready(tid, t);
 		}
@@ -613,7 +613,7 @@ static int32 delete_obj(uint32 id, ObjClass cls)
 		return kMPInvalidIDErr;
 	}
 	if (cls == OBJ_QUEUE || cls == OBJ_SEMAPHORE || cls == OBJ_EVENT || cls == OBJ_CRITREGION) {
-		wake_waiters_deleted(o);
+		wake_waiters_deleted(id, o);
 	}
 	objects.erase(id);
 	return noErr;
@@ -791,7 +791,9 @@ void NK2PreemptTick(const NK2CpuBridge *bridge, bool allow_rotate_blue)
 		return;
 	}
 
-	enqueue_ready(current_task_id, cur);
+	if (cur->state == TASK_RUNNING && !cur->aborted) {
+		enqueue_ready(current_task_id, cur);
+	}
 	switch_to_task(bridge, next);
 }
 
@@ -847,14 +849,26 @@ bool NK2Syscall(const NK2CpuBridge *bridge, uint64 now_tb, bool can_switch)
 			status = kMPInvalidIDErr;
 		} else {
 			std::deque<uint32> to_term;
+			bool term_self = false;
 			for (std::map<uint32, Object>::const_iterator it = objects.begin(); it != objects.end(); ++it) {
 				if (it->second.cls == OBJ_TASK && it->first != BLUE_TASK_ID &&
 					it->second.process_id == pid && !it->second.aborted) {
-					to_term.push_back(it->first);
+					if (it->first == current_task_id) {
+						term_self = true;
+					} else {
+						to_term.push_back(it->first);
+					}
 				}
 			}
+			// Terminate all sibling tasks before self so self-termination cannot switch to a doomed sibling.
 			for (std::deque<uint32>::const_iterator it = to_term.begin(); it != to_term.end(); ++it) {
-				terminate_task_internal(*it, kMPDeletedErr, bridge, can_switch);
+				terminate_task_internal(*it, kMPDeletedErr, NULL, false);
+			}
+			if (term_self) {
+				status = terminate_task_internal(current_task_id, kMPDeletedErr, bridge, can_switch);
+				if (status == noErr && can_switch) {
+					return true;
+				}
 			}
 		}
 		break;
@@ -1222,15 +1236,26 @@ bool NK2Syscall(const NK2CpuBridge *bridge, uint64 now_tb, bool can_switch)
 		} else if (o->notify_queue_id == 0 && o->notify_sem_id == 0 && o->notify_event_id == 0) {
 			status = kMPInsufficientResourcesErr;
 		} else {
+			int32 err = noErr;
 			if (o->notify_queue_id != 0) {
-				notify_queue_internal(o->notify_queue_id, o->notify_w1, o->notify_w2, o->notify_w3);
+				int32 e = notify_queue_internal(o->notify_queue_id, o->notify_w1, o->notify_w2, o->notify_w3);
+				if (e != noErr && err == noErr) {
+					err = e;
+				}
 			}
 			if (o->notify_sem_id != 0) {
-				signal_semaphore_internal(o->notify_sem_id);
+				int32 e = signal_semaphore_internal(o->notify_sem_id);
+				if (e != noErr && err == noErr) {
+					err = e;
+				}
 			}
 			if (o->notify_event_id != 0) {
-				set_event_internal(o->notify_event_id, o->notify_event_flags);
+				int32 e = set_event_internal(o->notify_event_id, o->notify_event_flags);
+				if (e != noErr && err == noErr) {
+					err = e;
+				}
 			}
+			status = err;
 		}
 		break;
 	}
