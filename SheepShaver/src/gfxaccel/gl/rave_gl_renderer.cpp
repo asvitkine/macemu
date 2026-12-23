@@ -759,21 +759,9 @@ static GLenum rave_gl_blend_factor(uint32_t f)
 static void apply_blend(RaveDrawPrivate *priv)
 {
 	assert(priv != NULL);
-	const int blend = (int)priv->state[kQATag_Blend].i;
-	GLenum src, dst;
-	if (blend == 2) {
-		// kQABlend_OpenGL
-		src = rave_gl_blend_factor(priv->state[kQATagGL_BlendSrc].i);
-		dst = rave_gl_blend_factor(priv->state[kQATagGL_BlendDst].i);
-	} else if (blend == 1) {
-		// kQABlend_Interpolate
-		src = GL_SRC_ALPHA;
-		dst = GL_ONE_MINUS_SRC_ALPHA;
-	} else {
-		// kQABlend_PreMultiply (0, RAVE default)
-		src = GL_ONE;
-		dst = GL_ONE_MINUS_SRC_ALPHA;
-	}
+	const bool gl_blend = (int)priv->state[kQATag_Blend].i == 2;
+	const GLenum src = gl_blend ? rave_gl_blend_factor(priv->state[kQATagGL_BlendSrc].i) : GL_SRC_ALPHA;
+	const GLenum dst = gl_blend ? rave_gl_blend_factor(priv->state[kQATagGL_BlendDst].i) : GL_ONE_MINUS_SRC_ALPHA;
 	GfxGLExt &ext = gfx_gl_ext();
 	glEnable(GL_BLEND);
 	if (ext.BlendFuncSeparate) {
