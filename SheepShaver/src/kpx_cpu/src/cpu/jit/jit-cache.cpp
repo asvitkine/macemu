@@ -122,8 +122,13 @@ void jit_wx_publish_range(uintptr start, uintptr stop)
 	if (stop <= start)
 		return;
 	uint8 *w = jit_wx_writable((void *)start);
-	if (w != (uint8 *)start)
-		jit_wx_publish((void *)start, w, (uint32)(stop - start));
+	if (w != (uint8 *)start) {
+		if (!jit_wx_publish((void *)start, w, (uint32)(stop - start))) {
+			fprintf(stderr, "FATAL: jit_wx_publish failed for [%p, %p)\n",
+					(void *)start, (void *)stop);
+			abort();
+		}
+	}
 }
 
 bool jit_wx_selftest(void)

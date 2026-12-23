@@ -12,6 +12,7 @@ import os
 import platform
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -264,6 +265,10 @@ static int compare_run(const char *name, uint8 *arena,
     memset(data_mem, 0, 256);
     test_ppc_cpu cpu_jit;
     cpu_jit.enable_jit();
+    if (!cpu_jit.jit_enabled()) {
+        fprintf(stderr, "FAIL [%s]: enable_jit() did not activate JIT\n", name);
+        return 1;
+    }
     cpu_jit.reset_state();
     cpu_jit.set_gpr(1, GUEST_DATA_BASE);
     if (init_fn) init_fn(cpu_jit, data_mem);
@@ -287,15 +292,23 @@ static int compare_run(const char *name, uint8 *arena,
         fprintf(stderr, "FAIL [%s] XER: interp=0x%08x jit=0x%08x\n", name, cpu_interp.get_xer(), cpu_jit.get_xer());
         errs++;
     }
+    if (cpu_interp.get_lr() != cpu_jit.get_lr()) {
+        fprintf(stderr, "FAIL [%s] LR: interp=0x%08x jit=0x%08x\n", name, cpu_interp.get_lr(), cpu_jit.get_lr());
+        errs++;
+    }
     if (cpu_interp.get_ctr() != cpu_jit.get_ctr()) {
         fprintf(stderr, "FAIL [%s] CTR: interp=0x%08x jit=0x%08x\n", name, cpu_interp.get_ctr(), cpu_jit.get_ctr());
+        errs++;
+    }
+    if (cpu_interp.get_fpscr() != cpu_jit.get_fpscr()) {
+        fprintf(stderr, "FAIL [%s] FPSCR: interp=0x%08x jit=0x%08x\n", name, cpu_interp.get_fpscr(), cpu_jit.get_fpscr());
         errs++;
     }
     if (cpu_interp.get_vscr() != cpu_jit.get_vscr()) {
         fprintf(stderr, "FAIL [%s] VSCR: interp=0x%08x jit=0x%08x\n", name, cpu_interp.get_vscr(), cpu_jit.get_vscr());
         errs++;
     }
-    for (int i = 0; i < 8; i++) {
+    for (int i = 0; i < 32; i++) {
         uint64 a, b;
         double da = cpu_interp.get_fpr(i), db = cpu_jit.get_fpr(i);
         memcpy(&a, &da, 8); memcpy(&b, &db, 8);
@@ -305,7 +318,7 @@ static int compare_run(const char *name, uint8 *arena,
             errs++;
         }
     }
-    for (int i = 0; i < 8; i++) {
+    for (int i = 0; i < 32; i++) {
         powerpc_vr va = cpu_interp.get_vr(i), vb = cpu_jit.get_vr(i);
         if (memcmp(&va, &vb, sizeof(va)) != 0) {
             fprintf(stderr, "FAIL [%s] v%d: interp=%08x.%08x.%08x.%08x jit=%08x.%08x.%08x.%08x\n",
@@ -451,8 +464,11 @@ class Arm64JitTests(unittest.TestCase):
             gen_copy = arm64_copy / "gen-arm64-ops.py"
             shutil.copy2(gen, gen_copy)
 
-            res = subprocess.run(["python3", str(gen_copy)], capture_output=True, text=True, check=True)
-            self.assertIn("0 stub", res.stdout)
+            res = subprocess.run([sys.executable, str(gen_copy)], capture_output=True, text=True, check=True)
+            lines = [ln for ln in res.stdout.splitlines() if ln.strip()]
+            self.assertEqual(len(lines), 2, res.stdout)
+            for ln in lines:
+                self.assertIn("0 stub", ln)
             for out_name in ("basic-dyngen-ops-arm64.hpp", "ppc-dyngen-ops-arm64.hpp"):
                 self.assertEqual(
                     (DYNGEN_DIR / out_name).read_text(),

@@ -64,7 +64,10 @@ static inline void dg_set_jmp_target(uint8 *jmp_addr, uint8 *addr)
 #if defined(__aarch64__)
 	// This variant retargets live, already-published code (block chain
 	// patching): push the updated word through the write callback
-	jit_wx_publish(jmp_addr, jit_wx_writable(jmp_addr), 4);
+	if (!jit_wx_publish(jmp_addr, jit_wx_writable(jmp_addr), 4)) {
+		fprintf(stderr, "FATAL: jit_wx_publish failed at %p\n", jmp_addr);
+		abort();
+	}
 #endif
 }
 

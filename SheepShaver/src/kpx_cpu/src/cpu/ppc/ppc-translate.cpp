@@ -29,6 +29,10 @@
 
 #ifdef SHEEPSHAVER
 #include "cpu_emulation.h"
+#ifdef CHAMELEON_UNIFIED
+#include "main.h"
+SS_NS_USING
+#endif
 #endif
 
 #include <stdio.h>
@@ -906,8 +910,12 @@ powerpc_cpu::compile_block(uint32 entry_point)
 				dg.gen_mov_32_T0_im(0xdead001f);
 				break;
 			case powerpc_registers::SPR_PVR: {
+#ifdef CHAMELEON_UNIFIED
+				dg.gen_mov_32_T0_im(SS_NS PVR);
+#else
 				extern uint32 PVR;
 				dg.gen_mov_32_T0_im(PVR);
+#endif
 				break;
 			}
 			default:
@@ -1669,8 +1677,6 @@ powerpc_cpu::compile_block(uint32 entry_point)
 				&& sheep_op_resumes_inline(opcode)
 				&& trap_chain_count++ < TRAP_CHAIN_LIMIT) {
 				dg.gen_sheep_guard_im(dpc + 4);
-				dg.gen_mov_ad_A0_im((uintptr)bi);
-				dg.gen_jump_next_A0();
 				dg.gen_exec_return();
 				dg_set_jmp_target_noflush(dg.jmp_addr[0], dg.code_ptr());
 				dg.jmp_addr[0] = NULL;

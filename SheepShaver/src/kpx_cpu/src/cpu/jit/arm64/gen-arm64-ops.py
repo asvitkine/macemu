@@ -108,7 +108,9 @@ REAL["gen_op_spcflags_set"] = ("\temit_32(a64_mov_x(0, A64_CPU));\n"
 REAL["gen_op_spcflags_clear"] = ("\temit_32(a64_mov_x(0, A64_CPU));\n"
                                  "\ta64_emit_mov_imm32(*this, 1, (uint32)param1);\n"
                                  "\ta64_emit_call(*this, (uintptr)&kpx_op_spcflags_clear);\n")
-REAL["gen_op_spcflags_init"] = REAL["gen_op_spcflags_set"]
+REAL["gen_op_spcflags_init"] = ("\temit_32(a64_mov_x(0, A64_CPU));\n"
+                                "\ta64_emit_mov_imm32(*this, 1, (uint32)param1);\n"
+                                "\ta64_emit_call(*this, (uintptr)&kpx_op_spcflags_init);\n")
 REAL["gen_op_inc_PC"] = ("\temit_32(a64_ldr_w(A64_X16, A64_CPU, (uint32)kpx_jit_pc_offset(cpu())));\n"
                          "\ta64_emit_mov_imm32(*this, A64_X17, (uint32)param1);\n"
                          "\temit_32(a64_add_reg(A64_X16, A64_X16, A64_X17));\n"

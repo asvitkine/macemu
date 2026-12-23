@@ -333,8 +333,10 @@ protected:
 	virtual int compile1(codegen_context_t & cg_context) { return COMPILE_FAILURE; }
 
 	bool use_jit;
+	uint32 cache_generation;
 public:
 	void enable_jit(uint32 cache_size = 0);
+	bool jit_enabled() const { return use_jit; }
 
 	// In-JIT block dispatch helper (called from generated code on hosts
 	// whose backend does not hand-emit the cache lookup).

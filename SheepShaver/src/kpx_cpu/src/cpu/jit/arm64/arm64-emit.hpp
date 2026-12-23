@@ -51,6 +51,7 @@ extern "C" unsigned long kpx_jit_lr_offset(void *cpu);
 extern "C" unsigned long kpx_jit_ctr_offset(void *cpu);
 extern "C" unsigned long kpx_jit_vrsave_offset(void *cpu);
 extern "C" unsigned long kpx_jit_vscr_offset(void *cpu);
+extern "C" void kpx_op_spcflags_init(void *cpu, uint32 v);
 extern "C" void kpx_op_spcflags_set(void *cpu, uint32 v);
 extern "C" void kpx_op_spcflags_clear(void *cpu, uint32 v);
 
@@ -142,10 +143,14 @@ static inline uint32 a64_ret(void)	 { return 0xd65f03c0; }
 static inline uint32 a64_nop(void)	 { return 0xd503201f; }
 
 // byte / halfword memory (unscaled unsigned offset, 0..4095 * size)
-static inline uint32 a64_ldrb(int rt,int rn,uint32 off){ return 0x39400000|((off&0xfff)<<10)|(rn<<5)|rt; }
-static inline uint32 a64_strb(int rt,int rn,uint32 off){ return 0x39000000|((off&0xfff)<<10)|(rn<<5)|rt; }
-static inline uint32 a64_ldrh(int rt,int rn,uint32 off){ return 0x79400000|(((off>>1)&0xfff)<<10)|(rn<<5)|rt; }
-static inline uint32 a64_strh(int rt,int rn,uint32 off){ return 0x79000000|(((off>>1)&0xfff)<<10)|(rn<<5)|rt; }
+static inline uint32 a64_ldrb(int rt,int rn,uint32 off)
+	{ assert(off < 4096); return 0x39400000|(off<<10)|(rn<<5)|rt; }
+static inline uint32 a64_strb(int rt,int rn,uint32 off)
+	{ assert(off < 4096); return 0x39000000|(off<<10)|(rn<<5)|rt; }
+static inline uint32 a64_ldrh(int rt,int rn,uint32 off)
+	{ assert((off & 1) == 0 && (off >> 1) < 4096); return 0x79400000|((off>>1)<<10)|(rn<<5)|rt; }
+static inline uint32 a64_strh(int rt,int rn,uint32 off)
+	{ assert((off & 1) == 0 && (off >> 1) < 4096); return 0x79000000|((off>>1)<<10)|(rn<<5)|rt; }
 
 // 64-bit GPR memory (scaled unsigned offset)
 static inline uint32 a64_ldr_x(int rt,int rn,uint32 off)
@@ -373,11 +378,13 @@ static inline uint32 a64_retarget_branch(uint32 insn, const uint8 *insn_addr, co
 	const intptr rel = (intptr)(target - insn_addr);
 	assert((rel & 3) == 0);
 	if ((insn & 0xfc000000) == 0x14000000) {		// B imm26
-		assert(rel >= -(intptr)0x8000000 && rel < (intptr)0x8000000);
+		if (rel < -(intptr)0x8000000 || rel >= (intptr)0x8000000)
+			kpx_jit_unimplemented_op("a64_retarget_branch: B out of range");
 		return 0x14000000 | (((uint32)(rel >> 2)) & 0x03ffffff);
 	}
 	if ((insn & 0x7e000000) == 0x34000000) {		// CBZ/CBNZ imm19
-		assert(rel >= -(intptr)0x100000 && rel < (intptr)0x100000);
+		if (rel < -(intptr)0x100000 || rel >= (intptr)0x100000)
+			kpx_jit_unimplemented_op("a64_retarget_branch: CBZ/CBNZ out of range");
 		return (insn & ~0x00ffffe0) | ((((uint32)(rel >> 2)) & 0x7ffff) << 5);
 	}
 	kpx_jit_unimplemented_op("a64_retarget_branch: unknown patch site");

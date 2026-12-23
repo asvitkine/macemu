@@ -434,6 +434,7 @@ powerpc_cpu::powerpc_cpu(task_struct *parent_task)
 {
 #if PPC_ENABLE_JIT
 	use_jit = false;
+	cache_generation = 0;
 #endif
 	spcflags().init();
 	++ppc_refcount;
@@ -625,12 +626,16 @@ void * PF_CONVENTION powerpc_cpu::compile_chain_block(block_info *sbi)
 	sbi = (block_info *)(((uintptr)sbi) & ~3L);
 
 	const uint32 tpc = sbi->li[n].jmp_pc;
+	const uint32 gen = cache_generation;
 	block_info *tbi = my_block_cache.find(tpc);
 	if (tbi == NULL)
 		tbi = compile_block(tpc);
 	assert(tbi && tbi->pc == tpc);
 
-	dg_set_jmp_target(sbi->li[n].jmp_addr, tbi->entry_point);
+	// Only backpatch the source block if compile_block() did not flush the
+	// translation cache (which frees sbi and recycles its code buffer).
+	if (cache_generation == gen)
+		dg_set_jmp_target(sbi->li[n].jmp_addr, tbi->entry_point);
 	return tbi->entry_point;
 }
 #endif
@@ -867,6 +872,7 @@ void powerpc_cpu::invalidate_cache()
 	spcflags().set(SPCFLAG_JIT_EXEC_RETURN);
 #endif
 #if PPC_ENABLE_JIT
+	cache_generation++;
 	codegen.invalidate_cache();
 #endif
 #if PPC_DECODE_CACHE

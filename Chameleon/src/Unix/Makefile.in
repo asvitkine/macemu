@@ -21,9 +21,9 @@ CH_SRC = ..
 APP = Chameleon$(EXEEXT)
 
 BASE_DEFS   = -DHAVE_CONFIG_H -DCHAMELEON_UNIFIED $(OS_DEFINES) -D_REENTRANT -DDATADIR=\"/usr/local/share/Chameleon\"
-COMMON_DEFS = $(BASE_DEFS) -DDIRECT_ADDRESSING
+COMMON_DEFS = $(BASE_DEFS) -DDIRECT_ADDRESSING @COMMON_JIT_DEFS@
 B2_DEFS     = $(BASE_DEFS) -DDIRECT_ADDRESSING -DFPU_UAE
-SS_DEFS     = $(BASE_DEFS) -DCHAMELEON_SS_CORE
+SS_DEFS     = $(BASE_DEFS) -DCHAMELEON_SS_CORE @SS_JIT_DEFS@
 
 SHARED_INC  = -I$(B2_SRC)/CrossPlatform -I$(B2_SRC)/SDL -I$(B2_SRC)/slirp -I$(B2_SRC)/MacOSX
 IMGUI_INC   = -I$(B2_SRC)/third_party/imgui -I$(B2_SRC)/third_party/imgui/backends -I$(B2_SRC)/third_party/imgui/misc/cpp
@@ -31,6 +31,7 @@ IMGUI_INC   = -I$(B2_SRC)/third_party/imgui -I$(B2_SRC)/third_party/imgui/backen
 COMMON_INC = -I$(CH_SRC)/include_shared -I$(CH_SRC)/include -I. -I$(B2_SRC)/include -I$(B2_SRC)/Unix $(SHARED_INC) $(IMGUI_INC)
 B2_INC     = -I$(CH_SRC)/include_shared -I. -I$(B2_SRC)/include -I$(B2_SRC)/Unix -I$(B2_SRC)/uae_cpu $(SHARED_INC)
 SS_INC     = -I$(CH_SRC)/include_shared -I. -I$(SS_SRC)/include -I$(SS_SRC)/Unix \
+	-I$(SS_SRC)/Unix/dyngen_precompiled \
 	-I$(SS_SRC)/kpx_cpu/include -I$(SS_SRC)/kpx_cpu/src \
 	-I$(SS_SRC)/gfxaccel -I$(SS_SRC)/gfxaccel/include -I$(SS_SRC)/gfxaccel/gl \
 	-I$(B2_SRC)/include $(SHARED_INC)
@@ -80,6 +81,7 @@ SS_SRCS = \
 	main_unix.cpp xpram_unix.cpp ether_unix.cpp \
 	video_sdl.cpp video_sdl2.cpp video_sdl3.cpp \
 	ieeefp.cpp mathlib.cpp \
+	@SS_JIT_SRCS@ \
 	ppc-cpu.cpp ppc-decode.cpp ppc-execute.cpp ppc-translate.cpp utils-cpuinfo.cpp \
 	sheepshaver_glue.cpp ppc-dis.c
 
@@ -175,6 +177,8 @@ $(OBJ_SS)/%.o: $(B2_SRC)/SDL/%.cpp | $(OBJ_SS) ; $(COMPILE_SS_CXX)
 $(OBJ_SS)/%.o: $(SS_SRC)/kpx_cpu/%.cpp | $(OBJ_SS) ; $(COMPILE_SS_CXX)
 $(OBJ_SS)/%.o: $(SS_SRC)/kpx_cpu/%.c | $(OBJ_SS) ; $(COMPILE_SS_CC)
 $(OBJ_SS)/%.o: $(SS_SRC)/kpx_cpu/src/mathlib/%.cpp | $(OBJ_SS) ; $(COMPILE_SS_CXX)
+$(OBJ_SS)/%.o: $(SS_SRC)/kpx_cpu/src/cpu/jit/%.cpp | $(OBJ_SS) ; $(COMPILE_SS_CXX)
+$(OBJ_SS)/%.o: $(SS_SRC)/kpx_cpu/src/cpu/jit/arm64/%.cpp | $(OBJ_SS) ; $(COMPILE_SS_CXX)
 $(OBJ_SS)/%.o: $(SS_SRC)/kpx_cpu/src/cpu/ppc/%.cpp | $(OBJ_SS) ; $(COMPILE_SS_CXX)
 $(OBJ_SS)/%.o: $(SS_SRC)/kpx_cpu/src/utils/%.cpp | $(OBJ_SS) ; $(COMPILE_SS_CXX)
 $(OBJ_SS)/gfx_%.o: $(SS_SRC)/gfxaccel/%.cpp | $(OBJ_SS) ; $(COMPILE_SS_CXX)

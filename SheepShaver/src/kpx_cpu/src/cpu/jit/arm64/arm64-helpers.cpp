@@ -377,6 +377,11 @@ void kpx_fp_store_single(uint32 ea, uint64 v)
 	vm_write_memory_4(ea, w);
 }
 
+void kpx_op_spcflags_init(void *cpu, uint32 v)
+{
+	((powerpc_cpu *)cpu)->jit_regs().spcflags.init(v);
+}
+
 void kpx_op_spcflags_set(void *cpu, uint32 v)
 {
 	((powerpc_cpu *)cpu)->jit_regs().spcflags.set(v);

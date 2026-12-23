@@ -3376,7 +3376,7 @@ DEFINE_GEN(gen_op_spcflags_init,void,(long param1))
 {
 	emit_32(a64_mov_x(0, A64_CPU));
 	a64_emit_mov_imm32(*this, 1, (uint32)param1);
-	a64_emit_call(*this, (uintptr)&kpx_op_spcflags_set);
+	a64_emit_call(*this, (uintptr)&kpx_op_spcflags_init);
 }
 #endif
 
