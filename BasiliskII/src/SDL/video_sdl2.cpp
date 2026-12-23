@@ -2385,6 +2385,20 @@ static int event2keycode(SDL_KeyboardEvent const &ev, bool key_down)
 	return kc_decode(ev.keysym, key_down);
 }
 
+static void sync_cursor_visibility(void)
+{
+	bool show_cursor = false;
+#ifdef SHEEPSHAVER
+	if (video_can_change_cursor()) {
+		show_cursor = (private_data == NULL || private_data->cursorVisible);
+	}
+#endif
+	SDL_ShowCursor(show_cursor ? SDL_ENABLE : SDL_DISABLE);
+	// Force host cursor redraw in case the initial hide at startup happened
+	// before the window gained focus/mouse entry (e.g. macOS Cocoa).
+	SDL_SetCursor(NULL);
+}
+
 static void force_complete_window_refresh()
 {
 	if (display_type == DISPLAY_WINDOW) {
@@ -2597,6 +2611,11 @@ static void handle_events(void)
 					// Force a complete window refresh when activating, to avoid redraw artifacts otherwise.
 					case SDL_WINDOWEVENT_RESTORED:
 						force_complete_window_refresh();
+						break;
+
+					case SDL_WINDOWEVENT_FOCUS_GAINED:
+					case SDL_WINDOWEVENT_ENTER:
+						sync_cursor_visibility();
 						break;
 				}
 				break;
