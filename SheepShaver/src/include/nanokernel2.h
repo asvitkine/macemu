@@ -74,13 +74,13 @@ extern bool NK2IsBlueCurrent(void);
 extern void NK2SwitchToBlue(const NK2CpuBridge *bridge);
 extern void NK2PreemptTick(const NK2CpuBridge *bridge, bool allow_rotate_blue);
 
-// Thread-safe (atomic) query for tick_func: true when >= 1 MP task is active
+// Thread-safe hooks for tick_func
 extern bool NK2HasActiveMPTasks(void);
+extern void NK2TriggerPreempt(void);
 
-// Emulator-thread queries/hooks for OP_IDLE_TIME and tick_func
+// Emulator-thread queries/hooks for OP_IDLE_TIME
 extern bool NK2HasRunnableMPTask(void);
 extern void NK2YieldFromIdle(void);
-extern void NK2TriggerPreempt(void);
 
 SS_NS_END
 

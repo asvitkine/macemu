@@ -705,7 +705,7 @@ static DWORD tick_func(void *arg)
 			next = GetTicks_usec();
 		if (tick_inhibit) continue;
 
-		if (mp_active) {
+		if (mp_active || NK2HasActiveMPTasks()) {
 			NK2TriggerPreempt();
 		}
 		if (!fire_via) continue;

@@ -73,21 +73,21 @@ const uint32 EDP_FE13_SLOT = EDP_BASE + 0x9ac;				// vector of the FE13 emulator
 
 // NanoKernelInfo v2 layout
 const uint32 NKI_V1_SIZE = 0x100;
-const uint32 NKI_V2_SIZE = 0x200;
-const uint32 NKI_BLUE_PROCESS = 0x154;
-const uint32 NKI_BLUE_TASK = 0x158;
-const uint32 NKI_PAGE_QUEUE = 0x15c;
-const uint32 NKI_TASK_COUNT = 0x164;
+const uint32 NKI_V2_SIZE = 0x160;
+const uint32 NKI_BLUE_PROCESS = 0x100;
+const uint32 NKI_BLUE_TASK = 0x104;
+const uint32 NKI_PAGE_QUEUE = 0x108;
+const uint32 NKI_TASK_COUNT = 0x10c;
 
-// Predefined kernel IDs
-const uint32 BLUE_PROCESS_ID = 0x00010001;
-const uint32 BLUE_TASK_ID = 0x00010002;
-const uint32 PAGE_QUEUE_ID = 0x00010003;
-const uint32 RAM_AREA_ID = 0x00010004;
-const uint32 FIRST_ID = 0x00010100;
+// Fixed IDs
+const uint32 BLUE_PROCESS_ID = 1;	// MPLibrary checks this
+const uint32 BLUE_TASK_ID = 2;
+const uint32 PAGE_QUEUE_ID = 3;
+const uint32 RAM_AREA_ID = 4;		// the one area: all of Mac RAM
+const uint32 FIRST_ID = 0x100;
 
 // NanoKernel / Multiprocessing Services status codes
-const int32 kMPCallBad = -29299;
+const int32 kMPCallBad = -4;
 const int32 kMPInvalidIDErr = -29299;
 const int32 kMPInsufficientResourcesErr = -29298;
 const int32 kMPTimeoutErr = -29296;
@@ -599,9 +599,13 @@ static int32 terminate_task_internal(uint32 tid, uint32 term_status, const NK2Cp
 	}
 
 	// Self-termination: switch immediately to next runnable task
-	if (tid == current_task_id && bridge && can_switch) {
-		uint32 next = pop_next_runnable_task();
-		switch_to_task(bridge, next);
+	if (tid == current_task_id) {
+		if (bridge && can_switch) {
+			uint32 next = pop_next_runnable_task();
+			switch_to_task(bridge, next);
+		} else {
+			NK2TriggerPreempt();
+		}
 	}
 	return noErr;
 }
@@ -637,7 +641,9 @@ void NK2Reset(void)
 	if (active) {
 		WriteMacInt32(NK_INFO_NANOKERNEL, saved_info[0]);
 		WriteMacInt32(NK_INFO_NANOKERNEL + 4, saved_info[1]);
-		WriteMacInt32(EDP_FE13_SLOT, saved_fe13);
+		if (fe13_thunk) {
+			WriteMacInt32(EDP_FE13_SLOT, saved_fe13);
+		}
 	}
 	active = false;
 	objects.clear();
@@ -766,7 +772,7 @@ void NK2PreemptTick(const NK2CpuBridge *bridge, bool allow_rotate_blue)
 		return;
 	}
 
-	bool force_yield = false;
+	bool force_yield = (cur->aborted || cur->state == TASK_TERMINATED);
 	if (current_task_id == BLUE_TASK_ID) {
 		if (!allow_rotate_blue) {
 			return;
@@ -930,7 +936,9 @@ bool NK2Syscall(const NK2CpuBridge *bridge, uint64 now_tb, bool can_switch)
 	}
 	case 10: {			// MPDeleteTask(tid r3)
 		o = lookup(gpr[3], OBJ_TASK);
-		if (!o || gpr[3] < FIRST_ID || !o->aborted || o->state != TASK_TERMINATED) {
+		const bool deletable = o && gpr[3] >= FIRST_ID && gpr[3] != current_task_id &&
+			(o->state == TASK_SUSPENDED || (o->aborted && o->state == TASK_TERMINATED));
+		if (!deletable) {
 			status = kMPInvalidIDErr;
 		} else {
 			objects.erase(gpr[3]);
