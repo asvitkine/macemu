@@ -1,5 +1,6 @@
 Chameleon
 Chameleon.app/
+chameleon_icon_data.h
 libchameleon_*.a
 obj_common/
 obj_b2/
