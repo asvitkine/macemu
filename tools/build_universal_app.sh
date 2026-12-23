@@ -39,9 +39,9 @@ if [ -n "$ENTITLEMENTS" ] && [ ! -f "$ENTITLEMENTS" ]; then
 	exit 1
 fi
 
-# Prevent inherited Make jobserver flags or CLI variable overrides from
-# interfering with per-architecture sub-make invocations.
-unset MAKEFLAGS MFLAGS APP_FLAVOR
+# Prevent inherited Make jobserver flags or stale per-arch flags from the
+# parent Makefile from interfering with per-architecture configure/make runs.
+unset MAKEFLAGS MFLAGS APP_FLAVOR CPPFLAGS CFLAGS CXXFLAGS LDFLAGS
 MAKE="${MAKE:-make}"
 JOBS="${JOBS:-$(sysctl -n hw.ncpu 2>/dev/null || echo 4)}"
 EXTRA_FLAGS="${UNIVERSAL_CONFIGURE_FLAGS:-}"
@@ -61,10 +61,10 @@ case " $EXTRA_FLAGS " in
 		;;
 esac
 
-USER_CPPFLAGS="${CPPFLAGS:-}"
-USER_CFLAGS="${CFLAGS:-}"
-USER_CXXFLAGS="${CXXFLAGS:-}"
-USER_LDFLAGS="${LDFLAGS:-}"
+USER_CPPFLAGS="${UNIVERSAL_CPPFLAGS:-}"
+USER_CFLAGS="${UNIVERSAL_CFLAGS:-}"
+USER_CXXFLAGS="${UNIVERSAL_CXXFLAGS:-}"
+USER_LDFLAGS="${UNIVERSAL_LDFLAGS:-}"
 
 TMPBASE="${TMPDIR:-/tmp}"
 TMPBASE="${TMPBASE%/}"
