@@ -76,9 +76,8 @@ trap 'exit 143' TERM
 
 build_slice() {
 	ARCH="$1"
-	HOST_TRIPLE="$2"
-	EXTRA_CPPFLAGS="$3"
-	EXTRA_LDFLAGS="$4"
+	EXTRA_CPPFLAGS="$2"
+	EXTRA_LDFLAGS="$3"
 
 	echo "==> Building ${APP} (${ARCH})..."
 	if [ -f Makefile ]; then
@@ -92,7 +91,6 @@ build_slice() {
 
 	# shellcheck disable=SC2086
 	arch "-${ARCH}" ./configure \
-		--host="${HOST_TRIPLE}" \
 		CPPFLAGS="${SLICE_CPPFLAGS}" \
 		CFLAGS="${SLICE_CFLAGS}" \
 		CXXFLAGS="${SLICE_CXXFLAGS}" \
@@ -113,8 +111,8 @@ if [ -d "${HB_PREFIX}/include" ]; then
 fi
 
 # Build x86_64 first so the working tree finishes configured for native arm64.
-build_slice x86_64 x86_64-apple-darwin "" ""
-build_slice arm64 aarch64-apple-darwin "$ARM_CPPFLAGS" "$ARM_LDFLAGS"
+build_slice x86_64 "" ""
+build_slice arm64 "$ARM_CPPFLAGS" "$ARM_LDFLAGS"
 
 echo "==> Packaging ${APP}.app (universal)..."
 "$MAKE" "${APP}_app"
