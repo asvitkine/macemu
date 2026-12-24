@@ -42,10 +42,12 @@
 #include <stdlib.h>
 #include <fcntl.h>
 #include <errno.h>
+#include <time.h>
 
 #ifndef WIN32
 #include <unistd.h>
 #include <dirent.h>
+#include <sys/statvfs.h>
 #endif
 
 #if defined __APPLE__ && defined __MACH__
@@ -111,6 +113,10 @@ static bool ready = false;
 static struct stat root_stat;
 static uint32 root_crdate = 0;
 static uint32 mounted_vcb = 0;
+static uint64 host_space_total = 0;
+static uint64 host_space_avail = 0;
+static time_t host_space_time = 0;
+static bool host_space_valid = false;
 
 // File system ID/media type
 const int16 MY_FSID = EMULATOR_ID_2;
@@ -739,6 +745,7 @@ void ExtFSInit(void)
 	ready = false;
 	mounted_vcb = 0;
 	root_crdate = 0;
+	host_space_valid = false;
 	next_cnid = fsUsrCNID;
 
 	// System specific initialization
@@ -1496,6 +1503,56 @@ static int16 fs_mount_vol(uint32 pb)
 		return extFSErr;
 }
 
+// Query capacity and available space on the host filesystem backing RootPath,
+// cached for up to 1 second. Falls back to the legacy 1 GB (~0xffff * 16 KB)
+// values when unavailable (e.g. Windows Virtual Desktop or virtual filesystems).
+static void get_host_disk_space(uint64 &total, uint64 &avail)
+{
+	const time_t now = time(NULL);
+	if (!host_space_valid || now != host_space_time) {
+		host_space_time = now;
+		host_space_valid = true;
+		bool known = false;
+		uint64 t = 0, a = 0;
+#ifdef WIN32
+		if (RootPath[0] != '\0') {
+			ULARGE_INTEGER win_avail, win_total;
+			if (GetDiskFreeSpaceExA(RootPath, &win_avail, &win_total, NULL) && win_total.QuadPart > 0) {
+				t = win_total.QuadPart;
+				a = win_avail.QuadPart;
+				known = true;
+			}
+		}
+#else
+		struct statvfs sv;
+		if (RootPath[0] != '\0' && statvfs(RootPath, &sv) == 0 && sv.f_blocks > 0) {
+			const uint64 bsize = sv.f_frsize ? (uint64)sv.f_frsize : (uint64)sv.f_bsize;
+			if (bsize > 0) {
+				const uint64 blocks = (uint64)sv.f_blocks;
+				const uint64 bavail = (uint64)sv.f_bavail;
+				t = (blocks > UINT64_MAX / bsize) ? UINT64_MAX : blocks * bsize;
+				a = (bavail > UINT64_MAX / bsize) ? UINT64_MAX : bavail * bsize;
+				known = true;
+			}
+		}
+#endif
+		if (!known) {
+			t = a = (uint64)0xffff * (uint64)AL_BLK_SIZE;
+		} else if (a > t) {
+			a = t;
+		}
+		host_space_total = t;
+		host_space_avail = a;
+	}
+	total = host_space_total;
+	avail = host_space_avail;
+}
+
+static inline uint16 clamped_alloc_blocks(uint64 bytes)
+{
+	return (uint16)std::min(bytes / (uint64)AL_BLK_SIZE, (uint64)0xffff);
+}
+
 // Mount volume
 static int16 fs_volume_mount(uint32 pb)
 {
@@ -1519,6 +1576,11 @@ static int16 fs_volume_mount(uint32 pb)
 	if (r.d[0] & 0xffff)
 		return (int16)r.d[0];
 
+	uint64 total_bytes, free_bytes;
+	get_host_disk_space(total_bytes, free_bytes);
+	const uint16 total_blks = clamped_alloc_blocks(total_bytes);
+	const uint16 free_blks = clamped_alloc_blocks(free_bytes);
+
 	// Init VCB
 	WriteMacInt16(vcb + vcbSigWord, 0x4244);
 	WriteMacInt32(vcb + vcbCrDate, root_crdate);
@@ -1527,11 +1589,11 @@ static int16 fs_volume_mount(uint32 pb)
 	WriteMacInt32(vcb + vcbVolBkUp, 0);
 	WriteMacInt16(vcb + vcbNmFls, 1);
 	WriteMacInt16(vcb + vcbNmRtDirs, 1);
-	WriteMacInt16(vcb + vcbNmAlBlks, 0xffff);
+	WriteMacInt16(vcb + vcbNmAlBlks, total_blks);
 	WriteMacInt32(vcb + vcbAlBlkSiz, AL_BLK_SIZE);
 	WriteMacInt32(vcb + vcbClpSiz, CLUMP_SIZE);
 	WriteMacInt32(vcb + vcbNxtCNID, next_cnid);
-	WriteMacInt16(vcb + vcbFreeBks, 0xffff);
+	WriteMacInt16(vcb + vcbFreeBks, free_blks);
 	Host2Mac_memcpy(vcb + vcbVN, VOLUME_NAME, 28);
 	WriteMacInt16(vcb + vcbFSID, MY_FSID);
 	WriteMacInt32(vcb + vcbFilCnt, 1);
@@ -1588,11 +1650,18 @@ static int16 fs_get_vol_info(uint32 pb, bool hfs, uint32 vcb)
 	if (stat(RootPath, &st) == 0 && S_ISDIR(st.st_mode))
 		root_stat = st;
 
+	uint64 total_bytes, free_bytes;
+	get_host_disk_space(total_bytes, free_bytes);
+	const uint16 total_blks = clamped_alloc_blocks(total_bytes);
+	const uint16 free_blks = clamped_alloc_blocks(free_bytes);
+
 	uint32 ls_mod = TimeToMacTime(root_stat.st_mtime);
 	uint32 the_vcb = vcb ? vcb : mounted_vcb;
 	if (the_vcb) {
 		WriteMacInt32(the_vcb + vcbLsMod, ls_mod);
 		WriteMacInt32(the_vcb + vcbNxtCNID, next_cnid);
+		WriteMacInt16(the_vcb + vcbNmAlBlks, total_blks);
+		WriteMacInt16(the_vcb + vcbFreeBks, free_blks);
 		WriteMacInt16(pb + ioVRefNum, ReadMacInt16(the_vcb + vcbVRefNum));
 	}
 
@@ -1604,12 +1673,12 @@ static int16 fs_get_vol_info(uint32 pb, bool hfs, uint32 vcb)
 	WriteMacInt16(pb + ioVNmFls, 1);
 	WriteMacInt16(pb + ioVBitMap, 0);
 	WriteMacInt16(pb + ioAllocPtr, 0);
-	WriteMacInt16(pb + ioVNmAlBlks, 0xffff);
+	WriteMacInt16(pb + ioVNmAlBlks, total_blks);
 	WriteMacInt32(pb + ioVAlBlkSiz, AL_BLK_SIZE);
 	WriteMacInt32(pb + ioVClpSiz, CLUMP_SIZE);
 	WriteMacInt16(pb + ioAlBlSt, 0);
 	WriteMacInt32(pb + ioVNxtCNID, next_cnid);
-	WriteMacInt16(pb + ioVFrBlk, 0xffff);
+	WriteMacInt16(pb + ioVFrBlk, free_blks);
 	if (hfs) {
 		WriteMacInt16(pb + ioVSigWord, 0x4244);
 		WriteMacInt16(pb + ioVDrvInfo, drive_number);
@@ -1633,12 +1702,13 @@ static int16 fs_x_get_vol_info(uint32 pb, uint32 vcb)
 	int16 err = fs_get_vol_info(pb, true, vcb);
 	if (err != noErr)
 		return err;
+	uint64 total_bytes, free_bytes;
+	get_host_disk_space(total_bytes, free_bytes);
 	WriteMacInt32(pb + ioXVersion, 0);
-	uint32 vol_bytes = (uint32)0xffff * (uint32)AL_BLK_SIZE;
-	WriteMacInt32(pb + ioVTotalBytes, 0);
-	WriteMacInt32(pb + ioVTotalBytes + 4, vol_bytes);
-	WriteMacInt32(pb + ioVFreeBytes, 0);
-	WriteMacInt32(pb + ioVFreeBytes + 4, vol_bytes);
+	WriteMacInt32(pb + ioVTotalBytes, (uint32)(total_bytes >> 32));
+	WriteMacInt32(pb + ioVTotalBytes + 4, (uint32)total_bytes);
+	WriteMacInt32(pb + ioVFreeBytes, (uint32)(free_bytes >> 32));
+	WriteMacInt32(pb + ioVFreeBytes + 4, (uint32)free_bytes);
 	return noErr;
 }
 
