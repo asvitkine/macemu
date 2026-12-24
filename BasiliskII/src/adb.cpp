@@ -288,14 +288,15 @@ void ADBMouseUp(int button)
 
 void ADBSetRelMouseMode(bool relative)
 {
-	if (mouse_lock)
-		B2_lock_mutex(mouse_lock);
+	B2_mutex *lock = mouse_lock;
+	if (lock)
+		B2_lock_mutex(lock);
 	if (relative_mouse != relative) {
 		relative_mouse = relative;
 		mouse_x = mouse_y = 0;
 	}
-	if (mouse_lock)
-		B2_unlock_mutex(mouse_lock);
+	if (lock)
+		B2_unlock_mutex(lock);
 }
 
 
