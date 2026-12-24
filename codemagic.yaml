@@ -50,3 +50,4 @@ workflows:
       - name: Run unit tests
         script: |
           python3 -m unittest tests/test_codegen_x86.py tests/test_fatal_fault_handler.py tests/test_arm64_jit.py
+
