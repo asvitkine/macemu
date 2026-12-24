@@ -226,7 +226,14 @@ static void usage(const char *prg_name)
 	exit(0);
 }
 
+extern tstring UserPrefsPath; // from prefs_windows.cpp
+
+#ifdef CHAMELEON_UNIFIED
+namespace b2 {
+int RunEmulator(int argc, char **argv)
+#else
 int main(int argc, char **argv)
+#endif
 {
 	char str[256];
 	const char *vmdir = NULL;
@@ -255,8 +262,7 @@ int main(int argc, char **argv)
 		} else if (strcmp(argv[i], "--config") == 0) {
 			argv[i++] = NULL;
 			if (i < argc) {
-				extern tstring UserPrefsPath; // from prefs_windows.cpp
-				UserPrefsPath = to_tstring(argv[i]);
+				::UserPrefsPath = to_tstring(argv[i]);
 				argv[i] = NULL;
 			}
 		} else if (strcmp(argv[i], "--rominfo") == 0) {
@@ -434,6 +440,9 @@ int main(int argc, char **argv)
 	QuitEmulator();
 	return 0;
 }
+#ifdef CHAMELEON_UNIFIED
+} // namespace b2
+#endif
 
 
 /*
@@ -498,6 +507,7 @@ void FlushCodeCache(void *start, uint32 size)
 }
 
 
+#ifndef CHAMELEON_UNIFIED
 /*
  *  Mutexes
  */
@@ -529,6 +539,7 @@ void B2_delete_mutex(B2_mutex *mutex)
 {
 	delete mutex;
 }
+#endif // !CHAMELEON_UNIFIED
 
 
 /*
@@ -637,6 +648,7 @@ static int tick_func(void *arg)
 #include <SDL_syswm.h>
 #endif
 extern SDL_Window *sdl_window;
+#ifndef CHAMELEON_UNIFIED
 HWND GetMainWindowHandle(void)
 {
 	if (!sdl_window) {
@@ -651,9 +663,11 @@ HWND GetMainWindowHandle(void)
 	return SDL_GetWindowWMInfo(sdl_window, &wmInfo) ? wmInfo.info.win.window : NULL;
 #endif
 }
+#endif // !CHAMELEON_UNIFIED
 #endif
 
 
+#ifndef CHAMELEON_UNIFIED
 /*
  *  Display alert
  */
@@ -721,6 +735,7 @@ bool ChoiceAlert(const char *text, const char *pos, const char *neg)
 	printf(GetString(STR_SHELL_WARNING_PREFIX), text);
 	return false;	//!!
 }
+#endif // !CHAMELEON_UNIFIED
 
 /*
  *  Low level keyboard hook allowing us to intercept events involving the Windows key

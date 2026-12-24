@@ -102,6 +102,21 @@ jobs:
           ../Unix/autogen.sh --enable-imgui
           make -j"$(nproc)"
 
+      - name: Build Chameleon
+        run: |
+          cd Chameleon/src/Windows
+          ../Unix/autogen.sh
+          make -j"$(nproc)"
+          strip -x Chameleon.exe
+          objdump -p Chameleon.exe | grep "DLL Name" || true
+
+      - name: Upload Chameleon Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Chameleon-Windows-x86
+          path: Chameleon/src/Windows/Chameleon.exe
+          if-no-files-found: error
+
   macos:
     name: macOS (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
