@@ -82,18 +82,8 @@ jobs:
           make -j"$(nproc)"
 
   macos:
-    name: macOS (${{ matrix.arch }})
-    runs-on: ${{ matrix.runner }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: arm64
-            runner: macos-15
-            extra_deps: mpfr gmp
-          - arch: x86_64
-            runner: macos-15-intel
-            extra_deps: ""
+    name: macOS (Universal arm64 + x86_64)
+    runs-on: macos-26
     env:
       HOMEBREW_NO_AUTO_UPDATE: 1
       HOMEBREW_NO_INSTALL_CLEANUP: 1
@@ -102,7 +92,8 @@ jobs:
 
       - name: Install dependencies
         run: |
-          for pkg in autoconf automake ${{ matrix.extra_deps }}; do
+          arch -x86_64 /usr/bin/true 2>/dev/null || softwareupdate --install-rosetta --agree-to-license
+          for pkg in autoconf automake mpfr gmp; do
             brew list "$pkg" >/dev/null 2>&1 || brew install "$pkg"
           done
           curl -fsSL -o SDL2.dmg https://github.com/libsdl-org/SDL/releases/download/release-2.30.11/SDL2-2.30.11.dmg
@@ -111,25 +102,21 @@ jobs:
           hdiutil detach -quiet /Volumes/SDL2
           rm -f SDL2.dmg
 
-      - name: Build BasiliskII
+      - name: Build BasiliskII (Universal)
         run: |
-          BREW_PREFIX="$(brew --prefix)"
-          export CPPFLAGS="-I${BREW_PREFIX}/include"
-          export LDFLAGS="-L${BREW_PREFIX}/lib"
           cd BasiliskII/src/Unix
-          ./autogen.sh --enable-sdl-video --enable-sdl-audio --enable-sdl-framework=yes --enable-imgui
-          make -j"$(sysctl -n hw.ncpu)"
+          NO_CONFIGURE=1 ./autogen.sh
+          UNIVERSAL_CONFIGURE_FLAGS="--enable-sdl-video --enable-sdl-audio --enable-sdl-framework=yes --enable-imgui" \
+            ../../../tools/build_universal_app.sh BasiliskII
 
-      - name: Build SheepShaver
+      - name: Build SheepShaver (Universal)
         run: |
-          BREW_PREFIX="$(brew --prefix)"
-          export CPPFLAGS="-I${BREW_PREFIX}/include"
-          export LDFLAGS="-L${BREW_PREFIX}/lib"
           cd SheepShaver
           make links
           cd src/Unix
-          ./autogen.sh --enable-sdl-video --enable-sdl-audio --enable-sdl-framework=yes --enable-imgui
-          make -j"$(sysctl -n hw.ncpu)"
+          NO_CONFIGURE=1 ./autogen.sh
+          UNIVERSAL_CONFIGURE_FLAGS="--enable-sdl-video --enable-sdl-audio --enable-sdl-framework=yes --enable-imgui" \
+            ../../../tools/build_universal_app.sh SheepShaver ../MacOSX/SheepShaver.entitlements
 
       - name: Run unit tests
         run: |
