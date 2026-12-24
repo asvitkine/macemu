@@ -1,13 +1,13 @@
 /*
- *  imgui_backend_sdl23.h - Shared SDL2/SDL3 + SDL_Renderer backend for Dear ImGui UI
+ *  imgui_backend_sdl_common.h - Shared SDL2/SDL3 + SDL_Renderer backend for Dear ImGui UI
  *  SPDX-License-Identifier: GPL-2.0-or-later
  */
 
-#ifndef IMGUI_BACKEND_SDL23_H
-#define IMGUI_BACKEND_SDL23_H
+#ifndef IMGUI_BACKEND_SDL_COMMON_H
+#define IMGUI_BACKEND_SDL_COMMON_H
 
 #ifndef MACEMU_IMGUI_SDL3
-#error "Define MACEMU_IMGUI_SDL3 to 0 (SDL2) or 1 (SDL3) before including imgui_backend_sdl23.h"
+#error "Define MACEMU_IMGUI_SDL3 to 0 (SDL2) or 1 (SDL3) before including imgui_backend_sdl_common.h"
 #endif
 
 #include "imgui_backend.h"
@@ -487,4 +487,4 @@ bool ImGuiBackend::IsSystemDarkTheme() const
 #endif
 }
 
-#endif // IMGUI_BACKEND_SDL23_H
+#endif // IMGUI_BACKEND_SDL_COMMON_H

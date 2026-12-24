@@ -78,7 +78,7 @@
 
 #define DEBUG 0
 #include "debug.h"
-#include "video_sdl23_refresh.h"
+#include "video_sdl_refresh_common.h"
 #include "emu_mode.h"
 
 SS_NS_BEGIN

@@ -1,10 +1,10 @@
 /*
- *  video_sdl23_refresh.h - Shared SDL2/SDL3 static display update and redraw loop helpers
+ *  video_sdl_refresh_common.h - Shared SDL2/SDL3 static display update and redraw loop helpers
  *  SPDX-License-Identifier: GPL-2.0-or-later
  */
 
-#ifndef VIDEO_SDL23_REFRESH_H
-#define VIDEO_SDL23_REFRESH_H
+#ifndef VIDEO_SDL_REFRESH_COMMON_H
+#define VIDEO_SDL_REFRESH_COMMON_H
 
 #include <string.h>
 
@@ -139,4 +139,4 @@ static inline int sdl_redraw_loop(
 	return 0;
 }
 
-#endif // VIDEO_SDL23_REFRESH_H
+#endif // VIDEO_SDL_REFRESH_COMMON_H

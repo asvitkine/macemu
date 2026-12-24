@@ -76,7 +76,7 @@
 
 #define DEBUG 0
 #include "debug.h"
-#include "video_sdl23_refresh.h"
+#include "video_sdl_refresh_common.h"
 
 #define CODE_INVALID -1
 #define CODE_HOTKEY  -2
