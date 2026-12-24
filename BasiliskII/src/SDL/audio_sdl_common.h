@@ -141,11 +141,13 @@ void AudioInterrupt(void)
 	}
 
 	// Signal stream function
+	if (audio_irq_done_sem) {
 #if SDL_VERSION_ATLEAST(3, 0, 0)
-	SDL_SignalSemaphore(audio_irq_done_sem);
+		SDL_SignalSemaphore(audio_irq_done_sem);
 #else
-	SDL_SemPost(audio_irq_done_sem);
+		SDL_SemPost(audio_irq_done_sem);
 #endif
+	}
 	D(bug("AudioInterrupt done\n"));
 }
 
