@@ -1943,15 +1943,15 @@ static void gen_opcode (unsigned long int opcode)
 	break;
      case i_CAS2:
 	{
-	/* On a failed compare both values load into Dc1 and Dc2; the 68040 writes Dc1 first,
-	 * the 020/030 Dc2 first, which matters when they are the same register. */
+	/* On a failed compare both values load into Dc1 and Dc2; the 68040 writes Dc2 first
+	 * (so Dc1 wins when Dc1 == Dc2), while the 020/030 writes Dc1 first (Dc2 wins). */
 	char *dc1 = "m68k_dreg(regs, (extra >> 16) & 7)";
 	char *dc2 = "m68k_dreg(regs, extra & 7)";
-	const char *first = dc2, *second = dc1, *first_val = "dst2", *second_val = "dst1";
+	const char *first = dc1, *second = dc2, *first_val = "dst1", *second_val = "dst2";
 	if (cpu_level >= 4) {
 	    if (next_cpu_level < 4)
 		next_cpu_level = 4 - 1;
-	    first = dc1; second = dc2; first_val = "dst1"; second_val = "dst2";
+	    first = dc2; second = dc1; first_val = "dst2"; second_val = "dst1";
 	}
 	genamode (curi->smode, "srcreg", curi->size, "extra", 1, 0);
 	printf ("\tuae_u32 rn1 = regs.regs[(extra >> 28) & 15];\n");
@@ -2070,11 +2070,11 @@ static void gen_opcode (unsigned long int opcode)
 	printf ("\tint width = (((extra & 0x20 ? m68k_dreg(regs, extra & 7) : extra) -1) & 0x1f) +1;\n");
 	if (curi->dmode == Dreg) {
 	    /* Rotate so a field that runs past bit 0 wraps around to bit 31, and keep
-	     * the bits outside the field for the write-back. Mask offset in place so
-	     * BFFFO on a data register also returns an offset in 0..31 + bit. */
-	    printf ("\toffset &= 0x1f;\n");
+	     * the bits outside the field for the write-back. Keep offset unmasked so
+	     * BFFFO on a data register returns the full 32-bit offset + bit index. */
+	    printf ("\tint boff = offset & 0x1f;\n");
 	    printf ("\tuae_u32 tmp = m68k_dreg(regs, dstreg);\n");
-	    printf ("\tif (offset) tmp = (tmp << offset) | (tmp >> (32 - offset));\n");
+	    printf ("\tif (boff) tmp = (tmp << boff) | (tmp >> (32 - boff));\n");
 	    if (curi->mnemo == i_BFCHG || curi->mnemo == i_BFCLR || curi->mnemo == i_BFSET || curi->mnemo == i_BFINS) {
 		printf ("\tuae_u32 bdata = tmp & (((uae_u32)1 << (32 - width)) - 1);\n");
 	    }
@@ -2104,9 +2104,9 @@ static void gen_opcode (unsigned long int opcode)
 	    printf ("\ttmp = 0;\n");
 	    break;
 	 case i_BFFFO:
-	    printf ("\t{ uae_u32 mask = 1u << (width-1);\n");
-	    printf ("\twhile (mask) { if (tmp & mask) break; mask >>= 1; offset++; }}\n");
-	    printf ("\tm68k_dreg(regs, (extra >> 12) & 7) = offset;\n");
+	    printf ("\t{ uae_u32 mask = 1u << (width-1), bfffo_off = (uae_u32)offset;\n");
+	    printf ("\twhile (mask) { if (tmp & mask) break; mask >>= 1; bfffo_off++; }\n");
+	    printf ("\tm68k_dreg(regs, (extra >> 12) & 7) = bfffo_off; }\n");
 	    break;
 	 case i_BFSET:
 	    printf ("\ttmp = 0xffffffff;\n");
@@ -2128,7 +2128,7 @@ static void gen_opcode (unsigned long int opcode)
 	    printf ("\ttmp <<= (32 - width);\n");
 	    if (curi->dmode == Dreg) {
 		printf ("\ttmp |= bdata;\n");
-		printf ("\tm68k_dreg(regs, dstreg) = offset ? (tmp >> offset) | (tmp << (32 - offset)) : tmp;\n");
+		printf ("\tm68k_dreg(regs, dstreg) = boff ? (tmp >> boff) | (tmp << (32 - boff)) : tmp;\n");
 	    } else {
 		printf ("\tbf0 = (bf0 & (0xff000000 << (8 - (offset & 7)))) |\n");
 		printf ("\t\t(tmp >> (offset & 7)) |\n");

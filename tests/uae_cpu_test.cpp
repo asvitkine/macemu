@@ -298,8 +298,8 @@ static int model(Case &c, St &s)
 		cmpflags(s, o.d[c.r1], v1, c.sz);
 		if (s.ccr & ZF) cmpflags(s, o.d[c.r2], v2, c.sz);
 		if (s.ccr & ZF) { wr(s, a1, c.sz, o.d[c.r3]); wr(s, a2, c.sz, o.d[c.r4]); }
-		else if (CPUType >= 4) { merge(s.d[c.r1], v1, c.sz); merge(s.d[c.r2], v2, c.sz); }
-		else { merge(s.d[c.r2], v2, c.sz); merge(s.d[c.r1], v1, c.sz); }
+		else if (CPUType >= 4) { merge(s.d[c.r2], v2, c.sz); merge(s.d[c.r1], v1, c.sz); }
+		else { merge(s.d[c.r1], v1, c.sz); merge(s.d[c.r2], v2, c.sz); }
 		return 0; }
 	case G_MOVES: {
 		u32 ad = ea_addr(c, s);
@@ -311,7 +311,7 @@ static int model(Case &c, St &s)
 		s32 off = c.off_reg ? (s32)o.d[c.r3] : c.off;
 		int wid = (((c.wid_reg ? o.d[c.r4] : c.wid) - 1) & 31) + 1;
 		u32 ad = 0, f = 0;
-		if (c.g == G_BFREG) off &= 31; else ad = ea_addr(c, s);
+		if (c.g == G_BFMEM) ad = ea_addr(c, s);
 		/* one bit at a time */
 		for (int pass = 0; pass < 2; pass++) {
 			u32 ins = c.kind == 2 ? ~f : c.kind == 4 ? 0 : c.kind == 6 ? ~0u : o.d[c.r1];
@@ -319,7 +319,7 @@ static int model(Case &c, St &s)
 			for (int i = 0; i < wid; i++) {
 				u32 bit = ins >> (wid - 1 - i) & 1;
 				if (c.g == G_BFREG) {
-					int b = 31 - ((off + i) & 31);
+					int b = 31 - (((u32)off + (u32)i) & 31);
 					if (!pass) f = f << 1 | (s.d[c.r2] >> b & 1);
 					else s.d[c.r2] = (s.d[c.r2] & ~(1u << b)) | bit << b;
 				} else {
@@ -334,7 +334,7 @@ static int model(Case &c, St &s)
 		s.ccr = (s.ccr & XF) | (f >> (wid - 1) & 1 ? NF : 0) | (f ? 0 : ZF);
 		if (c.kind == 1) s.d[c.r1] = f;
 		if (c.kind == 3) s.d[c.r1] = (u32)((s32)(f << (32 - wid)) >> (32 - wid));
-		if (c.kind == 5) { int i = 0; while (i < wid && !(f >> (wid - 1 - i) & 1)) i++; s.d[c.r1] = off + i; }
+		if (c.kind == 5) { int i = 0; while (i < wid && !(f >> (wid - 1 - i) & 1)) i++; s.d[c.r1] = (u32)off + (u32)i; }
 		return 0; }
 	case G_TRAP:
 		return (c.kind == 16 ? !!(s.ccr & VF) : cc_true(c.kind, s.ccr)) ? 7 : 0;
