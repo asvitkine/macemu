@@ -829,6 +829,7 @@ void ExtFSExit(void)
 	free_all_fsitems();
 	ready = false;
 	mounted_vcb = 0;
+	host_space_valid = false;
 
 	// System specific deinitialization
 	extfs_exit();
@@ -1509,9 +1510,9 @@ static int16 fs_mount_vol(uint32 pb)
 static void get_host_disk_space(uint64 &total, uint64 &avail)
 {
 	const time_t now = time(NULL);
-	if (!host_space_valid || now != host_space_time) {
+	if (!host_space_valid || now == (time_t)-1 || now != host_space_time) {
 		host_space_time = now;
-		host_space_valid = true;
+		host_space_valid = (now != (time_t)-1);
 		bool known = false;
 		uint64 t = 0, a = 0;
 #ifdef WIN32
@@ -1528,10 +1529,11 @@ static void get_host_disk_space(uint64 &total, uint64 &avail)
 		if (RootPath[0] != '\0' && statvfs(RootPath, &sv) == 0 && sv.f_blocks > 0) {
 			const uint64 bsize = sv.f_frsize ? (uint64)sv.f_frsize : (uint64)sv.f_bsize;
 			if (bsize > 0) {
+				const uint64 max_u64 = ~(uint64)0;
 				const uint64 blocks = (uint64)sv.f_blocks;
 				const uint64 bavail = (uint64)sv.f_bavail;
-				t = (blocks > UINT64_MAX / bsize) ? UINT64_MAX : blocks * bsize;
-				a = (bavail > UINT64_MAX / bsize) ? UINT64_MAX : bavail * bsize;
+				t = (blocks > max_u64 / bsize) ? max_u64 : blocks * bsize;
+				a = (bavail > max_u64 / bsize) ? max_u64 : bavail * bsize;
 				known = true;
 			}
 		}
@@ -1550,7 +1552,16 @@ static void get_host_disk_space(uint64 &total, uint64 &avail)
 
 static inline uint16 clamped_alloc_blocks(uint64 bytes)
 {
-	return (uint16)std::min(bytes / (uint64)AL_BLK_SIZE, (uint64)0xffff);
+	const uint64 blks = bytes / (uint64)AL_BLK_SIZE;
+	return blks > 0xffff ? 0xffff : (uint16)blks;
+}
+
+static void get_volume_alloc_blocks(uint64 total_bytes, uint64 free_bytes, uint16 &total_blks, uint16 &free_blks)
+{
+	total_blks = clamped_alloc_blocks(total_bytes);
+	if (total_blks == 0 && total_bytes > 0)
+		total_blks = 1;
+	free_blks = clamped_alloc_blocks(free_bytes);
 }
 
 // Mount volume
@@ -1577,9 +1588,9 @@ static int16 fs_volume_mount(uint32 pb)
 		return (int16)r.d[0];
 
 	uint64 total_bytes, free_bytes;
+	uint16 total_blks, free_blks;
 	get_host_disk_space(total_bytes, free_bytes);
-	const uint16 total_blks = clamped_alloc_blocks(total_bytes);
-	const uint16 free_blks = clamped_alloc_blocks(free_bytes);
+	get_volume_alloc_blocks(total_bytes, free_bytes, total_blks, free_blks);
 
 	// Init VCB
 	WriteMacInt16(vcb + vcbSigWord, 0x4244);
@@ -1644,16 +1655,20 @@ static int16 fs_unmount_vol(uint32 vcb)
 }
 
 // Get information about a volume (VolumeParam / HVolumeParam)
-static int16 fs_get_vol_info(uint32 pb, bool hfs, uint32 vcb)
+static int16 fs_get_vol_info(uint32 pb, bool hfs, uint32 vcb, uint64 *out_total = NULL, uint64 *out_free = NULL)
 {
 	struct stat st;
 	if (stat(RootPath, &st) == 0 && S_ISDIR(st.st_mode))
 		root_stat = st;
 
 	uint64 total_bytes, free_bytes;
+	uint16 total_blks, free_blks;
 	get_host_disk_space(total_bytes, free_bytes);
-	const uint16 total_blks = clamped_alloc_blocks(total_bytes);
-	const uint16 free_blks = clamped_alloc_blocks(free_bytes);
+	get_volume_alloc_blocks(total_bytes, free_bytes, total_blks, free_blks);
+	if (out_total)
+		*out_total = total_bytes;
+	if (out_free)
+		*out_free = free_bytes;
 
 	uint32 ls_mod = TimeToMacTime(root_stat.st_mtime);
 	uint32 the_vcb = vcb ? vcb : mounted_vcb;
@@ -1699,11 +1714,10 @@ static int16 fs_x_get_vol_info(uint32 pb, uint32 vcb)
 {
 	if (ReadMacInt32(pb + ioXVersion) != 0)
 		return paramErr;
-	int16 err = fs_get_vol_info(pb, true, vcb);
+	uint64 total_bytes, free_bytes;
+	int16 err = fs_get_vol_info(pb, true, vcb, &total_bytes, &free_bytes);
 	if (err != noErr)
 		return err;
-	uint64 total_bytes, free_bytes;
-	get_host_disk_space(total_bytes, free_bytes);
 	WriteMacInt32(pb + ioXVersion, 0);
 	WriteMacInt32(pb + ioVTotalBytes, (uint32)(total_bytes >> 32));
 	WriteMacInt32(pb + ioVTotalBytes + 4, (uint32)total_bytes);
@@ -2504,6 +2518,7 @@ static int16 fs_set_eof(uint32 pb)
 	if (ftruncate(fd, (off_t)size) < 0) {
 		return errno2oserr();
 	}
+	host_space_valid = false;
 
 	// Adjust FCBs
 	uint32 file_log, file_phy;
@@ -2792,6 +2807,7 @@ static int16 fs_write(uint32 pb)
 	}
 	finish_fcb_pos(pb, fcb, fd, actual);
 	if (actual > 0) {
+		host_space_valid = false;
 		struct stat st;
 		if (fstat(fd, &st) == 0) {
 			uint32 old_eof = ReadMacInt32(fcb + fcbEOF);
@@ -2902,6 +2918,7 @@ static int16 fs_delete(uint32 pb, uint32 dirID)
 	if (!extfs_remove(full_path))
 		return errno2oserr();
 
+	host_space_valid = false;
 	retire_fsitem(fs_item);
 	return noErr;
 }
