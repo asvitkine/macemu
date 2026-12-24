@@ -501,16 +501,26 @@ void EmulOp(M68kRegisters *r, uint32 pc, int selector)
 			break;
 
 		case OP_IDLE_TIME:
-			// Sleep if no events pending
-			if (ReadMacInt32(0x14c) == 0 && InterruptFlags == 0)
-				idle_wait();
+			// Sleep if no events pending (unless an MP task is ready to run)
+			if (ReadMacInt32(0x14c) == 0 && InterruptFlags == 0) {
+				if (NK2HasRunnableMPTask()) {
+					NK2YieldFromIdle();
+				} else {
+					idle_wait();
+				}
+			}
 			r->a[0] = ReadMacInt32(0x2b6);
 			break;
 
 		case OP_IDLE_TIME_2:
-			// Sleep if no events pending
-			if (ReadMacInt32(0x14c) == 0 && InterruptFlags == 0)
-				idle_wait();
+			// Sleep if no events pending (unless an MP task is ready to run)
+			if (ReadMacInt32(0x14c) == 0 && InterruptFlags == 0) {
+				if (NK2HasRunnableMPTask()) {
+					NK2YieldFromIdle();
+				} else {
+					idle_wait();
+				}
+			}
 			r->d[0] = (uint32)-2;
 			break;
 

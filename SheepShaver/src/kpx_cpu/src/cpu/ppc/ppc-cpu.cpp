@@ -269,6 +269,10 @@ void powerpc_cpu::initialize()
 	init_registers();
 	init_decode_cache();
 	execute_depth = 0;
+#ifdef SHEEPSHAVER
+	deferred_nk2_interrupt = false;
+	deferred_nk2_preempt = false;
+#endif
 
 	// Initialize block lookup table
 #if PPC_DECODE_CACHE || PPC_ENABLE_JIT
@@ -550,6 +554,64 @@ void powerpc_registers::interrupt_copy(powerpc_registers &oregs, powerpc_registe
 	}
 }
 
+#ifdef SHEEPSHAVER
+void powerpc_cpu::nk2_set_cr0(void *opaque, uint32 cr0)
+{
+	static_cast<powerpc_cpu *>(opaque)->cr().set(0, cr0);
+}
+
+void powerpc_cpu::nk2_save_state(void *opaque, SS_NS NK2CpuState *dst)
+{
+	const powerpc_registers &r = static_cast<powerpc_cpu *>(opaque)->regs();
+	static_assert(sizeof(dst->fpr) == sizeof(r.fpr), "NK2CpuState::fpr size mismatch");
+	static_assert(sizeof(dst->vr) == sizeof(r.vr), "NK2CpuState::vr size mismatch");
+	memcpy(dst->gpr, r.gpr, sizeof(dst->gpr));
+	memcpy(dst->fpr, r.fpr, sizeof(dst->fpr));
+	memcpy(dst->vr, r.vr, sizeof(dst->vr));
+	dst->cr = r.cr.get();
+	dst->xer = r.xer.get();
+	dst->vscr = r.vscr.get();
+	dst->vrsave = r.vrsave;
+	dst->fpscr = r.fpscr;
+	dst->lr = r.lr;
+	dst->ctr = r.ctr;
+	dst->pc = r.pc;
+}
+
+void powerpc_cpu::nk2_restore_state(void *opaque, const SS_NS NK2CpuState *src)
+{
+	powerpc_registers &r = static_cast<powerpc_cpu *>(opaque)->regs();
+	const uint32 old_fpscr = r.fpscr;
+	memcpy(r.gpr, src->gpr, sizeof(r.gpr));
+	memcpy(r.fpr, src->fpr, sizeof(r.fpr));
+	memcpy(r.vr, src->vr, sizeof(r.vr));
+	r.cr.set(src->cr);
+	r.xer.set(src->xer);
+	r.vscr.set(src->vscr);
+	r.vrsave = src->vrsave;
+	r.fpscr = src->fpscr;
+	r.lr = src->lr;
+	r.ctr = src->ctr;
+	r.pc = src->pc;
+	// Clear lwarx/stwcx. reservation on every task switch.
+	r.reserve_valid = 0;
+	if ((old_fpscr & 3) != (src->fpscr & 3)) {
+		ppc_sync_rounding_mode(src->fpscr);
+	}
+}
+
+SS_NS NK2CpuBridge powerpc_cpu::make_nk2_bridge()
+{
+	SS_NS NK2CpuBridge b;
+	b.cpu = this;
+	b.gpr = regs().gpr;
+	b.set_cr0 = nk2_set_cr0;
+	b.save_state = nk2_save_state;
+	b.restore_state = nk2_restore_state;
+	return b;
+}
+#endif
+
 bool powerpc_cpu::check_spcflags()
 {
 	if (spcflags().test(SPCFLAG_CPU_EXEC_RETURN)) {
@@ -557,21 +619,45 @@ bool powerpc_cpu::check_spcflags()
 		return false;
 	}
 #ifdef SHEEPSHAVER
+	bool switched_to_blue_for_irq = false;
 	if (spcflags().test(SPCFLAG_CPU_HANDLE_INTERRUPT)) {
-		spcflags().clear(SPCFLAG_CPU_HANDLE_INTERRUPT);
-		static bool processing_interrupt = false;
-		if (!processing_interrupt) {
-			processing_interrupt = true;
-			powerpc_registers r;
-			powerpc_registers::interrupt_copy(r, regs());
-			HandleInterrupt(&r);
-			powerpc_registers::interrupt_copy(regs(), r);
-			processing_interrupt = false;
+		if (SS_NS NK2Active() && !SS_NS NK2IsBlueCurrent()) {
+			if (execute_depth == 1) {
+				SS_NS NK2CpuBridge bridge = make_nk2_bridge();
+				SS_NS NK2SwitchToBlue(&bridge);
+				switched_to_blue_for_irq = true;
+			} else {
+				deferred_nk2_interrupt = true;
+				spcflags().clear(SPCFLAG_CPU_HANDLE_INTERRUPT);
+			}
+		}
+		if (spcflags().test(SPCFLAG_CPU_HANDLE_INTERRUPT)) {
+			spcflags().clear(SPCFLAG_CPU_HANDLE_INTERRUPT);
+			static bool processing_interrupt = false;
+			if (!processing_interrupt) {
+				processing_interrupt = true;
+				powerpc_registers r;
+				powerpc_registers::interrupt_copy(r, regs());
+				HandleInterrupt(&r);
+				powerpc_registers::interrupt_copy(regs(), r);
+				processing_interrupt = false;
+			}
 		}
 	}
 	if (spcflags().test(SPCFLAG_CPU_TRIGGER_INTERRUPT)) {
 		spcflags().clear(SPCFLAG_CPU_TRIGGER_INTERRUPT);
 		spcflags().set(SPCFLAG_CPU_HANDLE_INTERRUPT);
+	}
+	if (spcflags().test(SPCFLAG_NK2_PREEMPT)) {
+		spcflags().clear(SPCFLAG_NK2_PREEMPT);
+		if (SS_NS NK2Active()) {
+			if (execute_depth == 1) {
+				SS_NS NK2CpuBridge bridge = make_nk2_bridge();
+				SS_NS NK2PreemptTick(&bridge, !switched_to_blue_for_irq);
+			} else {
+				deferred_nk2_preempt = true;
+			}
+		}
 	}
 #endif
 	if (spcflags().test(SPCFLAG_CPU_ENTER_MON)) {
@@ -806,6 +892,18 @@ void powerpc_cpu::execute(uint32 entry)
 	if (invalidated_cache)
 		spcflags().set(SPCFLAG_JIT_EXEC_RETURN);
 	--execute_depth;
+#ifdef SHEEPSHAVER
+	if (execute_depth == 1) {
+		if (deferred_nk2_interrupt) {
+			deferred_nk2_interrupt = false;
+			spcflags().set(SPCFLAG_CPU_HANDLE_INTERRUPT);
+		}
+		if (deferred_nk2_preempt) {
+			deferred_nk2_preempt = false;
+			spcflags().set(SPCFLAG_NK2_PREEMPT);
+		}
+	}
+#endif
 }
 
 void powerpc_cpu::execute()
