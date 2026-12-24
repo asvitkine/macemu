@@ -943,9 +943,9 @@ int RunEmulator(int argc, char **argv)
 
 	// Create areas for 68k DR emulator and cache (if enabled)
 	if (PrefsFindBool("jit68k")) {
-		if (vm_mac_acquire_fixed(DR_EMULATOR_BASE, DR_EMULATOR_SIZE) == 0) {
+		if (vm_acquire_fixed(Mac2HostAddr(DR_EMULATOR_BASE), DR_EMULATOR_SIZE, VM_MAP_DEFAULT | VM_MAP_NOREPLACE) == 0) {
 			dr_emulator_area_mapped = true;
-			if (vm_mac_acquire_fixed(DR_CACHE_BASE, DR_CACHE_SIZE) == 0) {
+			if (vm_acquire_fixed(Mac2HostAddr(DR_CACHE_BASE), DR_CACHE_SIZE, VM_MAP_DEFAULT | VM_MAP_NOREPLACE) == 0) {
 				dr_cache_area_mapped = true;
 #if !EMULATED_PPC
 				if (vm_protect(Mac2HostAddr(DR_EMULATOR_BASE), DR_EMULATOR_SIZE, VM_PAGE_READ | VM_PAGE_WRITE | VM_PAGE_EXECUTE) == 0 &&
@@ -968,8 +968,8 @@ int RunEmulator(int argc, char **argv)
 			}
 			fprintf(stderr, "WARNING: Cannot map 68k DR emulator/cache memory, disabling jit68k\n");
 		} else {
-			D(bug("DR Emulator at %p (%08x)\n", Mac2HostAddr(DR_EMULATOR_BASE), DR_EMULATOR_BASE));
-			D(bug("DR Cache at %p (%08x)\n", Mac2HostAddr(DR_CACHE_BASE), DR_CACHE_BASE));
+			D(bug("DR Emulator at %p (%08x)\n", Mac2HostAddr(DR_EMULATOR_BASE), (uint32)DR_EMULATOR_BASE));
+			D(bug("DR Cache at %p (%08x)\n", Mac2HostAddr(DR_CACHE_BASE), (uint32)DR_CACHE_BASE));
 		}
 	}
 	
@@ -1760,10 +1760,7 @@ static void sigsegv_handler(int sig, siginfo_t *sip, void *scp)
 #endif
 
 	// Fault in Mac ROM, RAM, DR Emulator, or DR Cache?
-	bool mac_fault = (r->pc() >= ROMBase && r->pc() < (ROMBase + ROM_AREA_SIZE))
-		|| (r->pc() >= RAMBase && r->pc() < (RAMBase + RAMSize))
-		|| (r->pc() >= DR_EMULATOR_BASE && r->pc() < (DR_EMULATOR_BASE + DR_EMULATOR_SIZE))
-		|| (r->pc() >= DR_CACHE_BASE && r->pc() < (DR_CACHE_BASE + DR_CACHE_SIZE));
+	bool mac_fault = is_mac_code_pc(r->pc());
 	if (mac_fault) {
 
 		// "VM settings" during MacOS 8 installation
@@ -2010,8 +2007,8 @@ static void sigill_handler(int sig, siginfo_t *sip, void *scp)
 	set_r13(R13);
 #endif
 
-	// Fault in Mac ROM or RAM?
-	bool mac_fault = (r->pc() >= ROMBase) && (r->pc() < (ROMBase + ROM_AREA_SIZE)) || (r->pc() >= RAMBase) && (r->pc() < (RAMBase + RAMSize));
+	// Fault in Mac ROM, RAM, DR Emulator, or DR Cache?
+	bool mac_fault = is_mac_code_pc(r->pc());
 	if (mac_fault) {
 
 		// Get opcode and divide into fields

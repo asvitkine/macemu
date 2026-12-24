@@ -53,7 +53,6 @@
 SS_NS_USING
 SS_NS_BEGIN
 extern bool tick_inhibit;
-bool dr_emulator_active = false;
 SS_NS_END
 
 void PlayStartupSound();
@@ -312,11 +311,11 @@ void EmulOp(M68kRegisters *r, uint32 pc, int selector)
 				WriteMacInt32(KernelDataAddr + 0x1b04, DR_CACHE_BASE);
 				WriteMacInt32(KernelDataAddr + 0x1b00, DR_EMULATOR_BASE);
 				memcpy(Mac2HostAddr(DR_EMULATOR_BASE), ROMBaseHost + 0x370000, DR_EMULATOR_SIZE);
+				Mac_memset(DR_CACHE_BASE, 0, DR_CACHE_SIZE);
 				MakeExecutable(0, DR_EMULATOR_BASE, DR_EMULATOR_SIZE);
 				MakeExecutable(0, DR_CACHE_BASE, DR_CACHE_SIZE);
-				dr_emulator_active = true;
 			} else {
-				dr_emulator_active = false;
+				WriteMacInt32(KernelDataAddr + 0x1b00, 0);
 			}
 			tick_inhibit = false;
 			break;

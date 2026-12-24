@@ -871,9 +871,8 @@ void powerpc_block_info::invalidate()
 	for (int i = 0; i < MAX_TARGETS; i++) {
 		link_info * const tli = &li[i];
 		uint32 tpc = tli->jmp_pc;
-		// For any jump within page boundaries, reset the jump address
-		// to the target block resolver (trampoline)
-		if (tpc != INVALID_PC && ((tpc ^ pc) >> 12) == 0)
+		// Reset any direct-chained jump back to its target block resolver
+		if (tpc != INVALID_PC)
 			dg_set_jmp_target(tli->jmp_addr, tli->jmp_resolve_addr);
 	}
 #endif

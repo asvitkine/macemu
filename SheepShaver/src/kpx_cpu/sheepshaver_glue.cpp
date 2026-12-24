@@ -579,7 +579,7 @@ void sheepshaver_cpu::execute_68k(uint32 entry, M68kRegisters *r)
 	// so Mac OS's DR cache coherency checks (BlockMove / _FlushCodeCache)
 	// continue invalidating stale DR translations after EmulOp callbacks.
 	uint32 init_cr = CR_SO_field<2>::mask();		// Supervisor mode
-	if (dr_emulator_active)
+	if (ReadMacInt32(KernelDataAddr + 0x1b00) != 0)
 		init_cr |= CR_EQ_field<1>::mask();
 	cr().set(init_cr);
 	for (int i = 0; i < 8; i++)					// d[0]..d[7]

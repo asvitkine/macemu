@@ -404,18 +404,14 @@ int RunEmulator(int argc, char **argv)
 			}
 		}
 		if (!dr_memory_mapped) {
-			if (dr_cache_area_mapped) {
-				vm_mac_release(DR_CACHE_BASE, DR_CACHE_SIZE);
-				dr_cache_area_mapped = false;
-			}
 			if (dr_emulator_area_mapped) {
 				vm_mac_release(DR_EMULATOR_BASE, DR_EMULATOR_SIZE);
 				dr_emulator_area_mapped = false;
 			}
 			fprintf(stderr, "WARNING: Cannot map 68k DR emulator/cache memory, disabling jit68k\n");
 		} else {
-			D(bug("DR Emulator at %p (%08x)\n", Mac2HostAddr(DR_EMULATOR_BASE), DR_EMULATOR_BASE));
-			D(bug("DR Cache at %p (%08x)\n", Mac2HostAddr(DR_CACHE_BASE), DR_CACHE_BASE));
+			D(bug("DR Emulator at %p (%08x)\n", Mac2HostAddr(DR_EMULATOR_BASE), (uint32)DR_EMULATOR_BASE));
+			D(bug("DR Cache at %p (%08x)\n", Mac2HostAddr(DR_CACHE_BASE), (uint32)DR_CACHE_BASE));
 		}
 	}
 

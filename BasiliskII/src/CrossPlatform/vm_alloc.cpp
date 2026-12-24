@@ -348,10 +348,26 @@ static int vm_acquire_fixed_internal(void * addr, size_t size, int options)
 	}
 #elif defined(HAVE_MMAP_VM)
 	int fd = zero_fd;
-	int the_map_flags = translate_map_flags(options) | map_flags | MAP_FIXED;
+	int the_map_flags = translate_map_flags(options) | map_flags;
 
-	if (mmap((caddr_t)addr, size, VM_PAGE_DEFAULT, the_map_flags, fd, 0) == (void *)MAP_FAILED)
-		return -1;
+	if (options & VM_MAP_NOREPLACE) {
+#ifdef MAP_FIXED_NOREPLACE
+		if (mmap((caddr_t)addr, size, VM_PAGE_DEFAULT, the_map_flags | MAP_FIXED_NOREPLACE, fd, 0) != addr)
+			return -1;
+#else
+		void *mapped = mmap((caddr_t)addr, size, VM_PAGE_DEFAULT, the_map_flags, fd, 0);
+		if (mapped == (void *)MAP_FAILED)
+			return -1;
+		if (mapped != addr) {
+			munmap(mapped, size);
+			errno = EEXIST;
+			return -1;
+		}
+#endif
+	} else {
+		if (mmap((caddr_t)addr, size, VM_PAGE_DEFAULT, the_map_flags | MAP_FIXED, fd, 0) == (void *)MAP_FAILED)
+			return -1;
+	}
 #elif defined(HAVE_WIN32_VM)
 	// Windows cannot allocate Low Memory
 	if (addr == NULL)
@@ -400,7 +416,8 @@ int vm_acquire_fixed(void *addr, size_t size, int options) {
 	vm_uintptr_t addr_mac = (vm_uintptr_t)addr - VMBaseDiff;
 	//fprintf(stderr, "vm_acquire_fixed: addr=%08lx size=%08lx\n", addr_mac, size);
 	assert(addr_mac >= mapAddr);
-	assert(addr_mac + size <= MEM_BULK_SIZE);
+	if (size > MEM_BULK_SIZE - addr_mac)
+		return -1;
 	mapAddr = addr_mac + (size + ALLOC_UNIT - 1) / ALLOC_UNIT * ALLOC_UNIT;
 	if (vm_protect(addr, size, VM_PAGE_DEFAULT) != 0)
 		return -1;

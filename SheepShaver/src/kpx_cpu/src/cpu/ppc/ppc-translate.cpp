@@ -560,12 +560,14 @@ powerpc_cpu::compile_block(uint32 entry_point)
 			const uint32 tpc = ((AA_field::test(opcode) ? 0 : dpc) + operand_BD::get(this, opcode)) & -4;
 			const uint32 npc = dpc + 4;
 #if DYNGEN_DIRECT_BLOCK_CHAINING
-			// Use direct block chaining for in-page jumps or jumps to ROM area
-			if (direct_chaining_possible(bi->pc, tpc)) {
+			// Use direct block chaining only when every chained target
+			// (branch target and conditional fallthrough) is safe to chain
+			const bool is_cond = BO_CONDITIONAL_BRANCH(bo) || BO_DECREMENT_CTR(bo);
+			if (direct_chaining_possible(bi->pc, tpc) &&
+				(!is_cond || direct_chaining_possible(bi->pc, npc))) {
 				use_direct_block_chaining = true;
 				bi->li[0].jmp_pc = tpc;
-				// Make sure it's a conditional branch
-				if (BO_CONDITIONAL_BRANCH(bo) || BO_DECREMENT_CTR(bo))
+				if (is_cond)
 					bi->li[1].jmp_pc = npc;
 			}
 #endif
@@ -1177,6 +1179,8 @@ powerpc_cpu::compile_block(uint32 entry_point)
 			typedef void (*func_t)(dyngen_cpu_base);
 			func_t func = &powerpc_cpu::call_execute_invalidate_cache_range;
 			dg.gen_invoke_CPU(func);
+			dg.gen_set_PC_im(dpc + 4);
+			done_compile = true;
 			break;
 		}
 		case PPC_I(MTCRF):		// Move to Condition Register Fields
