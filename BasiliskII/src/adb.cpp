@@ -360,18 +360,19 @@ void ADBInterrupt(void)
 
 	if (relative_mouse) {
         while (mx != 0 || my != 0 || button_read_ptr != button_write_ptr) {
-            if (button_read_ptr != button_write_ptr) {
-                // Read button event
-                uint8 button = button_buffer[button_read_ptr];
-                button_read_ptr = (button_read_ptr + 1) % BUTTON_BUFFER_SIZE;
-                mouse_button[button & 0x3] = (button & 0x80) ? false : true;
-            }
             // One ADB report carries signed 7-bit deltas (-64..63), or 10-bit
             // (-512..511) with the extended mouse protocol. Split larger moves
             // across multiple reports so they don't wrap around.
             const int lim = mouse_reg_3[1] == 4 ? 511 : 63;
             const int cx = mx < -lim - 1 ? -lim - 1 : mx > lim ? lim : mx;
             const int cy = my < -lim - 1 ? -lim - 1 : my > lim ? lim : my;
+            if (mx == cx && my == cy && button_read_ptr != button_write_ptr) {
+                // Read button event once motion finishes so rapid taps aren't
+                // stretched into drags across split motion reports.
+                uint8 button = button_buffer[button_read_ptr];
+                button_read_ptr = (button_read_ptr + 1) % BUTTON_BUFFER_SIZE;
+                mouse_button[button & 0x3] = (button & 0x80) ? false : true;
+            }
             // Call mouse ADB handler
             if (mouse_reg_3[1] == 4) {
                 // Extended mouse protocol
