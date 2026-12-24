@@ -547,14 +547,15 @@ powerpc_cpu::compile_block(uint32 entry_point)
 #if FOLLOW_CONST_JUMPS
 			if (!BO_CONDITIONAL_BRANCH(bo) && !BO_DECREMENT_CTR(bo)
 				&& const_jump_follows++ < CONST_JUMP_FOLLOW_LIMIT) {
-				if (LK_field::test(opcode)) {
-					const uint32 npc = dpc + 4;
-					dg.gen_store_im_LR(npc);
+				const uint32 target = (((AA_field::test(opcode) ? 0 : dpc) + operand_BD::get(this, opcode)) & -4);
+				if (!is_read_only_memory(bi->pc) || is_read_only_memory(target)) {
+					if (LK_field::test(opcode)) {
+						const uint32 npc = dpc + 4;
+						dg.gen_store_im_LR(npc);
+					}
+					op.jmp.target = target;
+					goto do_const_jump;
 				}
-				if (AA_field::test(opcode))
-					dpc = 0;
-				op.jmp.target = ((dpc + operand_BD::get(this, opcode)) & -4);
-				goto do_const_jump;
 			}
 #endif
 			const uint32 tpc = ((AA_field::test(opcode) ? 0 : dpc) + operand_BD::get(this, opcode)) & -4;
@@ -567,8 +568,9 @@ powerpc_cpu::compile_block(uint32 entry_point)
 				(!is_cond || direct_chaining_possible(bi->pc, npc))) {
 				use_direct_block_chaining = true;
 				bi->li[0].jmp_pc = tpc;
-				if (is_cond)
+				if (is_cond) {
 					bi->li[1].jmp_pc = npc;
+				}
 			}
 #endif
 
@@ -601,16 +603,18 @@ powerpc_cpu::compile_block(uint32 entry_point)
 		{
 #if FOLLOW_CONST_JUMPS
 		  do_const_jump:
-			if (dpc < min_pc)
+			if (dpc < min_pc) {
 				min_pc = dpc;
-			else if (dpc > max_pc)
+			} else if (dpc > max_pc) {
 				max_pc = dpc;
+			}
 			sync_pc = dpc = op.jmp.target - 4;
 			sync_pc_offset = 0;
-			if (op.jmp.target < min_pc)
+			if (op.jmp.target < min_pc) {
 				min_pc = op.jmp.target;
-			else if (op.jmp.target > max_pc)
+			} else if (op.jmp.target > max_pc) {
 				max_pc = op.jmp.target;
+			}
 			done_compile = false;
 			break;
 #endif
@@ -622,7 +626,8 @@ powerpc_cpu::compile_block(uint32 entry_point)
 			if (LK_field::test(opcode))
 				dg.gen_store_im_LR(npc);
 #if FOLLOW_CONST_JUMPS
-			else if (const_jump_follows++ < CONST_JUMP_FOLLOW_LIMIT) {
+			else if (const_jump_follows++ < CONST_JUMP_FOLLOW_LIMIT &&
+				(!is_read_only_memory(bi->pc) || is_read_only_memory(tpc))) {
 				op.jmp.target = tpc;
 				goto do_const_jump;
 			}

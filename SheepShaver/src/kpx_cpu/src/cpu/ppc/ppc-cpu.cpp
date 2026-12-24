@@ -664,8 +664,9 @@ void powerpc_cpu::execute(uint32 entry)
 				}
 
 				// Look up or compile new block (pc() may still be cached after a range invalidation)
-				if ((bi = my_block_cache.find(pc())) == NULL)
+				if ((bi = my_block_cache.find(pc())) == NULL) {
 					bi = compile_block(pc());
+				}
 			}
 		}
 #endif
@@ -872,8 +873,9 @@ void powerpc_block_info::invalidate()
 	for (int i = 0; i < MAX_TARGETS; i++) {
 		link_info * const tli = &li[i];
 		uint32 tpc = tli->jmp_pc;
-		// Reset any direct-chained jump back to its target block resolver
-		if (tpc != INVALID_PC)
+		// For any jump within page boundaries, reset the jump address
+		// to the target block resolver (trampoline)
+		if (tpc != INVALID_PC && ((tpc ^ pc) >> 12) == 0)
 			dg_set_jmp_target(tli->jmp_addr, tli->jmp_resolve_addr);
 	}
 #endif
@@ -890,6 +892,9 @@ void powerpc_cpu::invalidate_cache_range(uintptr start, uintptr end)
 		end = (end + 4095) & -4096;
 		D(bug("    at page boundaries [%08x - %08x]\n", start, end));
 	}
+#endif
+#if PPC_ENABLE_JIT
+	cache_generation++;
 #endif
 	spcflags().set(SPCFLAG_JIT_EXEC_RETURN);
 	my_block_cache.clear_range(start, end);

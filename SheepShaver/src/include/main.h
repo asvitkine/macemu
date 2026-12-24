@@ -54,6 +54,8 @@ struct M68kRegisters {
 SS_NS_BEGIN
 extern bool InitAll(const char *vmdir);
 extern void ExitAll(void);
+extern void InitDRMemory(void);								// Map 68k DR emulator and cache areas (if jit68k enabled)
+extern void ExitDRMemory(void);								// Unmap 68k DR emulator and cache areas
 extern void Dump68kRegs(M68kRegisters *r);					// Dump 68k registers
 extern void MakeExecutable(int dummy, uint32 start, uint32 length);	// Make code executable
 extern void PatchAfterStartup(void);						// Patches after system startup
