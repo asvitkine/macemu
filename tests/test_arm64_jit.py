@@ -123,7 +123,11 @@ uint8 gZeroPage[0x3000];
 uint8 gKernelData[0x2000];
 bool PrefsFindBool(const char *) { return false; }
 void HandleInterrupt(powerpc_registers *) {}
-int NK2Syscall(uint32 *) { return -1; }
+bool NK2Active(void) { return false; }
+bool NK2IsBlueCurrent(void) { return true; }
+void NK2SwitchToBlue(const NK2CpuBridge *) {}
+void NK2PreemptTick(const NK2CpuBridge *, bool) {}
+void NK2Syscall(const NK2CpuBridge *, uint64, bool) {}
 void QuitEmulator(void) { fprintf(stderr, "Unexpected QuitEmulator\n"); abort(); }
 void ErrorAlert(const char *s) { fprintf(stderr, "ErrorAlert: %s\n", s); }
 
