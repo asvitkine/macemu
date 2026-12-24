@@ -42,7 +42,6 @@
 #include <stdlib.h>
 #include <fcntl.h>
 #include <errno.h>
-#include <time.h>
 
 #ifndef WIN32
 #include <unistd.h>
