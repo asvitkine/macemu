@@ -64,11 +64,8 @@ enum {
 	NET_IF_FAKE,
 };
 
-#define MAX_LINK_NAME_LENGTH 124
-
 typedef struct _ADAPTER {
 	HANDLE hFile;
-	TCHAR SymbolicLink[MAX_LINK_NAME_LENGTH];
 } ADAPTER, *LPADAPTER;
 
 typedef struct _PACKET {
@@ -84,8 +81,9 @@ typedef struct _PACKET {
 static LPPACKET alloc_packet(UINT Length)
 {
 	LPPACKET lpPacket = (LPPACKET)GlobalAllocPtr(GMEM_MOVEABLE | GMEM_ZEROINIT, sizeof(PACKET));
-	if (lpPacket == NULL)
+	if (lpPacket == NULL) {
 		return NULL;
+	}
 
 	lpPacket->OverLapped.hEvent = CreateEvent(NULL, FALSE, FALSE, NULL);
 	if (!lpPacket->OverLapped.hEvent) {
@@ -112,8 +110,12 @@ static LPPACKET alloc_packet(UINT Length)
 static void free_packet(LPPACKET lpPacket)
 {
 	if (lpPacket) {
-		if (lpPacket->Buffer) GlobalFreePtr(lpPacket->Buffer);
-		if (lpPacket->OverLapped.hEvent) CloseHandle(lpPacket->OverLapped.hEvent);
+		if (lpPacket->Buffer) {
+			GlobalFreePtr(lpPacket->Buffer);
+		}
+		if (lpPacket->OverLapped.hEvent) {
+			CloseHandle(lpPacket->OverLapped.hEvent);
+		}
 		GlobalFreePtr(lpPacket);
 	}
 }
@@ -142,7 +144,6 @@ static VOID CALLBACK packet_read_completion(DWORD dwErrorCode, DWORD dwNumberOfB
 
 #define OLD_TAP_IOCTL_GET_VERSION		OLD_TAP_CONTROL_CODE (3, METHOD_BUFFERED)
 
-// Options
 // Global variables
 HANDLE ether_th;
 unsigned int ether_tid;
@@ -292,14 +293,15 @@ bool ether_init(void)
 
 	// Determine Ethernet device type
 	net_if_type = -1;
-	if (PrefsFindBool("routerenabled") || strcmp(name, "router") == 0)
+	if (PrefsFindBool("routerenabled") || strcmp(name, "router") == 0) {
 		net_if_type = NET_IF_ROUTER;
-	else if (strcmp(name, "slirp") == 0)
+	} else if (strcmp(name, "slirp") == 0) {
 		net_if_type = NET_IF_SLIRP;
-	else if (strcmp(name, "tap") == 0)
+	} else if (strcmp(name, "tap") == 0) {
 		net_if_type = NET_IF_TAP;
-	else
+	} else {
 		return false;
+	}
 
 	// Initialize NAT-Router
 	if (net_if_type == NET_IF_ROUTER) {
@@ -470,8 +472,9 @@ bool ether_init(void)
 		thread_active = false;
 	}
 	if (fd) {
-		if (net_if_type == NET_IF_TAP)
+		if (net_if_type == NET_IF_TAP) {
 			tap_close_adapter(fd);
+		}
 		fd = 0;
 	}
 	return false;
@@ -545,8 +548,9 @@ void ether_exit(void)
 
 	// Close ethernet device
 	if (fd) {
-		if (net_if_type == NET_IF_TAP)
+		if (net_if_type == NET_IF_TAP) {
 			tap_close_adapter(fd);
+		}
 		fd = 0;
 	}
 
@@ -777,8 +781,6 @@ void ether_reset(void)
 static int16 ether_do_add_multicast(uint8 *addr)
 {
 	D(bug("ether_add_multicast\n"));
-
-	// We wouldn't need to do this
 	D(bug("ether_add_multicast: noErr\n"));
 	return noErr;
 }
@@ -1262,8 +1264,9 @@ static bool tap_send_packet(
 								TRUE);
 		}
 		lpPacket->bIoComplete = TRUE;
-		if (RecyclingAllowed)
+		if (RecyclingAllowed) {
 			free_packet(lpPacket);
+		}
 	}
 	else {
 		Result = WriteFileEx(fd->hFile,
