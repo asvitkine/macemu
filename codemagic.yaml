@@ -9,6 +9,7 @@ workflows:
         HOMEBREW_NO_INSTALL_CLEANUP: 1
         CCACHE_DIR: /Users/builder/.ccache
         CCACHE_MAXSIZE: 2G
+        CCACHE_SLOPPINESS: include_file_mtime,time_macros
     cache:
       cache_paths:
         - /Users/builder/.ccache
@@ -23,21 +24,37 @@ workflows:
     when:
       changeset:
         includes:
-          - '.'
-        excludes:
+          - 'Chameleon/**'
+          - 'BasiliskII/**'
+          - 'SheepShaver/**'
+          - 'tests/**'
+          - 'cxmon/**'
+          - 'tools/build_universal_app.sh'
+          - 'codemagic.yaml'
+        excludes: &non_macos_excludes
           - '**/*.md'
           - '**/README*'
           - '**/ChangeLog'
           - '**/TODO'
           - '**/COPYING'
-          - '.github/**'
           - '**/src/Windows/**'
           - '**/src/Unix/Linux/**'
           - '**/dist/freedesktop/**'
     scripts:
-      - name: Install dependencies
+      - name: Ensure Rosetta 2
         script: |
           arch -x86_64 /usr/bin/true 2>/dev/null || softwareupdate --install-rosetta --agree-to-license
+      - name: Install build dependencies
+        when:
+          changeset:
+            includes:
+              - 'Chameleon/**'
+              - 'BasiliskII/**'
+              - 'SheepShaver/**'
+              - 'tools/build_universal_app.sh'
+              - 'codemagic.yaml'
+            excludes: *non_macos_excludes
+        script: |
           for pkg in autoconf automake ccache mpfr gmp; do
             brew list "$pkg" >/dev/null 2>&1 || brew install "$pkg"
           done
@@ -54,8 +71,9 @@ workflows:
               - 'Chameleon/**'
               - 'BasiliskII/**'
               - 'SheepShaver/**'
-              - 'tools/**'
+              - 'tools/build_universal_app.sh'
               - 'codemagic.yaml'
+            excludes: *non_macos_excludes
         script: |
           export PATH="$(brew --prefix)/opt/ccache/libexec:$PATH"
           cd Chameleon/src/Unix
@@ -67,8 +85,9 @@ workflows:
           changeset:
             includes:
               - 'BasiliskII/**'
-              - 'tools/**'
+              - 'tools/build_universal_app.sh'
               - 'codemagic.yaml'
+            excludes: *non_macos_excludes
         script: |
           export PATH="$(brew --prefix)/opt/ccache/libexec:$PATH"
           cd BasiliskII/src/Unix
@@ -81,8 +100,9 @@ workflows:
             includes:
               - 'SheepShaver/**'
               - 'BasiliskII/**'
-              - 'tools/**'
+              - 'tools/build_universal_app.sh'
               - 'codemagic.yaml'
+            excludes: *non_macos_excludes
         script: |
           export PATH="$(brew --prefix)/opt/ccache/libexec:$PATH"
           cd SheepShaver
@@ -96,11 +116,13 @@ workflows:
           changeset:
             includes:
               - 'tests/**'
+              - 'cxmon/**'
               - 'BasiliskII/**'
               - 'SheepShaver/**'
               - 'codemagic.yaml'
+            excludes: *non_macos_excludes
         script: |
           python3 -m unittest tests/test_codegen_x86.py tests/test_fatal_fault_handler.py tests/test_arm64_jit.py
       - name: Show ccache stats
         script: |
-          ccache -s
+          command -v ccache >/dev/null 2>&1 && ccache -s || true
