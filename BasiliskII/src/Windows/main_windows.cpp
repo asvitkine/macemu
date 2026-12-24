@@ -50,6 +50,7 @@ typedef std::basic_string<TCHAR> tstring;
 #include "main.h"
 #include "vm_alloc.h"
 #include "sigsegv.h"
+#include "emu_mode.h"
 #include "util_windows.h"
 
 #if USE_JIT
@@ -228,12 +229,8 @@ static void usage(const char *prg_name)
 
 extern tstring UserPrefsPath; // from prefs_windows.cpp
 
-#ifdef CHAMELEON_UNIFIED
-namespace b2 {
+B2_NS_BEGIN
 int RunEmulator(int argc, char **argv)
-#else
-int main(int argc, char **argv)
-#endif
 {
 	char str[256];
 	const char *vmdir = NULL;
@@ -440,8 +437,13 @@ int main(int argc, char **argv)
 	QuitEmulator();
 	return 0;
 }
-#ifdef CHAMELEON_UNIFIED
-} // namespace b2
+B2_NS_END
+
+#ifndef CHAMELEON_UNIFIED
+int main(int argc, char **argv)
+{
+	return RunEmulator(argc, argv);
+}
 #endif
 
 

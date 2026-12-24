@@ -175,11 +175,7 @@ static void usage(const char *prg_name)
 	exit(0);
 }
 
-#ifdef CHAMELEON_UNIFIED
 int RunEmulator(int argc, char **argv)
-#else
-int main(int argc, char **argv)
-#endif
 {
 	char str[256];
 	const char *vmdir = NULL;
@@ -463,6 +459,13 @@ quit:
 	Quit();
 	return 0;
 }
+
+#ifndef CHAMELEON_UNIFIED
+int main(int argc, char **argv)
+{
+	return RunEmulator(argc, argv);
+}
+#endif
 
 
 /*
