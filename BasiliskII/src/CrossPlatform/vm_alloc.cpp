@@ -351,11 +351,11 @@ static int vm_acquire_fixed_internal(void * addr, size_t size, int options)
 	int the_map_flags = translate_map_flags(options) | map_flags;
 
 	if (options & VM_MAP_NOREPLACE) {
+		int noreplace_flags = the_map_flags;
 #ifdef MAP_FIXED_NOREPLACE
-		if (mmap((caddr_t)addr, size, VM_PAGE_DEFAULT, the_map_flags | MAP_FIXED_NOREPLACE, fd, 0) != addr)
-			return -1;
-#else
-		void *mapped = mmap((caddr_t)addr, size, VM_PAGE_DEFAULT, the_map_flags, fd, 0);
+		noreplace_flags |= MAP_FIXED_NOREPLACE;
+#endif
+		void *mapped = mmap((caddr_t)addr, size, VM_PAGE_DEFAULT, noreplace_flags, fd, 0);
 		if (mapped == (void *)MAP_FAILED)
 			return -1;
 		if (mapped != addr) {
@@ -363,7 +363,6 @@ static int vm_acquire_fixed_internal(void * addr, size_t size, int options)
 			errno = EEXIST;
 			return -1;
 		}
-#endif
 	} else {
 		if (mmap((caddr_t)addr, size, VM_PAGE_DEFAULT, the_map_flags | MAP_FIXED, fd, 0) == (void *)MAP_FAILED)
 			return -1;
@@ -390,8 +389,10 @@ static int vm_acquire_fixed_internal(void * addr, size_t size, int options)
 
 	// Explicitly protect the newly mapped region here because on some systems,
 	// say MacOS X, mmap() doesn't honour the requested protection flags.
-	if (vm_protect(addr, size, VM_PAGE_DEFAULT) != 0)
+	if (vm_protect(addr, size, VM_PAGE_DEFAULT) != 0) {
+		vm_release(addr, size);
 		return -1;
+	}
 
 	return 0;
 }

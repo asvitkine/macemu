@@ -663,8 +663,9 @@ void powerpc_cpu::execute(uint32 entry)
 						break;
 				}
 
-				// Compile new block
-				bi = compile_block(pc());
+				// Look up or compile new block (pc() may still be cached after a range invalidation)
+				if ((bi = my_block_cache.find(pc())) == NULL)
+					bi = compile_block(pc());
 			}
 		}
 #endif

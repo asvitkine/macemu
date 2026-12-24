@@ -139,7 +139,7 @@ void block_cache< block_info, block_allocator >::clear_range(uintptr start, uint
 			p = p->next;
 			if (q->intersect(start, end)) {
 				const uintptr q_page = q->pc & ~(uintptr)4095;
-				const uintptr q_page_end = q_page + 4096;
+				const uintptr q_page_end = (q_page < ~(uintptr)4095) ? q_page + 4096 : ~(uintptr)0;
 				if (q_page < start) {
 					start = q_page;
 					expanded = true;

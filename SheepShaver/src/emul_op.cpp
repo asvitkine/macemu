@@ -315,6 +315,7 @@ void EmulOp(M68kRegisters *r, uint32 pc, int selector)
 				MakeExecutable(0, DR_EMULATOR_BASE, DR_EMULATOR_SIZE);
 				MakeExecutable(0, DR_CACHE_BASE, DR_CACHE_SIZE);
 			} else {
+				WriteMacInt32(KernelDataAddr + 0x17a0, 0);
 				WriteMacInt32(KernelDataAddr + 0x1b00, 0);
 			}
 			tick_inhibit = false;

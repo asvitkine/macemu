@@ -601,12 +601,16 @@ powerpc_cpu::compile_block(uint32 entry_point)
 		{
 #if FOLLOW_CONST_JUMPS
 		  do_const_jump:
-			sync_pc = dpc = op.jmp.target - 4;
-			sync_pc_offset = 0;
 			if (dpc < min_pc)
 				min_pc = dpc;
 			else if (dpc > max_pc)
 				max_pc = dpc;
+			sync_pc = dpc = op.jmp.target - 4;
+			sync_pc_offset = 0;
+			if (op.jmp.target < min_pc)
+				min_pc = op.jmp.target;
+			else if (op.jmp.target > max_pc)
+				max_pc = op.jmp.target;
 			done_compile = false;
 			break;
 #endif
@@ -1174,12 +1178,29 @@ powerpc_cpu::compile_block(uint32 entry_point)
 		{
 			break;
 		}
+		case PPC_I(ICBI):		// Instruction Cache Block Invalidate
+		{
+			typedef void (*func_t)(dyngen_cpu_base, uint32);
+#ifdef __MINGW32__
+			func_t func = (func_t)ii->execute.default_call_conv_ptr();
+#else
+			func_t func = (func_t)ii->execute.ptr();
+#endif
+			dg.gen_invoke_CPU_im(func, opcode);
+			dg.gen_set_PC_im(dpc + 4);
+			dg.gen_exec_return();
+			compile_status = COMPILE_EPILOGUE_OK;
+			done_compile = true;
+			break;
+		}
 		case PPC_I(ISYNC):		// Instruction synchronize
 		{
 			typedef void (*func_t)(dyngen_cpu_base);
 			func_t func = &powerpc_cpu::call_execute_invalidate_cache_range;
 			dg.gen_invoke_CPU(func);
 			dg.gen_set_PC_im(dpc + 4);
+			dg.gen_exec_return();
+			compile_status = COMPILE_EPILOGUE_OK;
 			done_compile = true;
 			break;
 		}

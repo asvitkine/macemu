@@ -1613,8 +1613,8 @@ static inline bool is_mac_code_pc(uint32 pc)
 {
 	return (pc >= ROMBase && pc < (ROMBase + ROM_AREA_SIZE))
 		|| (pc >= RAMBase && pc < (RAMBase + RAMSize))
-		|| (pc >= DR_EMULATOR_BASE && pc < (DR_EMULATOR_BASE + DR_EMULATOR_SIZE))
-		|| (pc >= DR_CACHE_BASE && pc < (DR_CACHE_BASE + DR_CACHE_SIZE));
+		|| (dr_memory_mapped && ((pc >= DR_EMULATOR_BASE && pc < (DR_EMULATOR_BASE + DR_EMULATOR_SIZE))
+			|| (pc >= DR_CACHE_BASE && pc < (DR_CACHE_BASE + DR_CACHE_SIZE))));
 }
 
 void CheckDeferredInterrupt(void)
