@@ -33,7 +33,7 @@ typedef std::basic_string<TCHAR> tstring;
 
 // Platform-specific preferences items
 prefs_desc platform_prefs_items[] = {
-#if defined(SHEEPSHAVER) && !defined(CHAMELEON_UNIFIED)
+#ifdef SHEEPSHAVER
 	{"ether", TYPE_STRING, false,          "device name of Mac ethernet adapter"},
 #endif
 	{"keycodes", TYPE_BOOLEAN, false,      "use keycodes rather than keysyms to decode keyboard"},
@@ -64,7 +64,7 @@ prefs_desc platform_prefs_items[] = {
 
 
 // Prefs file name and path
-#if defined(SHEEPSHAVER) && !defined(CHAMELEON_UNIFIED)
+#ifdef SHEEPSHAVER
 const TCHAR PREFS_FILE_NAME[] = TEXT("SheepShaver_prefs");
 #else
 const TCHAR PREFS_FILE_NAME[] = TEXT("BasiliskII_prefs");
