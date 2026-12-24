@@ -289,14 +289,16 @@ void ADBMouseUp(int button)
 void ADBSetRelMouseMode(bool relative)
 {
 	B2_mutex *lock = mouse_lock;
-	if (lock)
+	if (lock) {
 		B2_lock_mutex(lock);
+	}
 	if (relative_mouse != relative) {
 		relative_mouse = relative;
 		mouse_x = mouse_y = 0;
 	}
-	if (lock)
+	if (lock) {
 		B2_unlock_mutex(lock);
+	}
 }
 
 
@@ -357,8 +359,9 @@ void ADBInterrupt(void)
 	int mx = mouse_x;
 	int my = mouse_y;
 	bool rel = relative_mouse;
-	if (rel)
+	if (rel) {
 		mouse_x = mouse_y = 0;
+	}
 	B2_unlock_mutex(mouse_lock);
 
 	uint32 key_base = adb_base + 4;
