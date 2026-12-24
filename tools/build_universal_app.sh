@@ -105,16 +105,14 @@ build_slice() {
 				clang --version 2>/dev/null | head -n 1 || true
 				command -v gcc 2>/dev/null || true
 				printf '%s\n' "$ARCH" "$SLICE_CPPFLAGS" "$SLICE_CFLAGS" "$SLICE_CXXFLAGS" "$SLICE_LDFLAGS" "$SDL_FLAGS" "$EXTRA_FLAGS"
-				if [ -f ./configure.ac ]; then
-					cat ./configure.ac
-				else
-					cat ./configure
-				fi
+				cat ./configure
 			} | shasum -a 256 | cut -c1-16
 		)"
 		CACHE_FILE="${UNIVERSAL_CONFIG_CACHE_DIR}/${APP}-${ARCH}-${CACHE_KEY}.cache"
 		for old in "${UNIVERSAL_CONFIG_CACHE_DIR}/${APP}-${ARCH}"-*.cache; do
-			[ -e "$old" ] && [ "$old" != "$CACHE_FILE" ] && rm -f "$old"
+			if [ -e "$old" ] && [ "$old" != "$CACHE_FILE" ]; then
+				rm -f "$old"
+			fi
 		done
 	fi
 
