@@ -30,6 +30,8 @@ extern void *TOC;				// TOC pointer
 extern void *R13;				// r13 register
 extern uint32 KernelDataAddr;	// Address of Kernel Data
 extern uint32 BootGlobsAddr;	// Address of BootGlobs structure at top of Mac RAM
+extern bool dr_memory_mapped;	// Flag: 68k DR emulator and cache areas mapped
+extern bool dr_emulator_active;	// Flag: 68k DR emulator activated
 extern uint32 PVR;				// Theoretical PVR
 extern int64 CPUClockSpeed;		// Processor clock speed (Hz)
 extern int64 BusClockSpeed;		// Bus clock speed (Hz)

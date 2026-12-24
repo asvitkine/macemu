@@ -166,6 +166,7 @@ bool InitAll(const char *vmdir)
 	}
 
 	// Initialize Kernel Data
+	dr_emulator_active = false;
 	Mac_memset(KERNEL_DATA_BASE, 0, sizeof(KernelData));
 	if (ROMType == ROMTYPE_NEWWORLD) {
 		uint32 of_dev_tree = SheepMem::Reserve(4 * sizeof(uint32));

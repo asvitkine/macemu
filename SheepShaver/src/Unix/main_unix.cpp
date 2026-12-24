@@ -194,6 +194,7 @@ uint32 ROMBase;					// Base address of Mac ROM
 #endif
 uint32 KernelDataAddr;	// Address of Kernel Data
 uint32 BootGlobsAddr;	// Address of BootGlobs structure at top of Mac RAM
+bool dr_memory_mapped = false;	// Flag: 68k DR emulator and cache areas mapped
 uint32 PVR;				// Theoretical PVR
 int64 CPUClockSpeed;	// Processor clock speed (Hz)
 int64 BusClockSpeed;	// Bus clock speed (Hz)
@@ -215,6 +216,8 @@ static int zero_fd = 0;						// FD of /dev/zero
 static bool lm_area_mapped = false;			// Flag: Low Memory area mmap()ped
 static bool rom_area_mapped = false;		// Flag: Mac ROM mmap()ped
 static bool ram_area_mapped = false;		// Flag: Mac RAM mmap()ped
+static bool dr_emulator_area_mapped = false;	// Flag: 68k DR emulator area mmap()ped
+static bool dr_cache_area_mapped = false;	// Flag: 68k DR cache area mmap()ped
 static KernelData *kernel_data;				// Pointer to Kernel Data
 static EmulatorData *emulator_data;
 
@@ -937,6 +940,38 @@ int RunEmulator(int argc, char **argv)
 	KernelDataAddr = KERNEL_DATA_BASE;
 	D(bug("Kernel Data at %p (%08x)\n", kernel_data, KERNEL_DATA_BASE));
 	D(bug("Emulator Data at %p (%08x)\n", emulator_data, KERNEL_DATA_BASE + offsetof(KernelData, ed)));
+
+	// Create areas for 68k DR emulator and cache (if enabled)
+	if (PrefsFindBool("jit68k")) {
+		if (vm_mac_acquire_fixed(DR_EMULATOR_BASE, DR_EMULATOR_SIZE) == 0) {
+			dr_emulator_area_mapped = true;
+			if (vm_mac_acquire_fixed(DR_CACHE_BASE, DR_CACHE_SIZE) == 0) {
+				dr_cache_area_mapped = true;
+#if !EMULATED_PPC
+				if (vm_protect(Mac2HostAddr(DR_EMULATOR_BASE), DR_EMULATOR_SIZE, VM_PAGE_READ | VM_PAGE_WRITE | VM_PAGE_EXECUTE) == 0 &&
+				    vm_protect(Mac2HostAddr(DR_CACHE_BASE), DR_CACHE_SIZE, VM_PAGE_READ | VM_PAGE_WRITE | VM_PAGE_EXECUTE) == 0) {
+					dr_memory_mapped = true;
+				}
+#else
+				dr_memory_mapped = true;
+#endif
+			}
+		}
+		if (!dr_memory_mapped) {
+			if (dr_cache_area_mapped) {
+				vm_mac_release(DR_CACHE_BASE, DR_CACHE_SIZE);
+				dr_cache_area_mapped = false;
+			}
+			if (dr_emulator_area_mapped) {
+				vm_mac_release(DR_EMULATOR_BASE, DR_EMULATOR_SIZE);
+				dr_emulator_area_mapped = false;
+			}
+			fprintf(stderr, "WARNING: Cannot map 68k DR emulator/cache memory, disabling jit68k\n");
+		} else {
+			D(bug("DR Emulator at %p (%08x)\n", Mac2HostAddr(DR_EMULATOR_BASE), DR_EMULATOR_BASE));
+			D(bug("DR Cache at %p (%08x)\n", Mac2HostAddr(DR_CACHE_BASE), DR_CACHE_BASE));
+		}
+	}
 	
 	// Create area for Mac RAM
 	RAMSize = PrefsFindInt32("ramsize");
@@ -1195,6 +1230,12 @@ static void Quit(void)
 	// Delete Low Memory area
 	if (lm_area_mapped)
 		vm_mac_release(0, 0x3000);
+
+	// Delete 68k DR emulator and cache areas
+	if (dr_cache_area_mapped)
+		vm_mac_release(DR_CACHE_BASE, DR_CACHE_SIZE);
+	if (dr_emulator_area_mapped)
+		vm_mac_release(DR_EMULATOR_BASE, DR_EMULATOR_SIZE);
 
 	// Close /dev/zero
 	if (zero_fd > 0)
@@ -1718,8 +1759,11 @@ static void sigsegv_handler(int sig, siginfo_t *sip, void *scp)
 		return;
 #endif
 
-	// Fault in Mac ROM or RAM or DR Cache?
-	bool mac_fault = (r->pc() >= ROMBase) && (r->pc() < (ROMBase + ROM_AREA_SIZE)) || (r->pc() >= RAMBase) && (r->pc() < (RAMBase + RAMSize)) || (r->pc() >= DR_CACHE_BASE && r->pc() < (DR_CACHE_BASE + DR_CACHE_SIZE));
+	// Fault in Mac ROM, RAM, DR Emulator, or DR Cache?
+	bool mac_fault = (r->pc() >= ROMBase && r->pc() < (ROMBase + ROM_AREA_SIZE))
+		|| (r->pc() >= RAMBase && r->pc() < (RAMBase + RAMSize))
+		|| (r->pc() >= DR_EMULATOR_BASE && r->pc() < (DR_EMULATOR_BASE + DR_EMULATOR_SIZE))
+		|| (r->pc() >= DR_CACHE_BASE && r->pc() < (DR_CACHE_BASE + DR_CACHE_SIZE));
 	if (mac_fault) {
 
 		// "VM settings" during MacOS 8 installation

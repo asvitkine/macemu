@@ -91,6 +91,7 @@ uint32 RAMSize;			// Size of Mac RAM
 uint32 ROMBase;			// Base address of Mac ROM
 uint32 KernelDataAddr;	// Address of Kernel Data
 uint32 BootGlobsAddr;	// Address of BootGlobs structure at top of Mac RAM
+bool dr_memory_mapped = false;	// Flag: 68k DR emulator and cache areas mapped
 uint32 PVR;				// Theoretical PVR
 int64 CPUClockSpeed;	// Processor clock speed (Hz)
 int64 BusClockSpeed;	// Bus clock speed (Hz)
@@ -102,6 +103,8 @@ uint8 *ROMBaseHost;		// Base address of Mac ROM (host address space)
 static int kernel_area = -1;				// SHM ID of Kernel Data area
 static bool rom_area_mapped = false;		// Flag: Mac ROM mmap()ped
 static bool ram_area_mapped = false;		// Flag: Mac RAM mmap()ped
+static bool dr_emulator_area_mapped = false;	// Flag: 68k DR emulator area mmap()ped
+static bool dr_cache_area_mapped = false;	// Flag: 68k DR cache area mmap()ped
 static KernelData *kernel_data;				// Pointer to Kernel Data
 static EmulatorData *emulator_data;
 
@@ -391,6 +394,31 @@ int RunEmulator(int argc, char **argv)
 		goto quit;
 	}
 
+	// Create areas for 68k DR emulator and cache (if enabled)
+	if (PrefsFindBool("jit68k")) {
+		if (vm_mac_acquire(DR_EMULATOR_BASE, DR_EMULATOR_SIZE) == 0) {
+			dr_emulator_area_mapped = true;
+			if (vm_mac_acquire(DR_CACHE_BASE, DR_CACHE_SIZE) == 0) {
+				dr_cache_area_mapped = true;
+				dr_memory_mapped = true;
+			}
+		}
+		if (!dr_memory_mapped) {
+			if (dr_cache_area_mapped) {
+				vm_mac_release(DR_CACHE_BASE, DR_CACHE_SIZE);
+				dr_cache_area_mapped = false;
+			}
+			if (dr_emulator_area_mapped) {
+				vm_mac_release(DR_EMULATOR_BASE, DR_EMULATOR_SIZE);
+				dr_emulator_area_mapped = false;
+			}
+			fprintf(stderr, "WARNING: Cannot map 68k DR emulator/cache memory, disabling jit68k\n");
+		} else {
+			D(bug("DR Emulator at %p (%08x)\n", Mac2HostAddr(DR_EMULATOR_BASE), DR_EMULATOR_BASE));
+			D(bug("DR Cache at %p (%08x)\n", Mac2HostAddr(DR_CACHE_BASE), DR_CACHE_BASE));
+		}
+	}
+
 	// Load Mac ROM
 	rom_path = PrefsFindString("rom");
 	rom_fh = CreateFile(rom_path && *rom_path ? rom_path : ROM_FILE_NAME,
@@ -502,6 +530,12 @@ static void Quit(void)
 	// Delete ROM area
 	if (rom_area_mapped)
 		vm_mac_release(ROMBase, ROM_AREA_SIZE);
+
+	// Delete 68k DR emulator and cache areas
+	if (dr_cache_area_mapped)
+		vm_mac_release(DR_CACHE_BASE, DR_CACHE_SIZE);
+	if (dr_emulator_area_mapped)
+		vm_mac_release(DR_EMULATOR_BASE, DR_EMULATOR_SIZE);
 
 	// Delete Kernel Data area
 	kernel_data_exit();
