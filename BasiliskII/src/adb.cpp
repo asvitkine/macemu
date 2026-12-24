@@ -288,10 +288,14 @@ void ADBMouseUp(int button)
 
 void ADBSetRelMouseMode(bool relative)
 {
+	if (mouse_lock)
+		B2_lock_mutex(mouse_lock);
 	if (relative_mouse != relative) {
 		relative_mouse = relative;
 		mouse_x = mouse_y = 0;
-    }
+	}
+	if (mouse_lock)
+		B2_unlock_mutex(mouse_lock);
 }
 
 
@@ -351,14 +355,15 @@ void ADBInterrupt(void)
 	B2_lock_mutex(mouse_lock);
 	int mx = mouse_x;
 	int my = mouse_y;
-	if (relative_mouse)
+	bool rel = relative_mouse;
+	if (rel)
 		mouse_x = mouse_y = 0;
 	B2_unlock_mutex(mouse_lock);
 
 	uint32 key_base = adb_base + 4;
 	uint32 mouse_base = adb_base + 16;
 
-	if (relative_mouse) {
+	if (rel) {
         while (mx != 0 || my != 0 || button_read_ptr != button_write_ptr) {
             // One ADB report carries signed 7-bit deltas (-64..63), or 10-bit
             // (-512..511) with the extended mouse protocol. Split larger moves
