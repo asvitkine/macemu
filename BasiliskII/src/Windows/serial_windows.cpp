@@ -217,13 +217,13 @@ void SerialInit(void)
 	if(port) {
 		D(bug("SerialInit seriala=%s\r\n",port));
 	}
-  the_serd_port[0] = IsImageWriterSerialSpec(port) ? CreateImageWriterSERDPort() : new XSERDPort(tstr(port).get(), TEXT("0"));
+	the_serd_port[0] = IsImageWriterSerialSpec(port) ? CreateImageWriterSERDPort() : new XSERDPort(tstr(port).get(), TEXT("0"));
 
 	port = PrefsFindString("serialb");
 	if(port) {
 		D(bug("SerialInit serialb=%s\r\n",port));
 	}
-  the_serd_port[1] = IsImageWriterSerialSpec(port) ? CreateImageWriterSERDPort() : new XSERDPort(tstr(port).get(), TEXT("1"));
+	the_serd_port[1] = IsImageWriterSerialSpec(port) ? CreateImageWriterSERDPort() : new XSERDPort(tstr(port).get(), TEXT("1"));
 }
 
 
@@ -234,10 +234,10 @@ void SerialInit(void)
 void SerialExit(void)
 {
 	D(bug("SerialExit\r\n"));
-  delete the_serd_port[0];
-  delete the_serd_port[1];
-  the_serd_port[0] = NULL;
-  the_serd_port[1] = NULL;
+	delete the_serd_port[0];
+	delete the_serd_port[1];
+	the_serd_port[0] = NULL;
+	the_serd_port[1] = NULL;
 	D(bug("SerialExit done\r\n"));
 
 	serial_log_close();
