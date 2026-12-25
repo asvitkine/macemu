@@ -1519,6 +1519,9 @@ static void do_toggle_fullscreen(void)
 
 	// while SetVideoMode is happening, control key up may be missed
 	ADBKeyUp(0x36);
+	if (mouse_grabbed) {
+		update_mouse_grab();
+	}
 	
 	toggle_fullscreen = false;
 #ifdef SDL_REDRAW_THREAD
@@ -2152,6 +2155,9 @@ static int SDLCALL on_sdl_event_generated(void *userdata, SDL_Event * event)
 				case SDL_WINDOWEVENT_ENTER:
 					if (drv && sdl_window && event->window.windowID == SDL_GetWindowID(sdl_window)) {
 						sync_cursor_visibility();
+						if (event->window.event == SDL_WINDOWEVENT_FOCUS_GAINED && mouse_grabbed) {
+							update_mouse_grab();
+						}
 					}
 					break;
 				case SDL_WINDOWEVENT_RESIZED: {
