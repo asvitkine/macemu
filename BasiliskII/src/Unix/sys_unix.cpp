@@ -208,8 +208,9 @@ void SysMediaArrived(const char *path, int type)
 	pthread_mutex_unlock(&media_lock);
 #else
 	// Replace the "cdrom" entry (we are polling, it's unique)
-	if (type == MEDIA_CD && !PrefsFindBool("nocdrom"))
+	if (type == MEDIA_CD && !PrefsFindBool("nocdrom")) {
 		PrefsReplaceString("cdrom", path);
+	}
 	bool has_handles = (open_mac_file_handles != NULL);
 #endif
 
@@ -390,8 +391,9 @@ static void add_cdrom_pref(const char *path)
 {
 	const char *str;
 	for (int i = 0; (str = PrefsFindString("cdrom", i)) != NULL; i++) {
-		if (strcmp(str, path) == 0)
+		if (strcmp(str, path) == 0) {
 			return;
+		}
 	}
 	PrefsAddString("cdrom", path);
 }
@@ -403,9 +405,9 @@ void SysAddCDROMPrefs(void)
 		return;
 
 #if defined(__linux__)
-	if (access("/dev/.devfsd", F_OK) < 0)
+	if (access("/dev/.devfsd", F_OK) < 0) {
 		add_cdrom_pref("/dev/cdrom");
-	else {
+	} else {
 		DIR *cd_dir = opendir("/dev/cdroms");
 		if (cd_dir) {
 			struct dirent *cdrom_dev;
@@ -420,8 +422,9 @@ void SysAddCDROMPrefs(void)
 		}
 	}
 #elif defined __FreeBSD__
-	if (access("/cdrom", F_OK) == 0)
+	if (access("/cdrom", F_OK) == 0) {
 		add_cdrom_pref("/cdrom");
+	}
 #elif defined __MACOSX__
 	// There is no predefined path for CD-ROMs on MacOS X. Rather, we
 	// define a single fake CD-ROM entry for the emulated MacOS.
@@ -764,8 +767,9 @@ void *Sys_open(const char *name, bool read_only, bool is_cdrom)
 			const char *path = present_cd_path;
 			free(fh->name);
 			fh->name = NULL;
-			if (cdrom_open(fh, path))
+			if (cdrom_open(fh, path)) {
 				fh->is_media_present = true;
+			}
 		}
 		sys_add_mac_file_handle(fh);
 		pthread_mutex_unlock(&media_lock);

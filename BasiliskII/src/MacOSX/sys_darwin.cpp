@@ -79,10 +79,12 @@ static void media_poll_state_release(media_poll_state *state)
 	int refs = --state->refcount;
 	pthread_mutex_unlock(&state->mutex);
 	if (refs == 0) {
-		if (state->stop_source)
+		if (state->stop_source) {
 			CFRelease(state->stop_source);
-		if (state->loop)
+		}
+		if (state->loop) {
 			CFRelease(state->loop);
+		}
 		pthread_cond_destroy(&state->cond);
 		pthread_mutex_destroy(&state->mutex);
 		delete state;
@@ -101,8 +103,9 @@ static void media_poll_stop_cb(void *)
 
 void DarwinSysInit(void)
 {
-	if (media_thread_active || PrefsFindBool("nocdrom"))
+	if (media_thread_active || PrefsFindBool("nocdrom")) {
 		return;
+	}
 
 	media_poll_state *state = new media_poll_state;
 	pthread_mutex_init(&state->mutex, NULL);
@@ -132,8 +135,9 @@ void DarwinSysInit(void)
 void DarwinSysExit(void)
 {
 	// Stop media poll thread
-	if (!media_thread_active)
+	if (!media_thread_active) {
 		return;
+	}
 
 	media_poll_state *state = media_poll_current;
 	media_poll_current = NULL;
@@ -152,16 +156,18 @@ void DarwinSysExit(void)
 		CFRunLoopWakeUp(state->loop);
 	}
 	while (!state->exited) {
-		if (pthread_cond_timedwait(&state->cond, &state->mutex, &deadline) == ETIMEDOUT)
+		if (pthread_cond_timedwait(&state->cond, &state->mutex, &deadline) == ETIMEDOUT) {
 			break;
+		}
 	}
 	bool exited = state->exited;
 	pthread_mutex_unlock(&state->mutex);
 
-	if (exited)
+	if (exited) {
 		pthread_join(media_thread, NULL);
-	else
+	} else {
 		pthread_detach(media_thread);
+	}
 
 	media_poll_state_release(state);
 }
@@ -245,8 +251,9 @@ static void *media_poll_func(void *arg)
 
 	CFRunLoopSourceContext stop_ctx = { 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, media_poll_stop_cb };
 	CFRunLoopSourceRef stop_source = CFRunLoopSourceCreate(NULL, 0, &stop_ctx);
-	if (stop_source != NULL)
+	if (stop_source != NULL) {
 		CFRunLoopAddSource(loop, stop_source, kCFRunLoopDefaultMode);
+	}
 
 	kern_return_t kernResult;
 	CFMutableDictionaryRef matchingDictionary;
@@ -254,9 +261,9 @@ static void *media_poll_func(void *arg)
 	io_iterator_t mediaArrivedIterator = 0;
 	io_iterator_t mediaRemovedIterator = 0;
 
-	if ((matchingDictionary = IOServiceMatching(kIOCDMediaClass)) == NULL)
+	if ((matchingDictionary = IOServiceMatching(kIOCDMediaClass)) == NULL) {
 		fprintf(stderr, "IOServiceMatching() returned a NULL dictionary\n");
-	else {
+	} else {
 		matchingDictionary = (CFMutableDictionaryRef)CFRetain(matchingDictionary);
 		notificationPort = IONotificationPortCreate(MACH_PORT_NULL);
 		CFRunLoopSourceRef loopSource = IONotificationPortGetRunLoopSource(notificationPort);
@@ -267,38 +274,45 @@ static void *media_poll_func(void *arg)
 			matchingDictionary,
 			(IOServiceMatchingCallback)media_arrived,
 			(void *)MEDIA_CD, &mediaArrivedIterator);
-		if (kernResult != KERN_SUCCESS)
+		if (kernResult != KERN_SUCCESS) {
 			fprintf(stderr, "IOServiceAddMatchingNotification() returned %d\n", kernResult);
-		else
+		} else {
 			media_arrived(MEDIA_CD, mediaArrivedIterator);
+		}
 
 		kernResult = IOServiceAddMatchingNotification(notificationPort,
 			kIOTerminatedNotification,
 			matchingDictionary,
 			(IOServiceMatchingCallback)media_removed,
 			(void *)MEDIA_CD, &mediaRemovedIterator);
-		if (kernResult != KERN_SUCCESS)
+		if (kernResult != KERN_SUCCESS) {
 			fprintf(stderr, "IOServiceAddMatchingNotification() returned %d\n", kernResult);
-		else
+		} else {
 			media_removed(MEDIA_CD, mediaRemovedIterator);
+		}
 	}
 
 	pthread_mutex_lock(&state->mutex);
 	state->loop = (CFRunLoopRef)CFRetain(loop);
-	if (stop_source != NULL)
+	if (stop_source != NULL) {
 		state->stop_source = (CFRunLoopSourceRef)CFRetain(stop_source);
+	}
 	bool should_run = !state->stop_requested && stop_source != NULL;
 	pthread_mutex_unlock(&state->mutex);
 
-	if (should_run)
+	if (should_run) {
 		CFRunLoopRun();
+	}
 
-	if (mediaArrivedIterator)
+	if (mediaArrivedIterator) {
 		IOObjectRelease(mediaArrivedIterator);
-	if (mediaRemovedIterator)
+	}
+	if (mediaRemovedIterator) {
 		IOObjectRelease(mediaRemovedIterator);
-	if (notificationPort)
+	}
+	if (notificationPort) {
 		IONotificationPortDestroy(notificationPort);
+	}
 	if (stop_source != NULL) {
 		CFRunLoopRemoveSource(loop, stop_source, kCFRunLoopDefaultMode);
 		CFRelease(stop_source);
