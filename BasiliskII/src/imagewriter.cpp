@@ -8,7 +8,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 
 #include <deque>
 #include <string>
@@ -20,9 +19,11 @@
 #else
 #include <errno.h>
 #include <fcntl.h>
-#include <sys/stat.h>
-#include <sys/wait.h>
 #include <unistd.h>
+#ifndef __APPLE__
+#include <sys/wait.h>
+#include <time.h>
+#endif
 #endif
 
 #include "cpu_emulation.h"
@@ -63,7 +64,7 @@ const int kCharCellDots = 8;						// ImageWriter II 8-dot pitch
 //
 // Glyph data: font8x8_basic by Daniel Hepper (Public Domain / CC0).
 // Each glyph is 8 rows (row 0 = top, row 7 = bottom), bit 0 = leftmost column.
-static const uint8 kFont8x8[95][8] = {
+const uint8 kFont8x8[95][8] = {
 	{0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, // ' ' (0x20)
 	{0x18,0x3C,0x3C,0x18,0x18,0x00,0x18,0x00}, // '!'
 	{0x36,0x36,0x00,0x00,0x00,0x00,0x00,0x00}, // '"'
@@ -165,7 +166,7 @@ struct Rgb {
 	uint8 r, g, b;
 };
 
-static Rgb make_rgb(uint8 r, uint8 g, uint8 b)
+Rgb make_rgb(uint8 r, uint8 g, uint8 b)
 {
 	Rgb c;
 	c.r = r;
@@ -174,7 +175,7 @@ static Rgb make_rgb(uint8 r, uint8 g, uint8 b)
 	return c;
 }
 
-static Rgb ribbon_color(int idx)
+Rgb ribbon_color(int idx)
 {
 	switch (idx) {
 	case 1: return make_rgb(255, 255, 0);	// Yellow
@@ -194,7 +195,7 @@ struct RenderedPage {
 };
 
 // PDF RunLengthDecode (PackBits) encoder with EOD marker (0x80).
-static std::vector<uint8> encode_pdf_rle(const uint8 *data, size_t len)
+std::vector<uint8> encode_pdf_rle(const uint8 *data, size_t len)
 {
 	std::vector<uint8> out;
 	out.reserve(len / 8 + 64);
@@ -233,7 +234,7 @@ static std::vector<uint8> encode_pdf_rle(const uint8 *data, size_t len)
 
 #ifdef _WIN32
 // PDF RunLengthDecode (PackBits) decoder for Windows GDI printing.
-static bool decode_pdf_rle(const std::vector<uint8> &rle, std::vector<uint8> &out, size_t expected_len)
+bool decode_pdf_rle(const std::vector<uint8> &rle, std::vector<uint8> &out, size_t expected_len)
 {
 	out.clear();
 	out.reserve(expected_len);
@@ -261,7 +262,7 @@ static bool decode_pdf_rle(const std::vector<uint8> &rle, std::vector<uint8> &ou
 }
 #endif
 
-static void append_bytes(std::vector<uint8> &buf, const void *data, size_t len)
+void append_bytes(std::vector<uint8> &buf, const void *data, size_t len)
 {
 	if (len > 0) {
 		const uint8 *p = (const uint8 *)data;
@@ -269,7 +270,7 @@ static void append_bytes(std::vector<uint8> &buf, const void *data, size_t len)
 	}
 }
 
-static void append_fmt(std::vector<uint8> &buf, const char *fmt, ...)
+void append_fmt(std::vector<uint8> &buf, const char *fmt, ...)
 {
 	char tmp[512];
 	va_list ap;
@@ -287,7 +288,7 @@ static void append_fmt(std::vector<uint8> &buf, const char *fmt, ...)
 
 // Formats a 144-DPI pixel dimension in PDF points (px * 72 / 144 = px / 2)
 // without relying on locale-dependent floating-point formatting.
-static void format_points_144(char *dst, size_t dst_size, int px)
+void format_points_144(char *dst, size_t dst_size, int px)
 {
 	if ((px & 1) == 0) {
 		snprintf(dst, dst_size, "%d", px / 2);
@@ -296,7 +297,7 @@ static void format_points_144(char *dst, size_t dst_size, int px)
 	}
 }
 
-static bool build_pdf_document(const std::vector<RenderedPage> &pages, std::vector<uint8> &pdf)
+bool build_pdf_document(const std::vector<RenderedPage> &pages, std::vector<uint8> &pdf)
 {
 	pdf.clear();
 	if (pages.empty()) {
@@ -387,7 +388,7 @@ static bool build_pdf_document(const std::vector<RenderedPage> &pages, std::vect
 }
 
 #ifndef _WIN32
-static bool write_all_and_close(int fd, const uint8 *data, size_t len)
+bool write_all_and_close(int fd, const uint8 *data, size_t len)
 {
 	size_t written = 0;
 	while (written < len) {
@@ -410,7 +411,7 @@ static bool write_all_and_close(int fd, const uint8 *data, size_t len)
 	return ok;
 }
 
-static bool spool_pdf_to_dir(const char *spool_dir, const std::vector<uint8> &pdf)
+bool spool_pdf_to_dir(const char *spool_dir, const std::vector<uint8> &pdf)
 {
 	static unsigned long job_seq = 0;
 	unsigned long seq = ++job_seq;
@@ -447,7 +448,7 @@ struct WinPrintJob {
 	std::vector<RenderedPage> pages;
 };
 
-static DWORD WINAPI win_print_thread(LPVOID param)
+DWORD WINAPI win_print_thread(LPVOID param)
 {
 	WinPrintJob *job = (WinPrintJob *)param;
 	if (!job) {
@@ -572,7 +573,7 @@ static DWORD WINAPI win_print_thread(LPVOID param)
 	return 0;
 }
 
-static void present_print_job(std::vector<RenderedPage> &pages)
+void present_print_job(std::vector<RenderedPage> &pages)
 {
 	WinPrintJob *job = new WinPrintJob();
 	job->pages.swap(pages);
@@ -588,7 +589,7 @@ static void present_print_job(std::vector<RenderedPage> &pages)
 
 // POSIX: hand off to the unsandboxed Chameleon launcher when sandboxed,
 // otherwise present directly via PresentImageWriterPDF().
-static void present_print_job(std::vector<RenderedPage> &pages)
+void present_print_job(std::vector<RenderedPage> &pages)
 {
 	std::vector<uint8> pdf;
 	if (!build_pdf_document(pages, pdf) || pdf.empty()) {
