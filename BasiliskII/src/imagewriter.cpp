@@ -38,7 +38,9 @@ typedef int32_t int32;
 #include <vector>
 
 #ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
+#endif
 #include <windows.h>
 #include <commdlg.h>
 #else
@@ -407,6 +409,26 @@ static bool build_pdf_document(const std::vector<RenderedPage> &pages, std::vect
 #ifndef IMAGEWRITER_STANDALONE_TEST
 
 #ifndef _WIN32
+static bool write_all_and_close(int fd, const uint8 *data, size_t len)
+{
+	size_t written = 0;
+	while (written < len) {
+		ssize_t n = ::write(fd, data + written, len - written);
+		if (n < 0) {
+			if (errno == EINTR) {
+				continue;
+			}
+			break;
+		}
+		written += (size_t)n;
+	}
+	bool ok = (written == len);
+	if (::close(fd) != 0) {
+		ok = false;
+	}
+	return ok;
+}
+
 static bool spool_pdf_to_dir(const char *spool_dir, const std::vector<uint8> &pdf)
 {
 	static unsigned long job_seq = 0;
@@ -427,22 +449,7 @@ static bool spool_pdf_to_dir(const char *spool_dir, const std::vector<uint8> &pd
 	if (fd < 0) {
 		return false;
 	}
-	size_t written = 0;
-	while (written < pdf.size()) {
-		ssize_t n = ::write(fd, &pdf[written], pdf.size() - written);
-		if (n < 0) {
-			if (errno == EINTR) {
-				continue;
-			}
-			break;
-		}
-		written += (size_t)n;
-	}
-	bool ok = (written == pdf.size());
-	if (::close(fd) != 0) {
-		ok = false;
-	}
-	if (!ok || rename(tmp_path.c_str(), final_path.c_str()) != 0) {
+	if (!write_all_and_close(fd, &pdf[0], pdf.size()) || rename(tmp_path.c_str(), final_path.c_str()) != 0) {
 		unlink(tmp_path.c_str());
 		return false;
 	}
@@ -513,7 +520,7 @@ static DWORD WINAPI win_print_thread(LPVOID param)
 				}
 
 				// GDI 24-bit DIB expects BGR with 4-byte-aligned rows
-				const size_t stride = (((size_t)p.width * 3u) + 3u) & ~3u;
+				const size_t stride = (((size_t)p.width * 3u) + 3u) & ~(size_t)3u;
 				bgr.assign(stride * (size_t)p.height, 255);
 				for (int y = 0; y < p.height; y++) {
 					const uint8 *src = &rgb[(size_t)y * (size_t)p.width * 3u];
@@ -596,10 +603,10 @@ static void present_print_job(std::vector<RenderedPage> &pages)
 	}
 }
 
-#elif defined(__APPLE__) && defined(USE_SDL_VIDEO)
+#else
 
-// macOS: hand off to the unsandboxed Chameleon launcher when sandboxed,
-// otherwise present the native AppKit NSPrintOperation dialog directly.
+// POSIX: hand off to the unsandboxed Chameleon launcher when sandboxed,
+// otherwise present directly via PresentImageWriterPDF().
 static void present_print_job(std::vector<RenderedPage> &pages)
 {
 	std::vector<uint8> pdf;
@@ -614,118 +621,8 @@ static void present_print_job(std::vector<RenderedPage> &pages)
 		}
 		return;
 	}
-	if (!MacOSXPrintPDFData(&pdf[0], pdf.size(), "ImageWriter II Document")) {
-		fprintf(stderr, "ImageWriter II: failed to open macOS Print dialog\n");
-	}
-}
-
-#else
-
-// Linux / other Unix: hand off to the unsandboxed Chameleon launcher when sandboxed,
-// otherwise write a unique temporary PDF and open it in the host viewer.
-static void present_print_job(std::vector<RenderedPage> &pages)
-{
-	std::vector<uint8> pdf;
-	if (!build_pdf_document(pages, pdf) || pdf.empty()) {
-		fprintf(stderr, "ImageWriter II: failed to build PDF\n");
-		return;
-	}
-	const char *spool_dir = getenv("CHAMELEON_PRINT_SPOOL_DIR");
-	if (spool_dir != NULL && spool_dir[0] != '\0') {
-		if (!spool_pdf_to_dir(spool_dir, pdf)) {
-			fprintf(stderr, "ImageWriter II: failed to spool PDF to %s\n", spool_dir);
-		}
-		return;
-	}
-
-	const char *tmp_dir = getenv("TMPDIR");
-	if (!tmp_dir || !*tmp_dir) {
-		tmp_dir = "/tmp";
-	}
-
-	time_t now = time(NULL);
-	struct tm tm_buf;
-	memset(&tm_buf, 0, sizeof(tm_buf));
-	localtime_r(&now, &tm_buf);
-
-	int fd = -1;
-	std::string path;
-	for (int attempt = 0; attempt < 1000 && fd < 0; attempt++) {
-		char name[128];
-		if (attempt == 0) {
-			snprintf(name, sizeof(name), "ImageWriter_%04d%02d%02d_%02d%02d%02d.pdf",
-				tm_buf.tm_year + 1900, tm_buf.tm_mon + 1, tm_buf.tm_mday,
-				tm_buf.tm_hour, tm_buf.tm_min, tm_buf.tm_sec);
-		} else {
-			snprintf(name, sizeof(name), "ImageWriter_%04d%02d%02d_%02d%02d%02d_%d.pdf",
-				tm_buf.tm_year + 1900, tm_buf.tm_mon + 1, tm_buf.tm_mday,
-				tm_buf.tm_hour, tm_buf.tm_min, tm_buf.tm_sec, attempt);
-		}
-		path = std::string(tmp_dir);
-		if (!path.empty() && path[path.size() - 1] != '/') {
-			path += "/";
-		}
-		path += name;
-		fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0600);
-		if (fd < 0 && errno != EEXIST) {
-			break;
-		}
-	}
-	if (fd < 0) {
-		fprintf(stderr, "ImageWriter II: failed to create temporary PDF\n");
-		return;
-	}
-
-	size_t written = 0;
-	while (written < pdf.size()) {
-		ssize_t n = ::write(fd, &pdf[written], pdf.size() - written);
-		if (n < 0) {
-			if (errno == EINTR) {
-				continue;
-			}
-			break;
-		}
-		written += (size_t)n;
-	}
-	bool ok = (written == pdf.size());
-	if (::close(fd) != 0) {
-		ok = false;
-	}
-	if (!ok) {
-		unlink(path.c_str());
-		fprintf(stderr, "ImageWriter II: failed to write PDF to %s\n", path.c_str());
-		return;
-	}
-
-	printf("ImageWriter II: wrote %lu page(s) to %s\n", (unsigned long)pages.size(), path.c_str());
-
-	// Double-fork so the launched viewer is adopted by init and never leaves a zombie.
-	pid_t pid = fork();
-	if (pid == 0) {
-		pid_t pid2 = fork();
-		if (pid2 == 0) {
-			long max_fd = sysconf(_SC_OPEN_MAX);
-			if (max_fd < 0 || max_fd > 4096) {
-				max_fd = 1024;
-			}
-			for (int f = 3; f < (int)max_fd; f++) {
-				::close(f);
-			}
-#ifdef __APPLE__
-			const char *opener = "open";
-#else
-			const char *opener = "xdg-open";
-#endif
-			execlp(opener, opener, path.c_str(), (char *)NULL);
-			_exit(127);
-		}
-		_exit(0);
-	} else if (pid > 0) {
-		int status = 0;
-		while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
-		}
-	} else {
-		fprintf(stderr, "ImageWriter II: fork() failed while launching PDF viewer\n");
+	if (!PresentImageWriterPDF(&pdf[0], pdf.size(), "ImageWriter II Document")) {
+		fprintf(stderr, "ImageWriter II: failed to present PDF for printing\n");
 	}
 }
 
@@ -979,13 +876,11 @@ private:
 		} else {
 			cursor_y_ += line_feed_144_;
 			if (cursor_y_ >= page_height_) {
-				int overflow = (page_height_ > 0) ? (cursor_y_ - page_height_) : 0;
+				int overflow = cursor_y_ - page_height_;
 				if (page_dirty_) {
 					commit_current_page();
 				}
-				if (page_height_ > 0) {
-					cursor_y_ = overflow % page_height_;
-				}
+				cursor_y_ = overflow % page_height_;
 			}
 		}
 	}
@@ -1021,10 +916,8 @@ private:
 			}
 			break;
 		case 'V':
-			if (digits_value_ > 0) {
-				graphics_remaining_ = digits_value_;
-				state_ = kStateRepeatByte;
-			}
+			graphics_remaining_ = digits_value_;
+			state_ = kStateRepeatByte;
 			break;
 		case 'T':
 			line_feed_144_ = digits_value_;
@@ -1558,6 +1451,93 @@ SERDPort *CreateImageWriterSERDPort()
 {
 	return new ImageWriterSERDPort();
 }
+
+#ifndef _WIN32
+bool PresentImageWriterPDF(const unsigned char *pdf_data, size_t pdf_len, const char *job_title)
+{
+	if (pdf_data == NULL || pdf_len == 0) {
+		return false;
+	}
+#if defined(__APPLE__) && defined(USE_SDL_VIDEO)
+	return MacOSXPrintPDFData(pdf_data, pdf_len, job_title);
+#else
+	(void)job_title;
+	const char *tmp_dir = getenv("TMPDIR");
+	if (!tmp_dir || !*tmp_dir) {
+		tmp_dir = "/tmp";
+	}
+
+	time_t now = time(NULL);
+	struct tm tm_buf;
+	memset(&tm_buf, 0, sizeof(tm_buf));
+	localtime_r(&now, &tm_buf);
+
+	int fd = -1;
+	std::string path;
+	for (int attempt = 0; attempt < 1000 && fd < 0; attempt++) {
+		char name[128];
+		if (attempt == 0) {
+			snprintf(name, sizeof(name), "ImageWriter_%04d%02d%02d_%02d%02d%02d.pdf",
+				tm_buf.tm_year + 1900, tm_buf.tm_mon + 1, tm_buf.tm_mday,
+				tm_buf.tm_hour, tm_buf.tm_min, tm_buf.tm_sec);
+		} else {
+			snprintf(name, sizeof(name), "ImageWriter_%04d%02d%02d_%02d%02d%02d_%d.pdf",
+				tm_buf.tm_year + 1900, tm_buf.tm_mon + 1, tm_buf.tm_mday,
+				tm_buf.tm_hour, tm_buf.tm_min, tm_buf.tm_sec, attempt);
+		}
+		path = std::string(tmp_dir);
+		if (!path.empty() && path[path.size() - 1] != '/') {
+			path += "/";
+		}
+		path += name;
+		fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0600);
+		if (fd < 0 && errno != EEXIST) {
+			break;
+		}
+	}
+	if (fd < 0) {
+		fprintf(stderr, "ImageWriter II: failed to create temporary PDF\n");
+		return false;
+	}
+	if (!write_all_and_close(fd, pdf_data, pdf_len)) {
+		unlink(path.c_str());
+		fprintf(stderr, "ImageWriter II: failed to write PDF to %s\n", path.c_str());
+		return false;
+	}
+
+	// Double-fork so the launched viewer is adopted by init and never leaves a zombie.
+	pid_t pid = fork();
+	if (pid == 0) {
+		pid_t pid2 = fork();
+		if (pid2 == 0) {
+			long max_fd = sysconf(_SC_OPEN_MAX);
+			if (max_fd < 0 || max_fd > 4096) {
+				max_fd = 1024;
+			}
+			for (int f = 3; f < (int)max_fd; f++) {
+				::close(f);
+			}
+#ifdef __APPLE__
+			const char *opener = "open";
+#else
+			const char *opener = "xdg-open";
+#endif
+			execlp(opener, opener, path.c_str(), (char *)NULL);
+			_exit(127);
+		}
+		_exit(0);
+	} else if (pid > 0) {
+		int status = 0;
+		while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+		}
+	} else {
+		fprintf(stderr, "ImageWriter II: fork() failed while launching PDF viewer\n");
+		return false;
+	}
+	return true;
+#endif
+}
+#endif
 
 #else
 

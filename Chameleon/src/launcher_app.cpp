@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "launcher_app.h"
+#include "imagewriter.h"
 #include "imgui_style.h"
 
 #include "imgui.h"
@@ -20,14 +21,10 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <sys/stat.h>
-#include <sys/wait.h>
 #include <unistd.h>
 #endif
 
 #include "sysdeps.h"
-#if defined(__APPLE__) && defined(USE_SDL_VIDEO)
-#include "utils_macosx.h"
-#endif
 
 #include <algorithm>
 #include <cctype>
@@ -243,76 +240,6 @@ static void CleanupPrintSpoolDir(std::string &dir)
 	dir.clear();
 }
 
-static void PresentSpooledPdf(const std::vector<uint8> &pdf, const std::string &title)
-{
-#if defined(__APPLE__) && defined(USE_SDL_VIDEO)
-	if (!MacOSXPrintPDFData(pdf.data(), pdf.size(), title.c_str())) {
-		std::fprintf(stderr, "Chameleon: failed to open macOS Print dialog for spooled PDF\n");
-	}
-#else
-	(void)title;
-	const char *tmp = std::getenv("TMPDIR");
-	if (!tmp || !*tmp) {
-		tmp = "/tmp";
-	}
-	std::string tmpl(tmp);
-	if (!tmpl.empty() && tmpl.back() != '/') {
-		tmpl += '/';
-	}
-	tmpl += "ImageWriter_XXXXXX.pdf";
-	std::vector<char> buf(tmpl.begin(), tmpl.end());
-	buf.push_back('\0');
-	int fd = mkstemps(buf.data(), 4);
-	if (fd < 0) {
-		return;
-	}
-	size_t written = 0;
-	while (written < pdf.size()) {
-		ssize_t n = ::write(fd, pdf.data() + written, pdf.size() - written);
-		if (n < 0) {
-			if (errno == EINTR) {
-				continue;
-			}
-			break;
-		}
-		written += static_cast<size_t>(n);
-	}
-	bool ok = (written == pdf.size());
-	if (::close(fd) != 0) {
-		ok = false;
-	}
-	if (!ok) {
-		unlink(buf.data());
-		return;
-	}
-	pid_t pid = fork();
-	if (pid == 0) {
-		pid_t pid2 = fork();
-		if (pid2 == 0) {
-			long max_fd = sysconf(_SC_OPEN_MAX);
-			if (max_fd < 0 || max_fd > 4096) {
-				max_fd = 1024;
-			}
-			for (int f = 3; f < static_cast<int>(max_fd); ++f) {
-				::close(f);
-			}
-#ifdef __APPLE__
-			const char *opener = "open";
-#else
-			const char *opener = "xdg-open";
-#endif
-			execlp(opener, opener, buf.data(), static_cast<char *>(nullptr));
-			_exit(127);
-		}
-		_exit(0);
-	} else if (pid > 0) {
-		int status = 0;
-		while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
-		}
-	}
-#endif
-}
-
 static void PollVmPrintSpool(VmEntry &vm, bool force)
 {
 	if (vm.print_spool_dir.empty()) {
@@ -351,7 +278,11 @@ static void PollVmPrintSpool(VmEntry &vm, bool force)
 		}
 		std::string full = vm.print_spool_dir + "/" + name;
 		// O_NONBLOCK prevents blocking the launcher UI thread if the sandboxed VM created a FIFO.
-		int fd = ::open(full.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+		int open_flags = O_RDONLY | O_NOFOLLOW | O_NONBLOCK;
+#ifdef O_CLOEXEC
+		open_flags |= O_CLOEXEC;
+#endif
+		int fd = ::open(full.c_str(), open_flags);
 		if (fd < 0) {
 			if (unlink(full.c_str()) != 0 && (errno == EISDIR || errno == EPERM)) {
 				rmdir(full.c_str());
@@ -399,7 +330,7 @@ static void PollVmPrintSpool(VmEntry &vm, bool force)
 			std::string title = vm.display_name.empty()
 				? std::string("ImageWriter II Document")
 				: (vm.display_name + " - ImageWriter II");
-			PresentSpooledPdf(pdf, title);
+			PresentImageWriterPDF(pdf.data(), pdf.size(), title.c_str());
 			++presented;
 		}
 	}

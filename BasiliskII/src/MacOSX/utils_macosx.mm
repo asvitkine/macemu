@@ -155,8 +155,8 @@ typedef int IWPageIndex;
 	NSRect initialFrame = NSMakeRect(0, 0, 612, 792);
 	size_t count = (doc != NULL) ? CGPDFDocumentGetNumberOfPages(doc) : 0;
 	if (count > 0) {
-		CGFloat maxW = 0.0;
-		CGFloat maxH = 0.0;
+		double maxW = 0.0;
+		double maxH = 0.0;
 		for (size_t i = 1; i <= count; i++) {
 			CGPDFPageRef p = CGPDFDocumentGetPage(doc, i);
 			if (p != NULL) {

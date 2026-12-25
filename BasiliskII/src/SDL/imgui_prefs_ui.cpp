@@ -2232,11 +2232,19 @@ void ImGuiPrefsPanel::DrawNetworkSerialTab(const DrawContext &ctx)
 #endif
 		}
 	}
-	if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
-		ImGui::SetTooltip("Emulates an Apple ImageWriter II on Serial B.\n"
-		                  "Select ImageWriter in the Mac OS Chooser to print via the host Print dialog.");
-	}
-	if (!use_imagewriter) {
+	HelpMarker("Emulates an Apple ImageWriter II on the Printer Port (Serial B) and opens the host Print dialog when a job finishes.\n\n"
+	           "Guest setup:\n"
+	           "1. Open the Apple menu -> Chooser.\n"
+	           "2. Select ImageWriter (or ImageWriter GX) and choose the Printer Port.\n"
+	           "3. For QuickDraw GX, click Create and set the new Desktop Printer as default.\n\n"
+	           "Note: Mac OS 9 does not install the ImageWriter driver by default; copy it from Mac OS 9 CD Extras or System 7/8 Extensions.");
+	if (use_imagewriter) {
+		ImGui::Indent();
+		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+		ImGui::TextWrapped("In Mac OS: open Chooser -> select ImageWriter (or ImageWriter GX) -> Printer Port. (On Mac OS 9, install the ImageWriter extension from CD Extras.)");
+		ImGui::PopStyleColor();
+		ImGui::Unindent();
+	} else {
 		PrefStringInput(doc, "Printer Port (Serial B)", "serialb", 260.0f, /*remove_if_empty=*/false);
 	}
 }
