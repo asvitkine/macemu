@@ -7,10 +7,10 @@
 #include "imgui_backend.h"
 #include "imgui_file_dialog.h"
 #include "imgui_prefs_ui.h"
+#include "launcher_print_spool.h"
 #include "vm_bundle.h"
 #include "vm_process.h"
 
-#include <chrono>
 #include <memory>
 #include <string>
 #include <vector>
@@ -26,8 +26,7 @@ struct VmEntry {
 	std::string output_log;
 	bool last_exit_error = false;
 	bool stop_requested = false;
-	std::string print_spool_dir;
-	std::chrono::steady_clock::time_point next_print_poll{};
+	LauncherPrintSpool print_spool;
 };
 
 class LauncherApp {
