@@ -1,9 +1,5 @@
-/*
- *  imagewriter.h - Virtual Apple ImageWriter II serial printer
- *
- *  Copyright (C) 2026 Basilisk II / SheepShaver contributors
- *  Licensed under the GNU General Public License v2 or later.
- */
+// imagewriter.h - Virtual Apple ImageWriter II serial printer
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #ifndef IMAGEWRITER_H
 #define IMAGEWRITER_H

@@ -1,9 +1,5 @@
-/*
- *  launcher_print_spool.cpp - Print spool broker for sandboxed Chameleon VMs
- *
- *  Copyright (C) 2026 Basilisk II / SheepShaver contributors
- *  Licensed under the GNU General Public License v2 or later.
- */
+// launcher_print_spool.cpp - Print spool broker for sandboxed Chameleon VMs
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "launcher_print_spool.h"
 #include "imagewriter.h"
