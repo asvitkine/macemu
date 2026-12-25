@@ -1071,6 +1071,9 @@ static void update_mouse_grab()
 		SDL_SetRelativeMouseMode(SDL_TRUE);
 	} else {
 		SDL_SetRelativeMouseMode(SDL_FALSE);
+		if (sdl_window && display_type != DISPLAY_SCREEN) {
+			SDL_SetWindowGrab(sdl_window, SDL_FALSE);
+		}
 	}
 }
 
