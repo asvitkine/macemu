@@ -21,12 +21,10 @@
 #ifndef UTILS_MACOSX_H
 #define UTILS_MACOSX_H
 
-#ifdef USE_SDL
-#ifdef SDL_VERSION_ATLEAST
+#if defined(USE_SDL) && defined(SDL_VERSION_ATLEAST)
 #if SDL_VERSION_ATLEAST(2,0,0)
 void disable_SDL2_macosx_menu_bar_keyboard_shortcuts();
 bool is_fullscreen_osx(SDL_Window * window);
-#endif
 #endif
 #endif
 
