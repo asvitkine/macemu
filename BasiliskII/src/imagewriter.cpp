@@ -195,12 +195,12 @@ static Rgb make_rgb(uint8 r, uint8 g, uint8 b)
 static Rgb ribbon_color(int idx)
 {
 	switch (idx) {
-	case 1: return make_rgb(255, 230, 0);	// Yellow
-	case 2: return make_rgb(230, 0, 126);	// Magenta
-	case 3: return make_rgb(0, 174, 239);	// Cyan
-	case 4: return make_rgb(245, 130, 32);	// Orange (Y+M)
-	case 5: return make_rgb(0, 166, 81);	// Green (Y+C)
-	case 6: return make_rgb(102, 45, 145);	// Purple (M+C)
+	case 1: return make_rgb(255, 255, 0);	// Yellow
+	case 2: return make_rgb(255, 0, 255);	// Magenta
+	case 3: return make_rgb(0, 255, 255);	// Cyan
+	case 4: return make_rgb(255, 128, 0);	// Orange (Y+M)
+	case 5: return make_rgb(0, 255, 0);		// Green (Y+C)
+	case 6: return make_rgb(128, 0, 255);	// Purple (M+C)
 	default: return make_rgb(0, 0, 0);		// Black
 	}
 }
@@ -1623,7 +1623,7 @@ int main()
 	// Pin 0 is at y = 48 (row 48 painted, row 49 untouched in 144 DPI Best mode!)
 	Rgb px_on = dec.pixel_at(105, 48);
 	Rgb px_gap = dec.pixel_at(105, 49);
-	assert(px_on.r == 0 && px_on.g > 140 && px_on.g < 170 && px_on.b == 0);
+	assert(px_on.r == 0 && px_on.g == 255 && px_on.b == 0);
 	assert(px_gap.r == 255 && px_gap.g == 255 && px_gap.b == 255);
 
 	// 6. Test ESC V 9999 clamp (must not overflow or hang)
