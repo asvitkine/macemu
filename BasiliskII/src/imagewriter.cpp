@@ -619,30 +619,7 @@ public:
 
 	void reset_printer()
 	{
-		page_width_ = kDefaultWidthPx;
-		page_height_ = kDefaultHeightPx;
-		horiz_dpi_ = 72;			// Default 9 cpi / 72 DPI
-		line_feed_144_ = 24;		// Default 1/6 inch (24/144")
-		reverse_feed_ = false;
-		auto_lf_on_cr_ = false;
-		left_margin_px_ = 0;
-		cursor_x_ = 0.0;
-		cursor_y_ = 0;
-		color_idx_ = 0;				// Black
-		bold_ = false;
-		underline_ = false;
-		double_width_ = false;
-		state_ = kStateNormal;
-		digit_cmd_ = 0;
-		digits_needed_ = 0;
-		digits_got_ = 0;
-		digits_seen_ = false;
-		digits_value_ = 0;
-		graphics_remaining_ = 0;
-		skip_remaining_ = 0;
-		sw_cmd_ = 0;
-		sw_got_ = 0;
-		sw_b1_ = 0;
+		ps_ = PrinterState();
 		release_canvas();
 	}
 
@@ -699,9 +676,37 @@ private:
 		kStateSoftwareSwitch
 	};
 
+	struct PrinterState {
+		int page_width = kDefaultWidthPx;
+		int page_height = kDefaultHeightPx;
+		int horiz_dpi = 72;			// Default 9 cpi / 72 DPI
+		int line_feed_144 = 24;		// Default 1/6 inch (24/144")
+		bool reverse_feed = false;
+		bool auto_lf_on_cr = false;
+		int left_margin_px = 0;
+		double cursor_x = 0.0;
+		int cursor_y = 0;
+		int color_idx = 0;			// Black
+		bool bold = false;
+		bool underline = false;
+		bool double_width = false;
+
+		ParseState state = kStateNormal;
+		uint8 digit_cmd = 0;
+		int digits_needed = 0;
+		int digits_got = 0;
+		bool digits_seen = false;
+		int digits_value = 0;
+		int graphics_remaining = 0;
+		int skip_remaining = 0;
+		uint8 sw_cmd = 0;
+		int sw_got = 0;
+		uint8 sw_b1 = 0;
+	};
+
 	void ensure_canvas()
 	{
-		const size_t needed = (size_t)page_width_ * (size_t)page_height_ * 3u;
+		const size_t needed = (size_t)ps_.page_width * (size_t)ps_.page_height * 3u;
 		if (canvas_.size() != needed) {
 			canvas_.assign(needed, 255);
 		}
@@ -728,24 +733,24 @@ private:
 			if (total_job_bytes_ + rle.size() <= kMaxJobBytes) {
 				pages_.push_back(RenderedPage());
 				RenderedPage &p = pages_.back();
-				p.width = page_width_;
-				p.height = page_height_;
+				p.width = ps_.page_width;
+				p.height = ps_.page_height;
 				p.rle_rgb.swap(rle);
 				total_job_bytes_ += p.rle_rgb.size();
 			}
 		}
 		clear_canvas();
-		cursor_x_ = (double)left_margin_px_;
-		cursor_y_ = 0;
+		ps_.cursor_x = (double)ps_.left_margin_px;
+		ps_.cursor_y = 0;
 	}
 
 	void plot_pixel(int x, int y, Rgb col)
 	{
-		if (x < 0 || x >= page_width_ || y < 0 || y >= page_height_) {
+		if (x < 0 || x >= ps_.page_width || y < 0 || y >= ps_.page_height) {
 			return;
 		}
 		ensure_canvas();
-		size_t off = ((size_t)y * (size_t)page_width_ + (size_t)x) * 3u;
+		size_t off = ((size_t)y * (size_t)ps_.page_width + (size_t)x) * 3u;
 		// Subtractive multiplicative blend for realistic CMYK ribbon overprinting
 		canvas_[off]     = (uint8)(((int)canvas_[off] * (int)col.r) / 255);
 		canvas_[off + 1] = (uint8)(((int)canvas_[off + 1] * (int)col.g) / 255);
@@ -755,26 +760,26 @@ private:
 
 	void advance_cursor_x(double step)
 	{
-		cursor_x_ += step;
-		const double max_x = (double)(page_width_ + 16);
-		if (cursor_x_ > max_x) {
-			cursor_x_ = max_x;
+		ps_.cursor_x += step;
+		const double max_x = (double)(ps_.page_width + 16);
+		if (ps_.cursor_x > max_x) {
+			ps_.cursor_x = max_x;
 		}
 	}
 
-	// Draws a single 8-pin vertical column at the current cursor_x_ and advances cursor_x_.
+	// Draws a single 8-pin vertical column at the current cursor_x and advances cursor_x.
 	void draw_pin_column(uint8 col_bits, double step_x, int pin_h, bool double_strike)
 	{
-		if (col_bits != 0 && cursor_x_ < (double)page_width_) {
-			const int x0 = (int)(cursor_x_ + 0.5);
-			int x1 = (int)(cursor_x_ + step_x + 0.5);
+		if (col_bits != 0 && ps_.cursor_x < (double)ps_.page_width) {
+			const int x0 = (int)(ps_.cursor_x + 0.5);
+			int x1 = (int)(ps_.cursor_x + step_x + 0.5);
 			if (x1 <= x0) {
 				x1 = x0 + 1;
 			}
-			const Rgb col = ribbon_color(color_idx_);
+			const Rgb col = ribbon_color(ps_.color_idx);
 			for (int pin = 0; pin < 8; pin++) {
 				if (col_bits & (1u << pin)) {
-					int y0 = cursor_y_ + pin * 2;
+					int y0 = ps_.cursor_y + pin * 2;
 					for (int py = y0; py < y0 + pin_h; py++) {
 						for (int px = x0; px < x1; px++) {
 							plot_pixel(px, py, col);
@@ -791,10 +796,10 @@ private:
 
 	void draw_graphics_column(uint8 col_bits)
 	{
-		const double step_x = (double)kCanvasDpi / (double)horiz_dpi_;
+		const double step_x = (double)kCanvasDpi / (double)ps_.horiz_dpi;
 		// In Best mode (144/160 DPI or 1/144" interleaved feed), each pin paints
 		// 1 canvas row so interleaved passes don't overlap and double-darken.
-		const int pin_h = (horiz_dpi_ >= 144 || line_feed_144_ == 1) ? 1 : 2;
+		const int pin_h = (ps_.horiz_dpi >= 144 || ps_.line_feed_144 == 1) ? 1 : 2;
 		draw_pin_column(col_bits, step_x, pin_h, false);
 	}
 
@@ -803,8 +808,8 @@ private:
 		if (ch < 0x20 || ch > 0x7E) {
 			return;
 		}
-		const int scale_x = double_width_ ? 2 : 1;
-		const double step_x = (double)kCanvasDpi / (double)horiz_dpi_;
+		const int scale_x = ps_.double_width ? 2 : 1;
+		const double step_x = (double)kCanvasDpi / (double)ps_.horiz_dpi;
 		const uint8 *rows = kFont8x8[ch - 0x20];
 
 		for (int c = 0; c < kCharCellDots; c++) {
@@ -815,96 +820,96 @@ private:
 					col_bits |= (uint8)(1u << row);
 				}
 			}
-			if (underline_) {
+			if (ps_.underline) {
 				col_bits |= 0x80;
 			}
 			for (int rep = 0; rep < scale_x; rep++) {
-				draw_pin_column(col_bits, step_x, 2, bold_);
+				draw_pin_column(col_bits, step_x, 2, ps_.bold);
 			}
 		}
 	}
 
 	void do_line_feed()
 	{
-		if (reverse_feed_) {
-			cursor_y_ -= line_feed_144_;
-			if (cursor_y_ < 0) {
-				cursor_y_ = 0;
+		if (ps_.reverse_feed) {
+			ps_.cursor_y -= ps_.line_feed_144;
+			if (ps_.cursor_y < 0) {
+				ps_.cursor_y = 0;
 			}
 		} else {
-			cursor_y_ += line_feed_144_;
-			if (cursor_y_ >= page_height_) {
-				int overflow = cursor_y_ - page_height_;
+			ps_.cursor_y += ps_.line_feed_144;
+			if (ps_.cursor_y >= ps_.page_height) {
+				int overflow = ps_.cursor_y - ps_.page_height;
 				if (page_dirty_) {
 					commit_current_page();
 				}
-				cursor_y_ = overflow % page_height_;
+				ps_.cursor_y = overflow % ps_.page_height;
 			}
 		}
 	}
 
 	void begin_digits(uint8 cmd, int count)
 	{
-		digit_cmd_ = cmd;
-		digits_needed_ = count;
-		digits_got_ = 0;
-		digits_seen_ = false;
-		digits_value_ = 0;
-		state_ = kStateDigits;
+		ps_.digit_cmd = cmd;
+		ps_.digits_needed = count;
+		ps_.digits_got = 0;
+		ps_.digits_seen = false;
+		ps_.digits_value = 0;
+		ps_.state = kStateDigits;
 	}
 
 	void finish_digits()
 	{
-		state_ = kStateNormal;
-		if (!digits_seen_) {
+		ps_.state = kStateNormal;
+		if (!ps_.digits_seen) {
 			return;
 		}
-		switch (digit_cmd_) {
+		switch (ps_.digit_cmd) {
 		case 'G':
 		case 'S':
-			if (digits_value_ > 0) {
-				graphics_remaining_ = digits_value_;
-				state_ = kStateGraphicsData;
+			if (ps_.digits_value > 0) {
+				ps_.graphics_remaining = ps_.digits_value;
+				ps_.state = kStateGraphicsData;
 			}
 			break;
 		case 'g':
-			if (digits_value_ > 0) {
-				graphics_remaining_ = digits_value_ * 8;
-				state_ = kStateGraphicsData;
+			if (ps_.digits_value > 0) {
+				ps_.graphics_remaining = ps_.digits_value * 8;
+				ps_.state = kStateGraphicsData;
 			}
 			break;
 		case 'V':
-			graphics_remaining_ = digits_value_;
-			state_ = kStateRepeatByte;
+			ps_.graphics_remaining = ps_.digits_value;
+			ps_.state = kStateRepeatByte;
 			break;
 		case 'T':
-			line_feed_144_ = digits_value_;
+			ps_.line_feed_144 = ps_.digits_value;
 			break;
 		case 'F': {
-			double x = (double)left_margin_px_ + (double)digits_value_ * ((double)kCanvasDpi / (double)horiz_dpi_);
-			const double max_x = (double)(page_width_ + 16);
-			cursor_x_ = (x > max_x) ? max_x : x;
+			double x = (double)ps_.left_margin_px + (double)ps_.digits_value * ((double)kCanvasDpi / (double)ps_.horiz_dpi);
+			const double max_x = (double)(ps_.page_width + 16);
+			ps_.cursor_x = (x > max_x) ? max_x : x;
 			break;
 		}
 		case 'L': {
 			// Left margin in characters (8 dots per char at current pitch)
-			double char_w = (double)kCharCellDots * ((double)kCanvasDpi / (double)horiz_dpi_);
-			left_margin_px_ = (int)((double)digits_value_ * char_w + 0.5);
-			if (left_margin_px_ >= page_width_) {
-				left_margin_px_ = 0;
+			double char_w = (double)kCharCellDots * ((double)kCanvasDpi / (double)ps_.horiz_dpi);
+			ps_.left_margin_px = (int)((double)ps_.digits_value * char_w + 0.5);
+			if (ps_.left_margin_px >= ps_.page_width) {
+				ps_.left_margin_px = 0;
 			}
 			break;
 		}
 		case 'H': {
 			// Form length in 1/144 inch units
-			int new_h = digits_value_;
-			if (new_h >= kMinHeightPx && new_h <= kMaxHeightPx && new_h != page_height_) {
+			int new_h = ps_.digits_value;
+			if (new_h >= kMinHeightPx && new_h <= kMaxHeightPx && new_h != ps_.page_height) {
 				if (page_dirty_) {
 					commit_current_page();
 				}
-				page_height_ = new_h;
+				ps_.page_height = new_h;
 				release_canvas();
-				cursor_y_ = 0;
+				ps_.cursor_y = 0;
 			}
 			break;
 		}
@@ -915,7 +920,7 @@ private:
 
 	void process_esc(uint8 b)
 	{
-		state_ = kStateNormal;
+		ps_.state = kStateNormal;
 		switch (b) {
 		// Graphics
 		case 'G':
@@ -930,21 +935,21 @@ private:
 			break;
 
 		// Horizontal density / pitch
-		case 'n': horiz_dpi_ = 72;  break;	// 9 cpi (Mac Faster)
-		case 'N': horiz_dpi_ = 80;  break;	// 10 cpi
-		case 'E': horiz_dpi_ = 96;  break;	// 12 cpi
-		case 'e': horiz_dpi_ = 107; break;	// 12 cpi elite
-		case 'q': horiz_dpi_ = 120; break;	// 15 cpi
-		case 'Q': horiz_dpi_ = 136; break;	// 17 cpi
-		case 'p': horiz_dpi_ = 144; break;	// 12 cpi prop (Mac Best)
-		case 'P': horiz_dpi_ = 160; break;	// 10 cpi prop
+		case 'n': ps_.horiz_dpi = 72;  break;	// 9 cpi (Mac Faster)
+		case 'N': ps_.horiz_dpi = 80;  break;	// 10 cpi
+		case 'E': ps_.horiz_dpi = 96;  break;	// 12 cpi
+		case 'e': ps_.horiz_dpi = 107; break;	// 12 cpi elite
+		case 'q': ps_.horiz_dpi = 120; break;	// 15 cpi
+		case 'Q': ps_.horiz_dpi = 136; break;	// 17 cpi
+		case 'p': ps_.horiz_dpi = 144; break;	// 12 cpi prop (Mac Best)
+		case 'P': ps_.horiz_dpi = 160; break;	// 10 cpi prop
 
 		// Vertical spacing & direction
 		case 'T': begin_digits('T', 2); break;
-		case 'A': line_feed_144_ = 24;  break;	// 1/6 inch
-		case 'B': line_feed_144_ = 18;  break;	// 1/8 inch
-		case 'f': reverse_feed_ = false; break;
-		case 'r': reverse_feed_ = true;  break;
+		case 'A': ps_.line_feed_144 = 24;  break;	// 1/6 inch
+		case 'B': ps_.line_feed_144 = 18;  break;	// 1/8 inch
+		case 'f': ps_.reverse_feed = false; break;
+		case 'r': ps_.reverse_feed = true;  break;
 
 		// Horizontal positioning & margins
 		case 'F': begin_digits('F', 4); break;
@@ -953,7 +958,7 @@ private:
 
 		// Color ribbon
 		case 'K':
-			state_ = kStateColorDigit;
+			ps_.state = kStateColorDigit;
 			break;
 
 		// Printer ID query ("IW10C\r" = ImageWriter II, 10" carriage, Color ribbon)
@@ -968,10 +973,10 @@ private:
 		}
 
 		// Text style attributes
-		case '!': bold_ = true; break;
-		case '"': bold_ = false; break;
-		case 'X': underline_ = true; break;
-		case 'Y': underline_ = false; break;
+		case '!': ps_.bold = true; break;
+		case '"': ps_.bold = false; break;
+		case 'X': ps_.underline = true; break;
+		case 'Y': ps_.underline = false; break;
 
 		// Reset
 		case 'c':
@@ -984,23 +989,23 @@ private:
 		// Software switches: ESC Z <b1> <b2> (set) / ESC D <b1> <b2> (clear)
 		case 'Z':
 		case 'D':
-			sw_cmd_ = b;
-			sw_got_ = 0;
-			sw_b1_ = 0;
-			state_ = kStateSoftwareSwitch;
+			ps_.sw_cmd = b;
+			ps_.sw_got = 0;
+			ps_.sw_b1 = 0;
+			ps_.state = kStateSoftwareSwitch;
 			break;
 
 		// Print quality: ESC a <'0'|'1'|'2'> (1 argument byte)
 		case 'a':
-			skip_remaining_ = 1;
-			state_ = kStateSkipBytes;
+			ps_.skip_remaining = 1;
+			ps_.state = kStateSkipBytes;
 			break;
 
 		// Horizontal tab stop lists: ESC ( ... . / ESC ) ... .
 		case '(':
 		case ')':
-			skip_remaining_ = kMaxTabSkipBytes;
-			state_ = kStateSkipUntilDot;
+			ps_.skip_remaining = kMaxTabSkipBytes;
+			ps_.state = kStateSkipUntilDot;
 			break;
 
 		// Single-byte control commands that need no raster action
@@ -1025,72 +1030,72 @@ private:
 
 	void process_byte(uint8 b)
 	{
-		switch (state_) {
+		switch (ps_.state) {
 		case kStateGraphicsData:
 			draw_graphics_column(b);
-			graphics_remaining_--;
-			if (graphics_remaining_ <= 0) {
-				state_ = kStateNormal;
+			ps_.graphics_remaining--;
+			if (ps_.graphics_remaining <= 0) {
+				ps_.state = kStateNormal;
 			}
 			return;
 
 		case kStateRepeatByte:
-			for (int i = 0; i < graphics_remaining_; i++) {
+			for (int i = 0; i < ps_.graphics_remaining; i++) {
 				draw_graphics_column(b);
-				if (cursor_x_ >= (double)page_width_) {
+				if (ps_.cursor_x >= (double)ps_.page_width) {
 					break;
 				}
 			}
-			graphics_remaining_ = 0;
-			state_ = kStateNormal;
+			ps_.graphics_remaining = 0;
+			ps_.state = kStateNormal;
 			return;
 
 		case kStateColorDigit:
 			if (b >= '0' && b <= '6') {
-				color_idx_ = b - '0';
+				ps_.color_idx = b - '0';
 			}
-			state_ = kStateNormal;
+			ps_.state = kStateNormal;
 			return;
 
 		case kStateSoftwareSwitch:
-			if (sw_got_ == 0) {
-				sw_b1_ = b;
-				sw_got_ = 1;
+			if (ps_.sw_got == 0) {
+				ps_.sw_b1 = b;
+				ps_.sw_got = 1;
 			} else {
 				// Bit 0x20 of byte 1 controls Auto-LF on CR
-				if (sw_b1_ & 0x20) {
-					auto_lf_on_cr_ = (sw_cmd_ == 'Z');
+				if (ps_.sw_b1 & 0x20) {
+					ps_.auto_lf_on_cr = (ps_.sw_cmd == 'Z');
 				}
-				state_ = kStateNormal;
+				ps_.state = kStateNormal;
 			}
 			return;
 
 		case kStateSkipBytes:
-			skip_remaining_--;
-			if (skip_remaining_ <= 0) {
-				state_ = kStateNormal;
+			ps_.skip_remaining--;
+			if (ps_.skip_remaining <= 0) {
+				ps_.state = kStateNormal;
 			}
 			return;
 
 		case kStateSkipUntilDot:
-			skip_remaining_--;
-			if (b == '.' || skip_remaining_ <= 0) {
-				state_ = kStateNormal;
+			ps_.skip_remaining--;
+			if (b == '.' || ps_.skip_remaining <= 0) {
+				ps_.state = kStateNormal;
 			}
 			return;
 
 		case kStateDigits:
 			if (b >= '0' && b <= '9') {
-				digits_value_ = digits_value_ * 10 + (b - '0');
-				digits_got_++;
-				digits_seen_ = true;
-				if (digits_got_ >= digits_needed_) {
+				ps_.digits_value = ps_.digits_value * 10 + (b - '0');
+				ps_.digits_got++;
+				ps_.digits_seen = true;
+				if (ps_.digits_got >= ps_.digits_needed) {
 					finish_digits();
 				}
-			} else if (b == ' ' && !digits_seen_) {
+			} else if (b == ' ' && !ps_.digits_seen) {
 				// Allow leading spaces in numeric args (e.g. "ESC F   5")
-				digits_got_++;
-				if (digits_got_ >= digits_needed_) {
+				ps_.digits_got++;
+				if (ps_.digits_got >= ps_.digits_needed) {
 					finish_digits();
 				}
 			} else {
@@ -1112,11 +1117,11 @@ private:
 		// Normal mode byte handling
 		switch (b) {
 		case 0x1B:	// ESC
-			state_ = kStateEsc;
+			ps_.state = kStateEsc;
 			break;
 		case 0x0D:	// CR
-			cursor_x_ = (double)left_margin_px_;
-			if (auto_lf_on_cr_) {
+			ps_.cursor_x = (double)ps_.left_margin_px;
+			if (ps_.auto_lf_on_cr) {
 				do_line_feed();
 			}
 			break;
@@ -1127,33 +1132,33 @@ private:
 			if (page_dirty_) {
 				commit_current_page();
 			} else {
-				cursor_x_ = (double)left_margin_px_;
-				cursor_y_ = 0;
+				ps_.cursor_x = (double)ps_.left_margin_px;
+				ps_.cursor_y = 0;
 			}
 			break;
 		case 0x08: { // BS
-			double char_w = (double)kCharCellDots * ((double)kCanvasDpi / (double)horiz_dpi_);
-			cursor_x_ -= char_w;
-			if (cursor_x_ < (double)left_margin_px_) {
-				cursor_x_ = (double)left_margin_px_;
+			double char_w = (double)kCharCellDots * ((double)kCanvasDpi / (double)ps_.horiz_dpi);
+			ps_.cursor_x -= char_w;
+			if (ps_.cursor_x < (double)ps_.left_margin_px) {
+				ps_.cursor_x = (double)ps_.left_margin_px;
 			}
 			break;
 		}
 		case 0x09: { // HT (8-char tab stops)
-			double tab_w = (double)(kCharCellDots * 8) * ((double)kCanvasDpi / (double)horiz_dpi_);
-			int next_tab = (int)(cursor_x_ / tab_w) + 1;
-			cursor_x_ = (double)next_tab * tab_w;
-			const double max_x = (double)(page_width_ + 16);
-			if (cursor_x_ > max_x) {
-				cursor_x_ = max_x;
+			double tab_w = (double)(kCharCellDots * 8) * ((double)kCanvasDpi / (double)ps_.horiz_dpi);
+			int next_tab = (int)(ps_.cursor_x / tab_w) + 1;
+			ps_.cursor_x = (double)next_tab * tab_w;
+			const double max_x = (double)(ps_.page_width + 16);
+			if (ps_.cursor_x > max_x) {
+				ps_.cursor_x = max_x;
 			}
 			break;
 		}
 		case 0x0E:	// SO (double width on)
-			double_width_ = true;
+			ps_.double_width = true;
 			break;
 		case 0x0F:	// SI (double width off)
-			double_width_ = false;
+			ps_.double_width = false;
 			break;
 		default:
 			if (b >= 0x20 && b <= 0x7E) {
@@ -1163,36 +1168,11 @@ private:
 		}
 	}
 
-	int page_width_;
-	int page_height_;
-	int horiz_dpi_;
-	int line_feed_144_;
-	bool reverse_feed_;
-	bool auto_lf_on_cr_;
-	int left_margin_px_;
-	double cursor_x_;
-	int cursor_y_;
-	int color_idx_;
-	bool bold_;
-	bool underline_;
-	bool double_width_;
-
-	ParseState state_;
-	uint8 digit_cmd_;
-	int digits_needed_;
-	int digits_got_;
-	bool digits_seen_;
-	int digits_value_;
-	int graphics_remaining_;
-	int skip_remaining_;
-	uint8 sw_cmd_;
-	int sw_got_;
-	uint8 sw_b1_;
-
+	PrinterState ps_;
 	std::vector<uint8> canvas_;
-	bool page_dirty_;
+	bool page_dirty_ = false;
 	std::vector<RenderedPage> pages_;
-	size_t total_job_bytes_;
+	size_t total_job_bytes_ = 0;
 	std::deque<uint8> response_;
 };
 
