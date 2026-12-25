@@ -63,7 +63,6 @@ struct media_poll_state {
 };
 
 static media_poll_state *media_poll_current = NULL;
-static bool media_thread_active = false;
 static pthread_t media_thread;
 
 // Prototypes
@@ -103,7 +102,7 @@ static void media_poll_stop_cb(void *)
 
 void DarwinSysInit(void)
 {
-	if (media_thread_active || PrefsFindBool("nocdrom")) {
+	if (media_poll_current != NULL || PrefsFindBool("nocdrom")) {
 		return;
 	}
 
@@ -118,7 +117,6 @@ void DarwinSysInit(void)
 
 	if (pthread_create(&media_thread, NULL, media_poll_func, state) == 0) {
 		media_poll_current = state;
-		media_thread_active = true;
 		D(bug("Media poll thread installed (%ld)\n", (long)media_thread));
 	} else {
 		pthread_cond_destroy(&state->cond);
@@ -135,13 +133,12 @@ void DarwinSysInit(void)
 void DarwinSysExit(void)
 {
 	// Stop media poll thread
-	if (!media_thread_active) {
+	if (media_poll_current == NULL) {
 		return;
 	}
 
 	media_poll_state *state = media_poll_current;
 	media_poll_current = NULL;
-	media_thread_active = false;
 
 	struct timeval tv;
 	gettimeofday(&tv, NULL);
@@ -296,11 +293,11 @@ static void *media_poll_func(void *arg)
 	}
 
 	pthread_mutex_lock(&state->mutex);
-	state->loop = (CFRunLoopRef)CFRetain(loop);
-	if (stop_source != NULL) {
+	bool should_run = !state->stop_requested && stop_source != NULL;
+	if (should_run) {
+		state->loop = (CFRunLoopRef)CFRetain(loop);
 		state->stop_source = (CFRunLoopSourceRef)CFRetain(stop_source);
 	}
-	bool should_run = !state->stop_requested && stop_source != NULL;
 	pthread_mutex_unlock(&state->mutex);
 
 	if (should_run) {

@@ -145,6 +145,16 @@ void SysInit(void)
 // the background thread never races with Prefs and saved prefs aren't polluted.
 static pthread_mutex_t media_lock = PTHREAD_MUTEX_INITIALIZER;
 static char *present_cd_path = NULL;
+
+struct MediaLockGuard {
+	MediaLockGuard() { pthread_mutex_lock(&media_lock); }
+	~MediaLockGuard() { pthread_mutex_unlock(&media_lock); }
+};
+#else
+struct MediaLockGuard {
+	MediaLockGuard() {}
+	~MediaLockGuard() {}
+};
 #endif
 
 void SysExit(void)
@@ -152,10 +162,9 @@ void SysExit(void)
 #if defined __MACOSX__
 	extern void DarwinSysExit(void);
 	DarwinSysExit();
-	pthread_mutex_lock(&media_lock);
+	MediaLockGuard lock;
 	free(present_cd_path);
 	present_cd_path = NULL;
-	pthread_mutex_unlock(&media_lock);
 #endif
 }
 
@@ -174,20 +183,13 @@ static void sys_add_mac_file_handle_locked(mac_file_handle *fh)
 
 static void sys_add_mac_file_handle(mac_file_handle *fh)
 {
-#if defined __MACOSX__
-	pthread_mutex_lock(&media_lock);
+	MediaLockGuard lock;
 	sys_add_mac_file_handle_locked(fh);
-	pthread_mutex_unlock(&media_lock);
-#else
-	sys_add_mac_file_handle_locked(fh);
-#endif
 }
 
 static void sys_remove_mac_file_handle(mac_file_handle *fh)
 {
-#if defined __MACOSX__
-	pthread_mutex_lock(&media_lock);
-#endif
+	MediaLockGuard lock;
 	open_mac_file_handle *p = open_mac_file_handles;
 	open_mac_file_handle *q = NULL;
 
@@ -204,9 +206,6 @@ static void sys_remove_mac_file_handle(mac_file_handle *fh)
 		q = p;
 		p = p->next;
 	}
-#if defined __MACOSX__
-	pthread_mutex_unlock(&media_lock);
-#endif
 }
 
 
@@ -217,13 +216,15 @@ static void sys_remove_mac_file_handle(mac_file_handle *fh)
 
 void SysMediaArrived(const char *path, int type)
 {
-	pthread_mutex_lock(&media_lock);
-	if (type == MEDIA_CD) {
-		free(present_cd_path);
-		present_cd_path = strdup(path);
+	bool has_handles = false;
+	{
+		MediaLockGuard lock;
+		if (type == MEDIA_CD) {
+			free(present_cd_path);
+			present_cd_path = strdup(path);
+		}
+		has_handles = (open_mac_file_handles != NULL);
 	}
-	bool has_handles = (open_mac_file_handles != NULL);
-	pthread_mutex_unlock(&media_lock);
 
 	// No handles open yet; Sys_open() will pick up present_cd_path under media_lock.
 	if (!has_handles) {
@@ -246,7 +247,7 @@ void SysMediaArrived(const char *path, int type)
 		return;
 	}
 
-	pthread_mutex_lock(&media_lock);
+	MediaLockGuard lock;
 	for (open_mac_file_handle *p = open_mac_file_handles; p != NULL; p = p->next) {
 		mac_file_handle * const fh = p->fh;
 
@@ -262,7 +263,6 @@ void SysMediaArrived(const char *path, int type)
 			}
 		}
 	}
-	pthread_mutex_unlock(&media_lock);
 }
 
 
@@ -276,7 +276,7 @@ void SysMediaRemoved(const char *path, int type)
 		return;
 	}
 
-	pthread_mutex_lock(&media_lock);
+	MediaLockGuard lock;
 	if (present_cd_path && strcmp(present_cd_path, path) == 0) {
 		free(present_cd_path);
 		present_cd_path = NULL;
@@ -297,7 +297,6 @@ void SysMediaRemoved(const char *path, int type)
 			break;
 		}
 	}
-	pthread_mutex_unlock(&media_lock);
 }
 #endif
 
@@ -775,17 +774,18 @@ void *Sys_open(const char *name, bool read_only, bool is_cdrom)
 			first_floppy = fh;
 #if defined __MACOSX__
 		// Pick up a physical CD reported before this "/dev/poll/" drive was opened.
-		pthread_mutex_lock(&media_lock);
-		if (is_polled_media && fh->is_cdrom && !fh->is_media_present && present_cd_path) {
-			const char *path = present_cd_path;
-			free(fh->name);
-			fh->name = NULL;
-			if (cdrom_open(fh, path)) {
-				fh->is_media_present = true;
+		{
+			MediaLockGuard lock;
+			if (is_polled_media && fh->is_cdrom && !fh->is_media_present && present_cd_path) {
+				const char *path = present_cd_path;
+				free(fh->name);
+				fh->name = NULL;
+				if (cdrom_open(fh, path)) {
+					fh->is_media_present = true;
+				}
 			}
+			sys_add_mac_file_handle_locked(fh);
 		}
-		sys_add_mac_file_handle_locked(fh);
-		pthread_mutex_unlock(&media_lock);
 #else
 		sys_add_mac_file_handle(fh);
 #endif
