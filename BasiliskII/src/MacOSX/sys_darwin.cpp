@@ -156,7 +156,8 @@ void DarwinSysExit(void)
 		CFRunLoopWakeUp(state->loop);
 	}
 	while (!state->exited) {
-		if (pthread_cond_timedwait(&state->cond, &state->mutex, &deadline) == ETIMEDOUT) {
+		int rc = pthread_cond_timedwait(&state->cond, &state->mutex, &deadline);
+		if (rc != 0 && rc != EINTR) {
 			break;
 		}
 	}
@@ -263,9 +264,11 @@ static void *media_poll_func(void *arg)
 
 	if ((matchingDictionary = IOServiceMatching(kIOCDMediaClass)) == NULL) {
 		fprintf(stderr, "IOServiceMatching() returned a NULL dictionary\n");
+	} else if ((notificationPort = IONotificationPortCreate(MACH_PORT_NULL)) == NULL) {
+		CFRelease(matchingDictionary);
+		fprintf(stderr, "IONotificationPortCreate() returned NULL\n");
 	} else {
 		matchingDictionary = (CFMutableDictionaryRef)CFRetain(matchingDictionary);
-		notificationPort = IONotificationPortCreate(MACH_PORT_NULL);
 		CFRunLoopSourceRef loopSource = IONotificationPortGetRunLoopSource(notificationPort);
 		CFRunLoopAddSource(loop, loopSource, kCFRunLoopDefaultMode);
 
