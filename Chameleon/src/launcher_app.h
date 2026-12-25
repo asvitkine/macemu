@@ -10,6 +10,7 @@
 #include "vm_bundle.h"
 #include "vm_process.h"
 
+#include <chrono>
 #include <memory>
 #include <string>
 #include <vector>
@@ -25,6 +26,8 @@ struct VmEntry {
 	std::string output_log;
 	bool last_exit_error = false;
 	bool stop_requested = false;
+	std::string print_spool_dir;
+	std::chrono::steady_clock::time_point next_print_poll{};
 };
 
 class LauncherApp {

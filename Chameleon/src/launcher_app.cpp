@@ -15,9 +15,19 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#else
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
 #endif
 
 #include "sysdeps.h"
+#if defined(__APPLE__) && defined(USE_SDL_VIDEO)
+#include "utils_macosx.h"
+#endif
 
 #include <algorithm>
 #include <cctype>
@@ -203,7 +213,209 @@ static void BeginTransparentChild(const char *id, ImVec2 size)
 }
 
 LauncherApp::LauncherApp() = default;
-LauncherApp::~LauncherApp() = default;
+#if !defined(_WIN32) && defined(ENABLE_SANDBOX)
+static std::string CreatePrintSpoolDir()
+{
+	const char *tmp = std::getenv("TMPDIR");
+	if (!tmp || !*tmp) {
+		tmp = "/tmp";
+	}
+	std::string tmpl(tmp);
+	if (!tmpl.empty() && tmpl.back() != '/') {
+		tmpl += '/';
+	}
+	tmpl += "chameleon_print_XXXXXX";
+	std::vector<char> buf(tmpl.begin(), tmpl.end());
+	buf.push_back('\0');
+	if (!mkdtemp(buf.data())) {
+		return std::string();
+	}
+	return std::string(buf.data());
+}
+
+static void CleanupPrintSpoolDir(std::string &dir)
+{
+	if (dir.empty()) {
+		return;
+	}
+	std::error_code ec;
+	fs::remove_all(Utf8ToPath(dir), ec);
+	dir.clear();
+}
+
+static void PresentSpooledPdf(const std::vector<uint8> &pdf, const std::string &title)
+{
+#if defined(__APPLE__) && defined(USE_SDL_VIDEO)
+	if (!MacOSXPrintPDFData(pdf.data(), pdf.size(), title.c_str())) {
+		std::fprintf(stderr, "Chameleon: failed to open macOS Print dialog for spooled PDF\n");
+	}
+#else
+	(void)title;
+	const char *tmp = std::getenv("TMPDIR");
+	if (!tmp || !*tmp) {
+		tmp = "/tmp";
+	}
+	std::string tmpl(tmp);
+	if (!tmpl.empty() && tmpl.back() != '/') {
+		tmpl += '/';
+	}
+	tmpl += "ImageWriter_XXXXXX.pdf";
+	std::vector<char> buf(tmpl.begin(), tmpl.end());
+	buf.push_back('\0');
+	int fd = mkstemps(buf.data(), 4);
+	if (fd < 0) {
+		return;
+	}
+	size_t written = 0;
+	while (written < pdf.size()) {
+		ssize_t n = ::write(fd, pdf.data() + written, pdf.size() - written);
+		if (n < 0) {
+			if (errno == EINTR) {
+				continue;
+			}
+			break;
+		}
+		written += static_cast<size_t>(n);
+	}
+	bool ok = (written == pdf.size());
+	if (::close(fd) != 0) {
+		ok = false;
+	}
+	if (!ok) {
+		unlink(buf.data());
+		return;
+	}
+	pid_t pid = fork();
+	if (pid == 0) {
+		pid_t pid2 = fork();
+		if (pid2 == 0) {
+			long max_fd = sysconf(_SC_OPEN_MAX);
+			if (max_fd < 0 || max_fd > 4096) {
+				max_fd = 1024;
+			}
+			for (int f = 3; f < static_cast<int>(max_fd); ++f) {
+				::close(f);
+			}
+#ifdef __APPLE__
+			const char *opener = "open";
+#else
+			const char *opener = "xdg-open";
+#endif
+			execlp(opener, opener, buf.data(), static_cast<char *>(nullptr));
+			_exit(127);
+		}
+		_exit(0);
+	} else if (pid > 0) {
+		int status = 0;
+		while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+		}
+	}
+#endif
+}
+
+static void PollVmPrintSpool(VmEntry &vm, bool force)
+{
+	if (vm.print_spool_dir.empty()) {
+		return;
+	}
+	const auto now = std::chrono::steady_clock::now();
+	if (!force && now < vm.next_print_poll) {
+		return;
+	}
+	vm.next_print_poll = now + std::chrono::milliseconds(150);
+
+	DIR *d = opendir(vm.print_spool_dir.c_str());
+	if (!d) {
+		return;
+	}
+	std::vector<std::string> pdf_files;
+	while (struct dirent *ent = readdir(d)) {
+		std::string name(ent->d_name);
+		if (name.size() > 4 && name.compare(name.size() - 4, 4, ".pdf") == 0) {
+			pdf_files.push_back(std::move(name));
+		}
+	}
+	closedir(d);
+
+	std::sort(pdf_files.begin(), pdf_files.end());
+	constexpr size_t kMaxSpooledPdfBytes = 128u * 1024u * 1024u;
+	constexpr size_t kMaxJobsPerTick = 1u;
+	constexpr size_t kMaxJobsOnExit = 8u;
+	const size_t max_jobs = force ? kMaxJobsOnExit : kMaxJobsPerTick;
+	const uid_t my_uid = geteuid();
+	size_t presented = 0;
+
+	for (const auto &name : pdf_files) {
+		if (presented >= max_jobs) {
+			break;
+		}
+		std::string full = vm.print_spool_dir + "/" + name;
+		// O_NONBLOCK prevents blocking the launcher UI thread if the sandboxed VM created a FIFO.
+		int fd = ::open(full.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+		if (fd < 0) {
+			if (unlink(full.c_str()) != 0 && (errno == EISDIR || errno == EPERM)) {
+				rmdir(full.c_str());
+			}
+			continue;
+		}
+		struct stat st;
+		std::vector<uint8> pdf;
+		bool valid = false;
+		bool is_dir = false;
+		if (fstat(fd, &st) == 0) {
+			is_dir = S_ISDIR(st.st_mode);
+			if (S_ISREG(st.st_mode) && st.st_nlink == 1 && st.st_uid == my_uid &&
+			    st.st_size >= 8 && static_cast<size_t>(st.st_size) <= kMaxSpooledPdfBytes) {
+				const size_t total = static_cast<size_t>(st.st_size);
+				pdf.resize(total);
+				size_t got = 0;
+				while (got < total) {
+					ssize_t n = ::read(fd, pdf.data() + got, total - got);
+					if (n < 0) {
+						if (errno == EINTR) {
+							continue;
+						}
+						break;
+					}
+					if (n == 0) {
+						break;
+					}
+					got += static_cast<size_t>(n);
+				}
+				if (got == total && std::memcmp(pdf.data(), "%PDF-", 5) == 0) {
+					valid = true;
+				}
+			}
+		}
+		::close(fd);
+		if (is_dir) {
+			std::error_code ec;
+			fs::remove_all(Utf8ToPath(full), ec);
+		} else {
+			unlink(full.c_str());
+		}
+
+		if (valid) {
+			std::string title = vm.display_name.empty()
+				? std::string("ImageWriter II Document")
+				: (vm.display_name + " - ImageWriter II");
+			PresentSpooledPdf(pdf, title);
+			++presented;
+		}
+	}
+}
+#endif
+
+LauncherApp::~LauncherApp()
+{
+#if !defined(_WIN32) && defined(ENABLE_SANDBOX)
+	for (auto &vm : vms_) {
+		if (!vm.process.IsRunning()) {
+			CleanupPrintSpoolDir(vm.print_spool_dir);
+		}
+	}
+#endif
+}
 
 std::string LauncherApp::GetConfigPath() const
 {
@@ -839,6 +1051,16 @@ void LauncherApp::LaunchVm(VmEntry &vm)
 	vm.output_log = std::string("# Core: Chameleon (") + (vm.arch == VmArch::PPC ? "PowerPC / SheepShaver" : "68k / Basilisk II") + ")\n";
 
 	VmSandboxConfig sandbox_cfg = BuildVmSandboxConfig(vm);
+#if !defined(_WIN32) && defined(ENABLE_SANDBOX)
+	CleanupPrintSpoolDir(vm.print_spool_dir);
+	if (sandbox_cfg.enabled && PlatformIsSandboxSupported()) {
+		vm.print_spool_dir = CreatePrintSpoolDir();
+		if (!vm.print_spool_dir.empty()) {
+			sandbox_cfg.rw_paths.push_back(vm.print_spool_dir + "/");
+			sandbox_cfg.print_spool_dir = vm.print_spool_dir;
+		}
+	}
+#endif
 	std::vector<std::string> launch_args = {
 		self_exe_path_,
 		"--nogui",
@@ -859,6 +1081,9 @@ void LauncherApp::LaunchVm(VmEntry &vm)
 
 	std::string sandbox_note;
 	if (!vm.process.Spawn(launch_args, &err, &sandbox_cfg, &sandbox_note)) {
+#if !defined(_WIN32) && defined(ENABLE_SANDBOX)
+		CleanupPrintSpoolDir(vm.print_spool_dir);
+#endif
 		vm.last_exit_error = true;
 		AppendVmLog(vm.output_log, "Failed to spawn process: " + err + "\n");
 		SetStatus("Failed to launch " + vm.display_name + ": " + err, true);
@@ -886,9 +1111,16 @@ void LauncherApp::PollRunningProcesses()
 			continue;
 		}
 		AppendVmLog(vm.output_log, vm.process.ReadOutput());
+#if !defined(_WIN32) && defined(ENABLE_SANDBOX)
+		PollVmPrintSpool(vm, false);
+#endif
 		int exit_code = 0;
 		std::string final_out;
 		if (vm.process.PollExited(&exit_code, &final_out)) {
+#if !defined(_WIN32) && defined(ENABLE_SANDBOX)
+			PollVmPrintSpool(vm, true);
+			CleanupPrintSpoolDir(vm.print_spool_dir);
+#endif
 			AppendVmLog(vm.output_log, final_out);
 			if (!vm.output_log.empty() && vm.output_log.back() != '\n') {
 				vm.output_log.push_back('\n');

@@ -17,6 +17,7 @@
  */
 
 #include "imgui_prefs_ui.h"
+#include "imagewriter.h"
 #include "imgui_file_dialog.h"
 #include "imgui_style.h"
 #include "vm_process.h"
@@ -2215,7 +2216,29 @@ void ImGuiPrefsPanel::DrawNetworkSerialTab(const DrawContext &ctx)
 
 	SectionHeader("Serial Ports");
 	PrefStringInput(doc, "Modem Port (Serial A)", "seriala", 260.0f, /*remove_if_empty=*/false);
-	PrefStringInput(doc, "Printer Port (Serial B)", "serialb", 260.0f, /*remove_if_empty=*/false);
+
+	std::string serialb_val = doc.GetString("serialb");
+	bool use_imagewriter = IsImageWriterSerialSpec(serialb_val.c_str());
+	if (ImGui::Checkbox("Virtual ImageWriter II Printer on Printer Port", &use_imagewriter)) {
+		if (use_imagewriter) {
+			doc.SetString("serialb", "imagewriter");
+		} else {
+#if defined(_WIN32)
+			doc.SetString("serialb", "COM2");
+#elif defined(__APPLE__)
+			doc.SetString("serialb", "/dev/null");
+#else
+			doc.SetString("serialb", "/dev/ttyS1");
+#endif
+		}
+	}
+	if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+		ImGui::SetTooltip("Emulates an Apple ImageWriter II on Serial B.\n"
+		                  "Select ImageWriter in the Mac OS Chooser to print via the host Print dialog.");
+	}
+	if (!use_imagewriter) {
+		PrefStringInput(doc, "Printer Port (Serial B)", "serialb", 260.0f, /*remove_if_empty=*/false);
+	}
 }
 
 void ImGuiPrefsPanel::DrawJitMiscTab(const DrawContext &ctx)
