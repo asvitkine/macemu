@@ -254,6 +254,7 @@ bool decode_pdf_rle(const std::vector<uint8> &rle, std::vector<uint8> &out, size
 }
 #endif
 
+#ifndef _WIN32
 void append_bytes(std::vector<uint8> &buf, const void *data, size_t len)
 {
 	if (len > 0) {
@@ -379,7 +380,6 @@ bool build_pdf_document(const std::vector<RenderedPage> &pages, std::vector<uint
 	return true;
 }
 
-#ifndef _WIN32
 bool write_all_and_close(int fd, const uint8 *data, size_t len)
 {
 	size_t written = 0;
@@ -604,11 +604,6 @@ void present_print_job(std::vector<RenderedPage> &pages)
 
 class ImageWriterDecoder {
 public:
-	ImageWriterDecoder()
-	{
-		reset_all();
-	}
-
 	void reset_all()
 	{
 		pages_.clear();
@@ -794,9 +789,14 @@ private:
 		advance_cursor_x(step_x);
 	}
 
+	double dot_width() const
+	{
+		return (double)kCanvasDpi / (double)ps_.horiz_dpi;
+	}
+
 	void draw_graphics_column(uint8 col_bits)
 	{
-		const double step_x = (double)kCanvasDpi / (double)ps_.horiz_dpi;
+		const double step_x = dot_width();
 		// In Best mode (144/160 DPI or 1/144" interleaved feed), each pin paints
 		// 1 canvas row so interleaved passes don't overlap and double-darken.
 		const int pin_h = (ps_.horiz_dpi >= 144 || ps_.line_feed_144 == 1) ? 1 : 2;
@@ -809,7 +809,7 @@ private:
 			return;
 		}
 		const int scale_x = ps_.double_width ? 2 : 1;
-		const double step_x = (double)kCanvasDpi / (double)ps_.horiz_dpi;
+		const double step_x = dot_width();
 		const uint8 *rows = kFont8x8[ch - 0x20];
 
 		for (int c = 0; c < kCharCellDots; c++) {
@@ -886,14 +886,14 @@ private:
 			ps_.line_feed_144 = ps_.digits_value;
 			break;
 		case 'F': {
-			double x = (double)ps_.left_margin_px + (double)ps_.digits_value * ((double)kCanvasDpi / (double)ps_.horiz_dpi);
+			double x = (double)ps_.left_margin_px + (double)ps_.digits_value * dot_width();
 			const double max_x = (double)(ps_.page_width + 16);
 			ps_.cursor_x = (x > max_x) ? max_x : x;
 			break;
 		}
 		case 'L': {
 			// Left margin in characters (8 dots per char at current pitch)
-			double char_w = (double)kCharCellDots * ((double)kCanvasDpi / (double)ps_.horiz_dpi);
+			double char_w = (double)kCharCellDots * dot_width();
 			ps_.left_margin_px = (int)((double)ps_.digits_value * char_w + 0.5);
 			if (ps_.left_margin_px >= ps_.page_width) {
 				ps_.left_margin_px = 0;
@@ -1137,7 +1137,7 @@ private:
 			}
 			break;
 		case 0x08: { // BS
-			double char_w = (double)kCharCellDots * ((double)kCanvasDpi / (double)ps_.horiz_dpi);
+			double char_w = (double)kCharCellDots * dot_width();
 			ps_.cursor_x -= char_w;
 			if (ps_.cursor_x < (double)ps_.left_margin_px) {
 				ps_.cursor_x = (double)ps_.left_margin_px;
@@ -1145,7 +1145,7 @@ private:
 			break;
 		}
 		case 0x09: { // HT (8-char tab stops)
-			double tab_w = (double)(kCharCellDots * 8) * ((double)kCanvasDpi / (double)ps_.horiz_dpi);
+			double tab_w = (double)(kCharCellDots * 8) * dot_width();
 			int next_tab = (int)(ps_.cursor_x / tab_w) + 1;
 			ps_.cursor_x = (double)next_tab * tab_w;
 			const double max_x = (double)(ps_.page_width + 16);
