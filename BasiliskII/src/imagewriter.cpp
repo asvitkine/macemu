@@ -1453,15 +1453,9 @@ SERDPort *CreateImageWriterSERDPort()
 }
 
 #ifndef _WIN32
-bool PresentImageWriterPDF(const unsigned char *pdf_data, size_t pdf_len, const char *job_title)
+#if !(defined(__APPLE__) && defined(USE_SDL_VIDEO))
+static bool write_temp_pdf_file(const unsigned char *pdf_data, size_t pdf_len, std::string &out_path)
 {
-	if (pdf_data == NULL || pdf_len == 0) {
-		return false;
-	}
-#if defined(__APPLE__) && defined(USE_SDL_VIDEO)
-	return MacOSXPrintPDFData(pdf_data, pdf_len, job_title);
-#else
-	(void)job_title;
 	const char *tmp_dir = getenv("TMPDIR");
 	if (!tmp_dir || !*tmp_dir) {
 		tmp_dir = "/tmp";
@@ -1473,7 +1467,6 @@ bool PresentImageWriterPDF(const unsigned char *pdf_data, size_t pdf_len, const 
 	localtime_r(&now, &tm_buf);
 
 	int fd = -1;
-	std::string path;
 	for (int attempt = 0; attempt < 1000 && fd < 0; attempt++) {
 		char name[128];
 		if (attempt == 0) {
@@ -1485,12 +1478,12 @@ bool PresentImageWriterPDF(const unsigned char *pdf_data, size_t pdf_len, const 
 				tm_buf.tm_year + 1900, tm_buf.tm_mon + 1, tm_buf.tm_mday,
 				tm_buf.tm_hour, tm_buf.tm_min, tm_buf.tm_sec, attempt);
 		}
-		path = std::string(tmp_dir);
-		if (!path.empty() && path[path.size() - 1] != '/') {
-			path += "/";
+		out_path = std::string(tmp_dir);
+		if (!out_path.empty() && out_path[out_path.size() - 1] != '/') {
+			out_path += "/";
 		}
-		path += name;
-		fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0600);
+		out_path += name;
+		fd = ::open(out_path.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0600);
 		if (fd < 0 && errno != EEXIST) {
 			break;
 		}
@@ -1500,11 +1493,15 @@ bool PresentImageWriterPDF(const unsigned char *pdf_data, size_t pdf_len, const 
 		return false;
 	}
 	if (!write_all_and_close(fd, pdf_data, pdf_len)) {
-		unlink(path.c_str());
-		fprintf(stderr, "ImageWriter II: failed to write PDF to %s\n", path.c_str());
+		unlink(out_path.c_str());
+		fprintf(stderr, "ImageWriter II: failed to write PDF to %s\n", out_path.c_str());
 		return false;
 	}
+	return true;
+}
 
+static bool launch_detached_pdf_viewer(const std::string &path)
+{
 	// Double-fork so the launched viewer is adopted by init and never leaves a zombie.
 	pid_t pid = fork();
 	if (pid == 0) {
@@ -1526,15 +1523,32 @@ bool PresentImageWriterPDF(const unsigned char *pdf_data, size_t pdf_len, const 
 			_exit(127);
 		}
 		_exit(0);
-	} else if (pid > 0) {
-		int status = 0;
-		while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
-		}
-	} else {
+	}
+	if (pid < 0) {
 		fprintf(stderr, "ImageWriter II: fork() failed while launching PDF viewer\n");
 		return false;
 	}
+	int status = 0;
+	while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+	}
 	return true;
+}
+#endif
+
+bool PresentImageWriterPDF(const unsigned char *pdf_data, size_t pdf_len, const char *job_title)
+{
+	if (pdf_data == NULL || pdf_len == 0) {
+		return false;
+	}
+#if defined(__APPLE__) && defined(USE_SDL_VIDEO)
+	return MacOSXPrintPDFData(pdf_data, pdf_len, job_title);
+#else
+	(void)job_title;
+	std::string path;
+	if (!write_temp_pdf_file(pdf_data, pdf_len, path)) {
+		return false;
+	}
+	return launch_detached_pdf_viewer(path);
 #endif
 }
 #endif

@@ -240,6 +240,83 @@ static void CleanupPrintSpoolDir(std::string &dir)
 	dir.clear();
 }
 
+static std::vector<std::string> ListSpooledPdfNames(const std::string &dir)
+{
+	std::vector<std::string> pdf_files;
+	DIR *d = opendir(dir.c_str());
+	if (!d) {
+		return pdf_files;
+	}
+	while (struct dirent *ent = readdir(d)) {
+		std::string name(ent->d_name);
+		if (name.size() > 4 && name.compare(name.size() - 4, 4, ".pdf") == 0) {
+			pdf_files.push_back(std::move(name));
+		}
+	}
+	closedir(d);
+	std::sort(pdf_files.begin(), pdf_files.end());
+	return pdf_files;
+}
+
+static bool ReadAndConsumeSpooledPdf(const std::string &full_path,
+                                     uid_t expected_uid,
+                                     std::vector<uint8> &out_pdf)
+{
+	constexpr size_t kMaxSpooledPdfBytes = 128u * 1024u * 1024u;
+	out_pdf.clear();
+
+	// O_NONBLOCK prevents blocking the launcher UI thread if the sandboxed VM created a FIFO.
+	int open_flags = O_RDONLY | O_NOFOLLOW | O_NONBLOCK;
+#ifdef O_CLOEXEC
+	open_flags |= O_CLOEXEC;
+#endif
+	int fd = ::open(full_path.c_str(), open_flags);
+	if (fd < 0) {
+		if (unlink(full_path.c_str()) != 0 && (errno == EISDIR || errno == EPERM)) {
+			rmdir(full_path.c_str());
+		}
+		return false;
+	}
+
+	struct stat st;
+	bool valid = false;
+	bool is_dir = false;
+	if (fstat(fd, &st) == 0) {
+		is_dir = S_ISDIR(st.st_mode);
+		if (S_ISREG(st.st_mode) && st.st_nlink == 1 && st.st_uid == expected_uid &&
+		    st.st_size >= 8 && static_cast<size_t>(st.st_size) <= kMaxSpooledPdfBytes) {
+			const size_t total = static_cast<size_t>(st.st_size);
+			out_pdf.resize(total);
+			size_t got = 0;
+			while (got < total) {
+				ssize_t n = ::read(fd, out_pdf.data() + got, total - got);
+				if (n < 0) {
+					if (errno == EINTR) {
+						continue;
+					}
+					break;
+				}
+				if (n == 0) {
+					break;
+				}
+				got += static_cast<size_t>(n);
+			}
+			if (got == total && std::memcmp(out_pdf.data(), "%PDF-", 5) == 0) {
+				valid = true;
+			}
+		}
+	}
+	::close(fd);
+
+	if (is_dir) {
+		std::error_code ec;
+		fs::remove_all(Utf8ToPath(full_path), ec);
+	} else {
+		unlink(full_path.c_str());
+	}
+	return valid;
+}
+
 static void PollVmPrintSpool(VmEntry &vm, bool force)
 {
 	if (vm.print_spool_dir.empty()) {
@@ -251,82 +328,18 @@ static void PollVmPrintSpool(VmEntry &vm, bool force)
 	}
 	vm.next_print_poll = now + std::chrono::milliseconds(150);
 
-	DIR *d = opendir(vm.print_spool_dir.c_str());
-	if (!d) {
-		return;
-	}
-	std::vector<std::string> pdf_files;
-	while (struct dirent *ent = readdir(d)) {
-		std::string name(ent->d_name);
-		if (name.size() > 4 && name.compare(name.size() - 4, 4, ".pdf") == 0) {
-			pdf_files.push_back(std::move(name));
-		}
-	}
-	closedir(d);
-
-	std::sort(pdf_files.begin(), pdf_files.end());
-	constexpr size_t kMaxSpooledPdfBytes = 128u * 1024u * 1024u;
 	constexpr size_t kMaxJobsPerTick = 1u;
 	constexpr size_t kMaxJobsOnExit = 8u;
 	const size_t max_jobs = force ? kMaxJobsOnExit : kMaxJobsPerTick;
 	const uid_t my_uid = geteuid();
 	size_t presented = 0;
 
-	for (const auto &name : pdf_files) {
+	for (const auto &name : ListSpooledPdfNames(vm.print_spool_dir)) {
 		if (presented >= max_jobs) {
 			break;
 		}
-		std::string full = vm.print_spool_dir + "/" + name;
-		// O_NONBLOCK prevents blocking the launcher UI thread if the sandboxed VM created a FIFO.
-		int open_flags = O_RDONLY | O_NOFOLLOW | O_NONBLOCK;
-#ifdef O_CLOEXEC
-		open_flags |= O_CLOEXEC;
-#endif
-		int fd = ::open(full.c_str(), open_flags);
-		if (fd < 0) {
-			if (unlink(full.c_str()) != 0 && (errno == EISDIR || errno == EPERM)) {
-				rmdir(full.c_str());
-			}
-			continue;
-		}
-		struct stat st;
 		std::vector<uint8> pdf;
-		bool valid = false;
-		bool is_dir = false;
-		if (fstat(fd, &st) == 0) {
-			is_dir = S_ISDIR(st.st_mode);
-			if (S_ISREG(st.st_mode) && st.st_nlink == 1 && st.st_uid == my_uid &&
-			    st.st_size >= 8 && static_cast<size_t>(st.st_size) <= kMaxSpooledPdfBytes) {
-				const size_t total = static_cast<size_t>(st.st_size);
-				pdf.resize(total);
-				size_t got = 0;
-				while (got < total) {
-					ssize_t n = ::read(fd, pdf.data() + got, total - got);
-					if (n < 0) {
-						if (errno == EINTR) {
-							continue;
-						}
-						break;
-					}
-					if (n == 0) {
-						break;
-					}
-					got += static_cast<size_t>(n);
-				}
-				if (got == total && std::memcmp(pdf.data(), "%PDF-", 5) == 0) {
-					valid = true;
-				}
-			}
-		}
-		::close(fd);
-		if (is_dir) {
-			std::error_code ec;
-			fs::remove_all(Utf8ToPath(full), ec);
-		} else {
-			unlink(full.c_str());
-		}
-
-		if (valid) {
+		if (ReadAndConsumeSpooledPdf(vm.print_spool_dir + "/" + name, my_uid, pdf)) {
 			std::string title = vm.display_name.empty()
 				? std::string("ImageWriter II Document")
 				: (vm.display_name + " - ImageWriter II");
