@@ -302,6 +302,17 @@ static ImVec4 ColorSuccess() { return macemu_ui::GetSemanticColors().success; }
 // PrefsDocument
 // ============================================================================
 
+#ifdef _WIN32
+static constexpr const char *kSerialDisabledValue = "";
+static constexpr const char *kSerialCustomDefaults[2] = {"COM1", "COM2"};
+#elif defined(__APPLE__)
+static constexpr const char *kSerialDisabledValue = "/dev/null";
+static constexpr const char *kSerialCustomDefaults[2] = {"/dev/null", "/dev/null"};
+#else
+static constexpr const char *kSerialDisabledValue = "/dev/null";
+static constexpr const char *kSerialCustomDefaults[2] = {"/dev/ttyS0", "/dev/ttyS1"};
+#endif
+
 void PrefsDocument::Clear()
 {
 	entries_.clear();
@@ -369,13 +380,8 @@ void PrefsDocument::PopulateDefaults(VmArch arch)
 		SetInt("cpuclock", 0);
 	}
 
-#ifdef _WIN32
-	SetString("seriala", "");
-	SetString("serialb", "");
-#else
-	SetString("seriala", "/dev/null");
-	SetString("serialb", "/dev/null");
-#endif
+	SetString("seriala", kSerialDisabledValue);
+	SetString("serialb", kSerialDisabledValue);
 
 	dirty_ = false;
 }
@@ -2247,24 +2253,14 @@ void ImGuiPrefsPanel::DrawNetworkSerialTab(const DrawContext &ctx)
 		if (ImGui::Combo(label, &mode, mode_labels, IM_ARRAYSIZE(mode_labels))) {
 			if (mode == 0) {
 				custom_serial_mode_[idx] = false;
-#ifdef _WIN32
-				doc.SetString(key, "");
-#else
-				doc.SetString(key, "/dev/null");
-#endif
+				doc.SetString(key, kSerialDisabledValue);
 			} else if (mode == 1) {
 				custom_serial_mode_[idx] = false;
 				doc.SetString(key, "imagewriter");
 			} else {
 				custom_serial_mode_[idx] = true;
 				if (is_iw) {
-#if defined(_WIN32)
-					doc.SetString(key, idx == 0 ? "COM1" : "COM2");
-#elif defined(__APPLE__)
-					doc.SetString(key, "/dev/null");
-#else
-					doc.SetString(key, idx == 0 ? "/dev/ttyS0" : "/dev/ttyS1");
-#endif
+					doc.SetString(key, kSerialCustomDefaults[idx]);
 				}
 			}
 		}
