@@ -8,7 +8,7 @@
 #include "serial.h"
 #include "serial_defs.h"
 #include "imagewriter.h"
-#if defined(__APPLE__) && defined(USE_SDL_VIDEO)
+#ifdef __APPLE__
 #include "utils_macosx.h"
 #endif
 
@@ -1414,7 +1414,7 @@ SERDPort *CreateImageWriterSERDPort()
 }
 
 #ifndef _WIN32
-#if !(defined(__APPLE__) && defined(USE_SDL_VIDEO))
+#ifndef __APPLE__
 static bool write_temp_pdf_file(const unsigned char *pdf_data, size_t pdf_len, std::string &out_path)
 {
 	const char *tmp_dir = getenv("TMPDIR");
@@ -1475,12 +1475,7 @@ static bool launch_detached_pdf_viewer(const std::string &path)
 			for (int f = 3; f < (int)max_fd; f++) {
 				::close(f);
 			}
-#ifdef __APPLE__
-			const char *opener = "open";
-#else
-			const char *opener = "xdg-open";
-#endif
-			execlp(opener, opener, path.c_str(), (char *)NULL);
+			execlp("xdg-open", "xdg-open", path.c_str(), (char *)NULL);
 			_exit(127);
 		}
 		_exit(0);
@@ -1501,7 +1496,7 @@ bool PresentImageWriterPDF(const unsigned char *pdf_data, size_t pdf_len, const 
 	if (pdf_data == NULL || pdf_len == 0) {
 		return false;
 	}
-#if defined(__APPLE__) && defined(USE_SDL_VIDEO)
+#ifdef __APPLE__
 	return MacOSXPrintPDFData(pdf_data, pdf_len, job_title);
 #else
 	(void)job_title;
