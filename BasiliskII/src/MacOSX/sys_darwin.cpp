@@ -64,11 +64,29 @@ extern void SysMediaRemoved(const char *path, int type);
  *  Initialization
  */
 
+// Wait until the media poll thread has finished its initial scan and is
+// waiting in CFRunLoopRun(), up to timeout_ms milliseconds.
+static bool media_thread_waits(int timeout_ms)
+{
+	for (int i = 0; i < timeout_ms; i++) {
+		CFRunLoopRef loop = media_poll_loop;
+		if (loop != NULL && CFRunLoopIsWaiting(loop))
+			return true;
+		usleep(1000);
+	}
+	CFRunLoopRef loop = media_poll_loop;
+	return loop != NULL && CFRunLoopIsWaiting(loop);
+}
+
 void DarwinSysInit(void)
 {
 	if (!PrefsFindBool("nocdrom")) {
+		media_poll_loop = NULL;
 		media_thread_active = (pthread_create(&media_thread, NULL, media_poll_func, NULL) == 0);
 		D(bug("Media poll thread installed (%ld)\n", media_thread));
+		// Wait for the initial CD scan to finish before startup reads the "cdrom" pref.
+		if (media_thread_active)
+			media_thread_waits(1000);
 	}
 }
 
@@ -81,8 +99,14 @@ void DarwinSysExit(void)
 {
 	// Stop media poll thread
 	if (media_thread_active) {
-		while (media_poll_loop == NULL || !CFRunLoopIsWaiting(media_poll_loop))
-			usleep(0);
+		if (!media_thread_waits(3000)) {
+			CFRunLoopRef loop = media_poll_loop;
+			if (loop != NULL)
+				CFRunLoopStop(loop);
+			pthread_detach(media_thread);
+			media_thread_active = false;
+			return;
+		}
 		CFRunLoopStop(media_poll_loop);
 		pthread_join(media_thread, NULL);
 		media_poll_loop = NULL;
@@ -169,7 +193,7 @@ static void dummy(void *) { };	// stub for dummy runloop source
 
 static void *media_poll_func(void *)
 {
-	media_poll_loop = CFRunLoopGetCurrent();
+	CFRunLoopRef loop = CFRunLoopGetCurrent();
 
 	kern_return_t kernResult;
 	CFMutableDictionaryRef matchingDictionary;
@@ -182,7 +206,7 @@ static void *media_poll_func(void *)
 		matchingDictionary = (CFMutableDictionaryRef)CFRetain(matchingDictionary);
 		IONotificationPortRef notificationPort = IONotificationPortCreate(MACH_PORT_NULL);
 		loopSource = IONotificationPortGetRunLoopSource(notificationPort);
-		CFRunLoopAddSource(media_poll_loop, loopSource, kCFRunLoopDefaultMode);
+		CFRunLoopAddSource(loop, loopSource, kCFRunLoopDefaultMode);
 
 		io_iterator_t mediaArrivedIterator;
 		kernResult = IOServiceAddMatchingNotification(notificationPort,
@@ -209,9 +233,10 @@ static void *media_poll_func(void *)
 		// add a dummy runloop source to prevent premature return from CFRunLoopRun
 		CFRunLoopSourceContext context = { 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, dummy };
 		dummySource = CFRunLoopSourceCreate(NULL, 0, &context);
-		CFRunLoopAddSource(media_poll_loop, dummySource, kCFRunLoopDefaultMode);
+		CFRunLoopAddSource(loop, dummySource, kCFRunLoopDefaultMode);
 	}
 
+	media_poll_loop = loop;
 	CFRunLoopRun();
 
 	if (dummySource != NULL)
