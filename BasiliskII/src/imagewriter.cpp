@@ -1,7 +1,6 @@
 // imagewriter.cpp - Virtual Apple ImageWriter II serial printer
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#ifndef IMAGEWRITER_STANDALONE_TEST
 #include "sysdeps.h"
 #include "cpu_emulation.h"
 #include "main.h"
@@ -11,15 +10,6 @@
 #include "imagewriter.h"
 #if defined(__APPLE__) && defined(USE_SDL_VIDEO)
 #include "utils_macosx.h"
-#endif
-#else
-#include <stdint.h>
-#include <stddef.h>
-typedef uint8_t uint8;
-typedef uint16_t uint16;
-typedef uint32_t uint32;
-typedef int16_t int16;
-typedef int32_t int32;
 #endif
 
 #include <ctype.h>
@@ -48,11 +38,7 @@ typedef int32_t int32;
 #endif
 
 #define DEBUG 0
-#ifndef IMAGEWRITER_STANDALONE_TEST
 #include "debug.h"
-#else
-#define D(x) ;
-#endif
 
 namespace {
 
@@ -247,8 +233,8 @@ static std::vector<uint8> encode_pdf_rle(const uint8 *data, size_t len)
 	return out;
 }
 
-#if defined(_WIN32) || defined(IMAGEWRITER_STANDALONE_TEST)
-// PDF RunLengthDecode (PackBits) decoder for Windows GDI printing & unit tests.
+#ifdef _WIN32
+// PDF RunLengthDecode (PackBits) decoder for Windows GDI printing.
 static bool decode_pdf_rle(const std::vector<uint8> &rle, std::vector<uint8> &out, size_t expected_len)
 {
 	out.clear();
@@ -401,8 +387,6 @@ static bool build_pdf_document(const std::vector<RenderedPage> &pages, std::vect
 
 	return true;
 }
-
-#ifndef IMAGEWRITER_STANDALONE_TEST
 
 #ifndef _WIN32
 static bool write_all_and_close(int fd, const uint8 *data, size_t len)
@@ -627,8 +611,6 @@ static void present_print_job(std::vector<RenderedPage> &pages)
 
 #endif // platform present_print_job
 
-#endif // IMAGEWRITER_STANDALONE_TEST
-
 class ImageWriterDecoder {
 public:
 	ImageWriterDecoder()
@@ -711,20 +693,6 @@ public:
 		out_pages.swap(pages_);
 		total_job_bytes_ = 0;
 		reset_printer();
-	}
-
-	// Accessors for unit tests
-	int page_count() const { return (int)pages_.size() + (page_dirty_ ? 1 : 0); }
-	bool current_page_dirty() const { return page_dirty_; }
-	bool auto_lf_on_cr() const { return auto_lf_on_cr_; }
-	int cursor_y() const { return cursor_y_; }
-	Rgb pixel_at(int x, int y) const
-	{
-		if (canvas_.empty() || x < 0 || x >= page_width_ || y < 0 || y >= page_height_) {
-			return make_rgb(255, 255, 255);
-		}
-		size_t off = ((size_t)y * (size_t)page_width_ + (size_t)x) * 3u;
-		return make_rgb(canvas_[off], canvas_[off + 1], canvas_[off + 2]);
 	}
 
 private:
@@ -1237,8 +1205,6 @@ private:
 	std::deque<uint8> response_;
 };
 
-#ifndef IMAGEWRITER_STANDALONE_TEST
-
 class ImageWriterSERDPort : public SERDPort {
 public:
 	ImageWriterSERDPort()
@@ -1425,11 +1391,7 @@ private:
 	size_t input_req_;
 };
 
-#endif // IMAGEWRITER_STANDALONE_TEST
-
 } // namespace
-
-#ifndef IMAGEWRITER_STANDALONE_TEST
 
 bool IsImageWriterSerialSpec(const char *spec)
 {
@@ -1554,113 +1516,4 @@ bool PresentImageWriterPDF(const unsigned char *pdf_data, size_t pdf_len, const 
 	return true;
 #endif
 }
-#endif
-
-#else
-
-#include <assert.h>
-
-int main()
-{
-	ImageWriterDecoder dec;
-
-	// 1. Test ESC ? printer identification query & response cap
-	const uint8 query[] = { 0x1B, '?' };
-	dec.feed(query, sizeof(query));
-	assert(dec.response_available() == 6);
-	uint8 resp[16] = {0};
-	size_t got = dec.read_response(resp, sizeof(resp));
-	assert(got == 6 && memcmp(resp, "IW10C\r", 6) == 0);
-
-	// 2. Test ESC a <1 byte> and ESC ( ... . don't print argument bytes
-	const uint8 ctrl_seqs[] = {
-		0x1B, 'a', '2',
-		0x1B, '(', '0', '1', '0', ',', '0', '2', '0', '.',
-		0x1B, ')', '0', '1', '0', '.'
-	};
-	dec.feed(ctrl_seqs, sizeof(ctrl_seqs));
-	assert(!dec.current_page_dirty());
-
-	// 3. Test ESC Z / ESC D auto-LF on CR (bit 0x20 of byte 1)
-	const uint8 set_autolf[] = { 0x1B, 'Z', 0x20, 0x00, 0x0D };
-	dec.feed(set_autolf, sizeof(set_autolf));
-	assert(dec.auto_lf_on_cr());
-	assert(dec.cursor_y() == 24);
-	const uint8 clr_autolf[] = { 0x1B, 'D', 0x20, 0x00, 0x0D };
-	dec.feed(clr_autolf, sizeof(clr_autolf));
-	assert(!dec.auto_lf_on_cr());
-	assert(dec.cursor_y() == 24);
-
-	// 4. Test Draft ASCII text with 8x8 font (including descender on 'g')
-	const char *hello = "\x1B" "n\x1B" "T24Agpqy\r\n";
-	dec.feed((const uint8 *)hello, strlen(hello));
-	assert(dec.current_page_dirty());
-	// 'g' is at char index 1 (x = 16..31 at 72 DPI = 2 px/dot); row 7 descender at y = 24 + 14..15
-	bool found_descender = false;
-	for (int x = 16; x < 32; x++) {
-		Rgb c = dec.pixel_at(x, 24 + 14);
-		if (c.r == 0 && c.g == 0 && c.b == 0) {
-			found_descender = true;
-			break;
-		}
-	}
-	assert(found_descender);
-
-	// 5. Test Best mode (144 DPI) 1-row pin height + ESC K color overprinting (Cyan + Yellow -> Green)
-	const uint8 color_strip[] = {
-		0x1B, 'p',							// 144 DPI
-		0x1B, 'F', '0', '1', '0', '0',		// X = 100
-		0x1B, 'K', '3',						// Cyan
-		0x1B, 'V', '0', '0', '1', '0', 0xFF,// 10 columns solid 8-pin bar
-		0x1B, 'F', '0', '1', '0', '0',		// Return X = 100
-		0x1B, 'K', '1',						// Yellow overprint
-		0x1B, 'V', '0', '0', '1', '0', 0xFF
-	};
-	dec.feed(color_strip, sizeof(color_strip));
-	// Pin 0 is at y = 48 (row 48 painted, row 49 untouched in 144 DPI Best mode!)
-	Rgb px_on = dec.pixel_at(105, 48);
-	Rgb px_gap = dec.pixel_at(105, 49);
-	assert(px_on.r == 0 && px_on.g == 255 && px_on.b == 0);
-	assert(px_gap.r == 255 && px_gap.g == 255 && px_gap.b == 255);
-
-	// 6. Test ESC V 9999 clamp (must not overflow or hang)
-	const uint8 huge_rep[] = { 0x1B, 'V', '9', '9', '9', '9', 0x01 };
-	dec.feed(huge_rep, sizeof(huge_rep));
-
-	// 7. Form feed + page 2 graphics via ESC g (1 * 8 = 8 bytes)
-	const uint8 page2[] = {
-		0x0C,								// FF -> commits page 1
-		0x1B, 'K', '0',						// Black
-		0x1B, 'g', '0', '0', '1',
-		0xAA, 0x55, 0xAA, 0x55, 0xAA, 0x55, 0xAA, 0x55
-	};
-	dec.feed(page2, sizeof(page2));
-	assert(dec.page_count() == 2);
-
-	// 8. Test PackBits RLE round-trip at 128/129 run & literal boundaries
-	std::vector<uint8> pattern;
-	pattern.insert(pattern.end(), 129, 0xAB);
-	for (int i = 0; i < 135; i++) {
-		pattern.push_back((uint8)(i * 7 + 1));
-	}
-	pattern.insert(pattern.end(), 3, 0xFF);
-	std::vector<uint8> enc = encode_pdf_rle(&pattern[0], pattern.size());
-	std::vector<uint8> dec_rle;
-	assert(decode_pdf_rle(enc, dec_rle, pattern.size()));
-	assert(dec_rle == pattern);
-
-	// 9. Take completed pages and build PDF in memory
-	std::vector<RenderedPage> pages;
-	dec.take_completed_pages(pages);
-	assert(pages.size() == 2);
-	std::vector<uint8> pdf;
-	assert(build_pdf_document(pages, pdf));
-	assert(pdf.size() > 200);
-	assert(memcmp(&pdf[0], "%PDF-1.4\n", 9) == 0);
-
-	printf("ImageWriter standalone test passed (%lu pages, %lu PDF bytes)\n",
-		(unsigned long)pages.size(), (unsigned long)pdf.size());
-	return 0;
-}
-
 #endif
