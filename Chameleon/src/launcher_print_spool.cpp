@@ -1,9 +1,9 @@
 // launcher_print_spool.cpp - Print spool broker for sandboxed Chameleon VMs
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "sysdeps.h"
 #include "launcher_print_spool.h"
 #include "imagewriter.h"
-#include "sysdeps.h"
 
 #if !defined(_WIN32) && defined(ENABLE_SANDBOX)
 

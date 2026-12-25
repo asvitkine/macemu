@@ -369,6 +369,14 @@ void PrefsDocument::PopulateDefaults(VmArch arch)
 		SetInt("cpuclock", 0);
 	}
 
+#ifdef _WIN32
+	SetString("seriala", "");
+	SetString("serialb", "");
+#else
+	SetString("seriala", "/dev/null");
+	SetString("serialb", "/dev/null");
+#endif
+
 	dirty_ = false;
 }
 

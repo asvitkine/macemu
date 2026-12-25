@@ -416,6 +416,9 @@ static bool write_all_and_close(int fd, const uint8 *data, size_t len)
 			}
 			break;
 		}
+		if (n == 0) {
+			break;
+		}
 		written += (size_t)n;
 	}
 	bool ok = (written == len);
@@ -1544,7 +1547,11 @@ bool PresentImageWriterPDF(const unsigned char *pdf_data, size_t pdf_len, const 
 	if (!write_temp_pdf_file(pdf_data, pdf_len, path)) {
 		return false;
 	}
-	return launch_detached_pdf_viewer(path);
+	if (!launch_detached_pdf_viewer(path)) {
+		unlink(path.c_str());
+		return false;
+	}
+	return true;
 #endif
 }
 #endif

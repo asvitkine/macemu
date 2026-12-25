@@ -19,8 +19,10 @@ public:
 	void Cleanup();
 
 private:
+#if !defined(_WIN32) && defined(ENABLE_SANDBOX)
 	std::string spool_dir_;
 	std::chrono::steady_clock::time_point next_poll_{};
+#endif
 };
 
 #endif // LAUNCHER_PRINT_SPOOL_H
