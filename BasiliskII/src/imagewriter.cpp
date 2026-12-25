@@ -2,15 +2,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "sysdeps.h"
-#include "cpu_emulation.h"
-#include "main.h"
-#include "macos_util.h"
-#include "serial.h"
-#include "serial_defs.h"
-#include "imagewriter.h"
-#ifdef __APPLE__
-#include "utils_macosx.h"
-#endif
 
 #include <ctype.h>
 #include <stdarg.h>
@@ -35,6 +26,16 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#endif
+
+#include "cpu_emulation.h"
+#include "main.h"
+#include "macos_util.h"
+#include "serial.h"
+#include "serial_defs.h"
+#include "imagewriter.h"
+#ifdef __APPLE__
+#include "utils_macosx.h"
 #endif
 
 #define DEBUG 0
