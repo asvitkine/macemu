@@ -21,6 +21,7 @@
 #include "sysdeps.h"
 
 #include <sys/ioctl.h>
+#include <pthread.h>
 #include <sys/stat.h>
 #include <errno.h>
 
@@ -138,11 +139,23 @@ void SysInit(void)
  *  Deinitialization
  */
 
+#if defined __MACOSX__
+// The CD macOS reported last (the media poll thread may report a disc before
+// CDROMInit() opens the "/dev/poll/cdrom" placeholder). Kept out of Prefs so
+// the background thread never races with Prefs and saved prefs aren't polluted.
+static pthread_mutex_t media_lock = PTHREAD_MUTEX_INITIALIZER;
+static char *present_cd_path = NULL;
+#endif
+
 void SysExit(void)
 {
 #if defined __MACOSX__
 	extern void DarwinSysExit(void);
 	DarwinSysExit();
+	pthread_mutex_lock(&media_lock);
+	free(present_cd_path);
+	present_cd_path = NULL;
+	pthread_mutex_unlock(&media_lock);
 #endif
 }
 
@@ -185,12 +198,23 @@ static void sys_remove_mac_file_handle(mac_file_handle *fh)
 
 void SysMediaArrived(const char *path, int type)
 {
+#if defined __MACOSX__
+	pthread_mutex_lock(&media_lock);
+	if (type == MEDIA_CD) {
+		free(present_cd_path);
+		present_cd_path = strdup(path);
+	}
+	bool has_handles = (open_mac_file_handles != NULL);
+	pthread_mutex_unlock(&media_lock);
+#else
 	// Replace the "cdrom" entry (we are polling, it's unique)
 	if (type == MEDIA_CD && !PrefsFindBool("nocdrom"))
 		PrefsReplaceString("cdrom", path);
+	bool has_handles = (open_mac_file_handles != NULL);
+#endif
 
 	// Wait for media to be available for reading
-	if (open_mac_file_handles) {
+	if (has_handles) {
 		const int MAX_WAIT = 5;
 		for (int i = 0; i < MAX_WAIT; i++) {
 			if (access(path, R_OK) == 0)
@@ -206,6 +230,9 @@ void SysMediaArrived(const char *path, int type)
 		}
 	}
 
+#if defined __MACOSX__
+	pthread_mutex_lock(&media_lock);
+#endif
 	for (open_mac_file_handle *p = open_mac_file_handles; p != NULL; p = p->next) {
 		mac_file_handle * const fh = p->fh;
 
@@ -218,6 +245,9 @@ void SysMediaArrived(const char *path, int type)
 			}
 		}
 	}
+#if defined __MACOSX__
+	pthread_mutex_unlock(&media_lock);
+#endif
 }
 
 
@@ -230,6 +260,13 @@ void SysMediaRemoved(const char *path, int type)
 	if ((type & MEDIA_REMOVABLE) != MEDIA_CD)
 		return;
 
+#if defined __MACOSX__
+	pthread_mutex_lock(&media_lock);
+	if (present_cd_path && strcmp(present_cd_path, path) == 0) {
+		free(present_cd_path);
+		present_cd_path = NULL;
+	}
+#endif
 	for (open_mac_file_handle *p = open_mac_file_handles; p != NULL; p = p->next) {
 		mac_file_handle * const fh = p->fh;
 
@@ -247,6 +284,9 @@ void SysMediaRemoved(const char *path, int type)
 		}
 #endif
 	}
+#if defined __MACOSX__
+	pthread_mutex_unlock(&media_lock);
+#endif
 }
 
 
@@ -344,6 +384,18 @@ void SysAddDiskPrefs(void)
  *  It scans for available CD-ROM drives and adds appropriate prefs items
  */
 
+// Add a "cdrom" prefs item unless it is there already (SysAddCDROMPrefs runs
+// on every start, and prefs may be saved back with the added items).
+static void add_cdrom_pref(const char *path)
+{
+	const char *str;
+	for (int i = 0; (str = PrefsFindString("cdrom", i)) != NULL; i++) {
+		if (strcmp(str, path) == 0)
+			return;
+	}
+	PrefsAddString("cdrom", path);
+}
+
 void SysAddCDROMPrefs(void)
 {
 	// Don't scan for drives if nocdrom option given
@@ -352,7 +404,7 @@ void SysAddCDROMPrefs(void)
 
 #if defined(__linux__)
 	if (access("/dev/.devfsd", F_OK) < 0)
-		PrefsAddString("cdrom", "/dev/cdrom");
+		add_cdrom_pref("/dev/cdrom");
 	else {
 		DIR *cd_dir = opendir("/dev/cdroms");
 		if (cd_dir) {
@@ -361,7 +413,7 @@ void SysAddCDROMPrefs(void)
 				if (strcmp(cdrom_dev->d_name, ".") != 0 && strcmp(cdrom_dev->d_name, "..") != 0) {
 					char cd_dev[272];
 					snprintf(cd_dev, sizeof(cd_dev), "/dev/cdroms/%s", cdrom_dev->d_name);
-					PrefsAddString("cdrom", cd_dev);
+					add_cdrom_pref(cd_dev);
 				}
 			}
 			closedir(cd_dir);
@@ -369,15 +421,15 @@ void SysAddCDROMPrefs(void)
 	}
 #elif defined __FreeBSD__
 	if (access("/cdrom", F_OK) == 0)
-		PrefsAddString("cdrom", "/cdrom");
+		add_cdrom_pref("/cdrom");
 #elif defined __MACOSX__
 	// There is no predefined path for CD-ROMs on MacOS X. Rather, we
 	// define a single fake CD-ROM entry for the emulated MacOS.
 	// XXX this means we handle only CD-ROM drive at a time, wherever
 	// the disk is, the latest one is used.
-	PrefsAddString("cdrom", "/dev/poll/cdrom");
+	add_cdrom_pref("/dev/poll/cdrom");
 #elif defined(__FreeBSD__) || defined(__NetBSD__)
-	PrefsAddString("cdrom", "/dev/cd0c");
+	add_cdrom_pref("/dev/cd0c");
 #endif
 }
 
@@ -705,7 +757,21 @@ void *Sys_open(const char *name, bool read_only, bool is_cdrom)
 		}
 		if (fh->is_floppy && first_floppy == NULL)
 			first_floppy = fh;
+#if defined __MACOSX__
+		// Pick up a physical CD reported before this "/dev/poll/" drive was opened.
+		pthread_mutex_lock(&media_lock);
+		if (is_polled_media && fh->is_cdrom && !fh->is_media_present && present_cd_path) {
+			const char *path = present_cd_path;
+			free(fh->name);
+			fh->name = NULL;
+			if (cdrom_open(fh, path))
+				fh->is_media_present = true;
+		}
 		sys_add_mac_file_handle(fh);
+		pthread_mutex_unlock(&media_lock);
+#else
+		sys_add_mac_file_handle(fh);
+#endif
 		return fh;
 	} else {
 		printf("WARNING: Cannot open %s (%s)\n", name, strerror(errno));
@@ -724,7 +790,13 @@ void Sys_close(void *arg)
 	if (!fh)
 		return;
 
+#if defined __MACOSX__
+	pthread_mutex_lock(&media_lock);
 	sys_remove_mac_file_handle(fh);
+	pthread_mutex_unlock(&media_lock);
+#else
+	sys_remove_mac_file_handle(fh);
+#endif
 
 #if defined(BINCUE)
 	if (fh->is_bincue)
