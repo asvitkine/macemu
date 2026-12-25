@@ -164,27 +164,19 @@ const uint8 kFont8x8[95][8] = {
 
 struct Rgb {
 	uint8 r, g, b;
+	Rgb(uint8 r_, uint8 g_, uint8 b_) : r(r_), g(g_), b(b_) {}
 };
-
-Rgb make_rgb(uint8 r, uint8 g, uint8 b)
-{
-	Rgb c;
-	c.r = r;
-	c.g = g;
-	c.b = b;
-	return c;
-}
 
 Rgb ribbon_color(int idx)
 {
 	switch (idx) {
-	case 1: return make_rgb(255, 255, 0);	// Yellow
-	case 2: return make_rgb(255, 0, 255);	// Magenta
-	case 3: return make_rgb(0, 255, 255);	// Cyan
-	case 4: return make_rgb(255, 128, 0);	// Orange (Y+M)
-	case 5: return make_rgb(0, 255, 0);		// Green (Y+C)
-	case 6: return make_rgb(128, 0, 255);	// Purple (M+C)
-	default: return make_rgb(0, 0, 0);		// Black
+	case 1: return Rgb(255, 255, 0);	// Yellow
+	case 2: return Rgb(255, 0, 255);	// Magenta
+	case 3: return Rgb(0, 255, 255);	// Cyan
+	case 4: return Rgb(255, 128, 0);	// Orange (Y+M)
+	case 5: return Rgb(0, 255, 0);		// Green (Y+C)
+	case 6: return Rgb(128, 0, 255);	// Purple (M+C)
+	default: return Rgb(0, 0, 0);		// Black
 	}
 }
 
