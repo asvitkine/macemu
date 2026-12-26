@@ -189,11 +189,12 @@ void hot_insert_handle_fd(int fd, bool read_only)
 	}
 }
 
-void hot_insert_poll_broker()
+void hot_insert_poll_broker(SDL_Window *window)
 {
 	if (g_hot_insert_broker_fd < 0) {
 		return;
 	}
+	bool received_any = false;
 	int recv_flags = MSG_DONTWAIT;
 #ifdef MSG_CMSG_CLOEXEC
 	recv_flags |= MSG_CMSG_CLOEXEC;
@@ -238,7 +239,14 @@ void hot_insert_poll_broker()
 		if (received_fd >= 0) {
 			fcntl(received_fd, F_SETFD, FD_CLOEXEC);
 			hot_insert_handle_fd(received_fd, flag != 0);
+			received_any = true;
 		}
+	}
+	if (received_any && window != NULL) {
+		SDL_RaiseWindow(window);
+#ifdef __APPLE__
+		activate_app_osx();
+#endif
 	}
 }
 #endif
@@ -311,7 +319,7 @@ void hot_insert_exit()
 void hot_insert_poll(SDL_Window *window, void (*release_fullscreen)(void))
 {
 #ifndef _WIN32
-	hot_insert_poll_broker();
+	hot_insert_poll_broker(window);
 #endif
 #if !SDL_VERSION_ATLEAST(3, 0, 0) && defined(ENABLE_IMGUI)
 	if (g_hot_insert_dialog != nullptr) {
