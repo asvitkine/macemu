@@ -294,7 +294,8 @@ static void insert_pending_image(void)
 	}
 	for (auto &info : drives) {
 		if (is_free_drive(info)) {
-			// Preserve any ejected prefs floppy so SysMountFirstFloppy() can restore it after eject
+			// Save the drive's original handle (e.g. a configured floppy from prefs)
+			// so ejecting this hot-inserted image restores it.
 			info.saved_fh = info.fh;
 			info.fh = fh;
 			info.inserted = true;
