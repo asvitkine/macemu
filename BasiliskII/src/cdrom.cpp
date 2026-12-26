@@ -126,33 +126,33 @@ static const uint8 bcd2bin[256] = {
 
 // Struct for each drive
 struct cdrom_drive_info {
-	cdrom_drive_info() : num(0), fh(NULL), saved_fh(NULL), start_byte(0), status(0), drop(false), init_null(false), driver_reference_number(0) {}
-	cdrom_drive_info(void *fh_) : num(0), fh(fh_), saved_fh(NULL), start_byte(0), status(0), drop(false), init_null(false), driver_reference_number(0) {}
+	cdrom_drive_info() = default;
+	cdrom_drive_info(void *fh_) : fh(fh_) {}
 	
 	void close_fh(void) { SysAllowRemoval(fh); Sys_close(fh); fh = NULL; Sys_close(saved_fh); saved_fh = NULL; }
 	
-	int num;			// Drive number
-	void *fh;			// File handle
-	void *saved_fh;		// Original handle preserved while a hot-inserted CD is mounted
-	int block_size;		// CD-ROM block size
-	int twok_offset;	// Offset of beginning of 2K block to last Prime position
-	loff_t start_byte;	// Start of HFS partition on disk
-	bool to_be_mounted;	// Flag: drive must be mounted in accRun
-	bool mount_non_hfs;	// Flag: Issue disk-inserted events for non-HFS disks
+	int num = 0;				// Drive number
+	void *fh = NULL;			// File handle
+	void *saved_fh = NULL;		// Original handle preserved while a hot-inserted CD is mounted
+	int block_size = 0;			// CD-ROM block size
+	int twok_offset = 0;		// Offset of beginning of 2K block to last Prime position
+	loff_t start_byte = 0;		// Start of HFS partition on disk
+	bool to_be_mounted = false;	// Flag: drive must be mounted in accRun
+	bool mount_non_hfs = false;	// Flag: Issue disk-inserted events for non-HFS disks
 	
-	uint8 toc[804];		// TOC of currently inserted disk
-	uint8 lead_out[3];	// MSF address of lead-out track
-	uint8 stop_at[3];	// MSF address of audio play stopping point
-	uint8 start_at[3];	// MSF address of position set by track search or audio play
+	uint8 toc[804] = {};		// TOC of currently inserted disk
+	uint8 lead_out[3] = {};		// MSF address of lead-out track
+	uint8 stop_at[3] = {};		// MSF address of audio play stopping point
+	uint8 start_at[3] = {};		// MSF address of position set by track search or audio play
 	
-	uint8 play_mode;	// Audio play mode
-	uint8 play_order;	// Play mode order (normal, shuffle, program)
-	bool repeat;		// Repeat flag
-	uint8 power_mode;	// Power mode
-	uint32 status;		// Mac address of drive status record
-	bool drop;  		// Disc image mounted by drag-and-drop
-	bool init_null;		// Init even if null
-	uint16 driver_reference_number;  // The driver reference number to use for this drive's entry in the unit table
+	uint8 play_mode = 0;		// Audio play mode
+	uint8 play_order = 0;		// Play mode order (normal, shuffle, program)
+	bool repeat = false;		// Repeat flag
+	uint8 power_mode = 0;		// Power mode
+	uint32 status = 0;			// Mac address of drive status record
+	bool drop = false;			// Disc image mounted by drag-and-drop
+	bool init_null = false;		// Init even if null
+	uint16 driver_reference_number = 0;  // The driver reference number to use for this drive's entry in the unit table
 };
 
 // List of drives handled by this driver
