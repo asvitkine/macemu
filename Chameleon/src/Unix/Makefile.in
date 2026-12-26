@@ -68,7 +68,7 @@ COMMON_SRCS = \
 	vm_alloc.cpp sigsegv.cpp video_blit.cpp \
 	sys_unix.cpp prefs_unix.cpp timer_unix.cpp serial_unix.cpp disk_sparsebundle.cpp tinyxml2.cpp sshpty.c strlcpy.c \
 	scsi_dummy.cpp \
-	audio_sdl.cpp audio_sdl3.cpp vm_process.cpp prefs_editor_imgui.cpp imgui_prefs_ui.cpp \
+	audio_sdl.cpp audio_sdl3.cpp sdl_hot_insert.cpp vm_process.cpp prefs_editor_imgui.cpp imgui_prefs_ui.cpp \
 	imgui.cpp imgui_draw.cpp imgui_tables.cpp imgui_widgets.cpp imgui_stdlib.cpp \
 	@IMGUI_SDL_SRCS@ @SANDBOX_SRCS@ @PLAT_COMMON_SRCS@
 

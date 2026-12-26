@@ -1569,8 +1569,6 @@ static bool is_fullscreen(SDL_Window * window)
 #endif
 }
 
-static void do_toggle_fullscreen(void);
-
 static void release_fullscreen_for_dialog(void)
 {
 	if (drv) {

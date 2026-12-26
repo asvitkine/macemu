@@ -449,7 +449,9 @@ void ImGuiBackend::RaiseWindow()
 	if (!impl_ || !impl_->window) {
 		return;
 	}
-	SDL_RestoreWindow(impl_->window);
+	if ((SDL_GetWindowFlags(impl_->window) & SDL_WINDOW_MINIMIZED) != 0) {
+		SDL_RestoreWindow(impl_->window);
+	}
 	SDL_RaiseWindow(impl_->window);
 #ifdef __APPLE__
 	activate_app_osx();

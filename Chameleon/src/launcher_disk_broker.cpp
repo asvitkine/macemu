@@ -132,7 +132,15 @@ bool LauncherDiskBroker::PollRequest(Request &out)
 			} else if (n > 1 && buf[0] == 'D' && buf[1] == '/') {
 				const char *p = buf + 1;
 				const size_t len = static_cast<size_t>(n - 1);
-				if (std::memchr(p, '\0', len) == nullptr) {
+				bool valid = true;
+				for (size_t i = 0; i < len; ++i) {
+					const unsigned char c = static_cast<unsigned char>(p[i]);
+					if (c < 0x20 || c == 0x7f) {
+						valid = false;
+						break;
+					}
+				}
+				if (valid) {
 					out.type = Request::Type::DropPath;
 					out.path.assign(p, len);
 				}
@@ -147,7 +155,7 @@ bool LauncherDiskBroker::PollRequest(Request &out)
 	return out.type != Request::Type::None;
 }
 
-bool LauncherDiskBroker::SendDiskImage(const std::string &path, std::string *error_out)
+bool LauncherDiskBroker::SendDiskImage(const std::string &path, std::string *error_out, bool no_follow)
 {
 	if (parent_fd_ < 0) {
 		if (error_out) {
@@ -163,10 +171,11 @@ bool LauncherDiskBroker::SendDiskImage(const std::string &path, std::string *err
 	}
 
 	bool read_only = ShouldOpenReadOnly(path);
-	int fd = ::open(path.c_str(), read_only ? O_RDONLY : O_RDWR);
+	int extra_flags = no_follow ? O_NOFOLLOW : 0;
+	int fd = ::open(path.c_str(), (read_only ? O_RDONLY : O_RDWR) | extra_flags);
 	if (!read_only && fd < 0 && (errno == EACCES || errno == EROFS || errno == EPERM)) {
 		read_only = true;
-		fd = ::open(path.c_str(), O_RDONLY);
+		fd = ::open(path.c_str(), O_RDONLY | extra_flags);
 	}
 	if (fd < 0) {
 		if (error_out) {
@@ -254,7 +263,7 @@ bool LauncherDiskBroker::PollRequest(Request &out)
 	out = Request{};
 	return false;
 }
-bool LauncherDiskBroker::SendDiskImage(const std::string &, std::string *error_out)
+bool LauncherDiskBroker::SendDiskImage(const std::string &, std::string *error_out, bool)
 {
 	if (error_out) {
 		*error_out = "Hot disk-image brokering is not supported on this platform.";

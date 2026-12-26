@@ -32,7 +32,7 @@ public:
 	bool IsActive() const;
 	// Polls for a VM picker ('P') or confirmation-gated drop ('D'+path) request.
 	bool PollRequest(Request &out);
-	bool SendDiskImage(const std::string &path, std::string *error_out = nullptr);
+	bool SendDiskImage(const std::string &path, std::string *error_out = nullptr, bool no_follow = false);
 	void Close();
 
 private:

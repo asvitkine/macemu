@@ -838,11 +838,8 @@ bool Sys_is_path_already_open(const char *path)
 }
 
 
-/*
- *  Wrap an already-open regular file descriptor into a file handle (for hot-inserted images).
- *  Takes ownership of fd on success; caller retains ownership on NULL return.
- */
-
+// Wrap an already-open regular file descriptor into a file handle (for hot-inserted images).
+// Takes ownership of fd on success; caller retains ownership on NULL return.
 void *Sys_open_fd(int fd, bool read_only)
 {
 	if (fd < 0) {
