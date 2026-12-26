@@ -680,8 +680,11 @@ size_t Sys_write(void *arg, void *buffer, loff_t offset, size_t length)
 			return 0;
 
 		// Write data
-		if (WriteFile(fh->fh, buffer, length, &bytes_written, NULL) == 0)
+		if (WriteFile(fh->fh, buffer, length, &bytes_written, NULL) == 0) {
 			bytes_written = 0;
+		} else if (bytes_written > 0 && offset + bytes_written > fh->file_size) {
+			fh->file_size = offset + bytes_written;
+		}
 	}
 	// TODO: other media
 

@@ -933,7 +933,14 @@ size_t Sys_write(void *arg, void *buffer, loff_t offset, size_t length)
 		return 0;
 
 	// Write data
-	return write(fh->fd, buffer, length);
+	ssize_t written = write(fh->fd, buffer, length);
+	if (written < 0) {
+		return 0;
+	}
+	if (fh->is_file && written > 0 && offset + written > fh->file_size) {
+		fh->file_size = offset + written;
+	}
+	return written;
 }
 
 
