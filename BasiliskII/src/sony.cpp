@@ -207,12 +207,15 @@ void SonyExit(void)
 
 bool SonyMountVolume(void *fh)
 {
+	// Empty placeholder drives created by SonyInit() have info->fh == NULL, so
+	// reject NULL explicitly to avoid matching them if a caller passes NULL.
 	if (fh == NULL) {
 		return false;
 	}
 	drive_vec::iterator info = drives.begin(), end = drives.end();
-	while (info != end && info->fh != fh)
+	while (info != end && info->fh != fh) {
 		++info;
+	}
 	if (info != end) {
 		D(bug("Looking for disk in drive %d\n", info->num));
 		if (SysIsDiskInserted(info->fh)) {
@@ -223,8 +226,9 @@ bool SonyMountVolume(void *fh)
 			info->to_be_mounted = true;
 		}
 		return true;
-	} else
+	} else {
 		return false;
+	}
 }
 
 
