@@ -246,6 +246,8 @@ static bool is_valid_floppy_size(loff_t size)
 
 int SonyInsertHandle(void *fh)
 {
+	// Classic Mac OS's .Sony driver only handles standard floppy geometries;
+	// non-floppy sizes return SONY_INSERT_NOT_FLOPPY so callers route them to CD-ROM.
 	if (!is_valid_floppy_size(SysGetFileSize(fh))) {
 		return SONY_INSERT_NOT_FLOPPY;
 	}
@@ -518,6 +520,7 @@ int16 SonyControl(uint32 pb, uint32 dce)
 					Sys_close(info->fh);
 					info->fh = info->saved_fh;
 					info->saved_fh = NULL;
+					info->read_only = info->fh ? SysIsReadOnly(info->fh) : false;
 					info->inserted = false;
 				}
 			}

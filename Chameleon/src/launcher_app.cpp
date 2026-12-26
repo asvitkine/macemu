@@ -891,6 +891,16 @@ void LauncherApp::StopVm(VmEntry &vm)
 	SetStatus("Sent stop signal to " + vm.display_name + ".");
 }
 
+VmEntry *LauncherApp::FindActiveBrokerVm(const std::string &bundle_path)
+{
+	for (auto &vm : vms_) {
+		if (vm.bundle_path == bundle_path && vm.process.IsRunning() && vm.disk_broker.IsActive()) {
+			return &vm;
+		}
+	}
+	return nullptr;
+}
+
 void LauncherApp::SendDiskImageToVm(VmEntry &vm, const std::string &path, bool no_follow)
 {
 	std::string err;
@@ -913,12 +923,9 @@ void LauncherApp::OpenInsertDiskDialogForVm(VmEntry &vm)
 		bundle_path,
 		{{"Disk Images", "dsk;img;image;hfv;iso;cdr;toast;dmg"}, {"All Files", "*"}},
 		[this, bundle_path](const std::string &selected) {
-			auto it = std::find_if(vms_.begin(), vms_.end(),
-			                       [&](const VmEntry &e) { return e.bundle_path == bundle_path; });
-			if (it == vms_.end() || !it->process.IsRunning() || !it->disk_broker.IsActive()) {
-				return;
+			if (VmEntry *target = FindActiveBrokerVm(bundle_path)) {
+				SendDiskImageToVm(*target, selected);
 			}
-			SendDiskImageToVm(*it, selected);
 		});
 }
 
@@ -931,18 +938,22 @@ void LauncherApp::PollVmDiskBroker(VmEntry &vm)
 	if (req.type == LauncherDiskBroker::Request::Type::PickDialog) {
 		backend_.RaiseWindow();
 		OpenInsertDiskDialogForVm(vm);
-	} else if (req.type == LauncherDiskBroker::Request::Type::DropPath &&
-	           !dialogs_.IsOpen() && !open_drop_confirm_modal_ && !drop_confirm_modal_active_) {
-		std::error_code ec;
-		fs::path canon = fs::canonical(Utf8ToPath(req.path), ec);
-		if (!ec && fs::is_regular_file(canon, ec)) {
-			drop_confirm_vm_bundle_ = vm.bundle_path;
-			drop_confirm_vm_name_ = vm.display_name;
-			drop_confirm_path_ = PathToUtf8(canon);
-			open_drop_confirm_modal_ = true;
-			backend_.RaiseWindow();
-		}
+		return;
 	}
+	if (req.type != LauncherDiskBroker::Request::Type::DropPath ||
+	    dialogs_.IsOpen() || open_drop_confirm_modal_ || drop_confirm_modal_active_) {
+		return;
+	}
+	std::error_code ec;
+	fs::path canon = fs::canonical(Utf8ToPath(req.path), ec);
+	if (ec || !fs::is_regular_file(canon, ec)) {
+		return;
+	}
+	drop_confirm_vm_bundle_ = vm.bundle_path;
+	drop_confirm_vm_name_ = vm.display_name;
+	drop_confirm_path_ = PathToUtf8(canon);
+	open_drop_confirm_modal_ = true;
+	backend_.RaiseWindow();
 }
 
 void LauncherApp::HandleVmExited(VmEntry &vm, int exit_code, const std::string &final_out)
@@ -963,15 +974,15 @@ void LauncherApp::HandleVmExited(VmEntry &vm, int exit_code, const std::string &
 		return;
 	}
 	std::string err_line = ExtractLastErrorLine(vm.output_log);
-	if (exit_code != 0 || !err_line.empty()) {
-		vm.last_exit_error = true;
-		std::string summary = !err_line.empty()
-			? err_line
-			: ("exited with code " + std::to_string(exit_code));
-		SetStatus(vm.display_name + ": " + summary + " (click Log for details)", true);
-	} else {
+	if (exit_code == 0 && err_line.empty()) {
 		SetStatus(vm.display_name + " exited.");
+		return;
 	}
+	vm.last_exit_error = true;
+	if (err_line.empty()) {
+		err_line = "exited with code " + std::to_string(exit_code);
+	}
+	SetStatus(vm.display_name + ": " + err_line + " (click Log for details)", true);
 }
 
 void LauncherApp::PollRunningProcesses()
@@ -2023,9 +2034,8 @@ void LauncherApp::DrawDropConfirmModal()
 		drop_confirm_modal_active_ = false;
 		return;
 	}
-	auto it = std::find_if(vms_.begin(), vms_.end(),
-	                       [&](const VmEntry &e) { return e.bundle_path == drop_confirm_vm_bundle_; });
-	if (it == vms_.end() || !it->process.IsRunning() || !it->disk_broker.IsActive()) {
+	VmEntry *target = FindActiveBrokerVm(drop_confirm_vm_bundle_);
+	if (!target) {
 		drop_confirm_modal_active_ = false;
 		ImGui::CloseCurrentPopup();
 		ImGui::EndPopup();
@@ -2050,7 +2060,7 @@ void LauncherApp::DrawDropConfirmModal()
 	ImGui::Spacing();
 
 	if (DrawPrimaryButton("Mount", ImVec2(100.0f * ui_s, 0.0f))) {
-		SendDiskImageToVm(*it, drop_confirm_path_, /*no_follow=*/true);
+		SendDiskImageToVm(*target, drop_confirm_path_, /*no_follow=*/true);
 		drop_confirm_modal_active_ = false;
 		ImGui::CloseCurrentPopup();
 	}

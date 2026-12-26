@@ -99,16 +99,12 @@ bool hot_insert_send_broker(const void *buf, size_t len)
 }
 #endif
 
-void hot_insert_set_message(const char *msg)
-{
-	g_hot_insert_message = msg;
-}
-
 void hot_insert_path(const char *path, void (*release_fullscreen)(void) = NULL)
 {
+	(void)release_fullscreen;
 #ifndef _WIN32
 	if (Sys_is_path_already_open(path)) {
-		hot_insert_set_message("This disk image is already open in the VM.");
+		g_hot_insert_message = "This disk image is already open in the VM.";
 		return;
 	}
 #endif
@@ -117,12 +113,12 @@ void hot_insert_path(const char *path, void (*release_fullscreen)(void) = NULL)
 		return;
 	}
 	if (sony_res == SONY_INSERT_NO_DRIVE) {
-		hot_insert_set_message("Eject the current floppy before mounting a new one.");
+		g_hot_insert_message = "Eject the current floppy before mounting a new one.";
 		return;
 	}
 	int cd_res = CDROMDrop(path);
 	if (cd_res == CDROM_INSERT_NO_DRIVE) {
-		hot_insert_set_message("Eject the current CD (or enable CD-ROM) before mounting a new one.");
+		g_hot_insert_message = "Eject the current CD (or enable CD-ROM) before mounting a new one.";
 	} else if (cd_res == CDROM_INSERT_OPEN_FAILED) {
 #ifndef _WIN32
 		if (hot_insert_is_sandboxed() && g_hot_insert_broker_fd >= 0 && path[0] == '/') {
@@ -143,12 +139,12 @@ void hot_insert_path(const char *path, void (*release_fullscreen)(void) = NULL)
 #endif
 		if (hot_insert_is_sandboxed()) {
 #ifdef __APPLE__
-			hot_insert_set_message("Sandboxed VM cannot open files outside the VM folder.\nUse File -> Insert Disk Image... or the Chameleon launcher button instead.");
+			g_hot_insert_message = "Sandboxed VM cannot open files outside the VM folder.\nUse File -> Insert Disk Image... or the Chameleon launcher button instead.";
 #else
-			hot_insert_set_message("Sandboxed VM cannot open files outside the VM folder.\nUse Hotkey+O or the Chameleon launcher button instead.");
+			g_hot_insert_message = "Sandboxed VM cannot open files outside the VM folder.\nUse Hotkey+O or the Chameleon launcher button instead.";
 #endif
 		} else {
-			hot_insert_set_message("Could not open disk image.");
+			g_hot_insert_message = "Could not open disk image.";
 		}
 	}
 }
@@ -158,13 +154,13 @@ void hot_insert_handle_fd(int fd, bool read_only)
 {
 	if (Sys_is_fd_already_open(fd)) {
 		::close(fd);
-		hot_insert_set_message("This disk image is already open in the VM.");
+		g_hot_insert_message = "This disk image is already open in the VM.";
 		return;
 	}
 	void *fh = Sys_open_fd(fd, read_only);
 	if (fh == NULL) {
 		::close(fd);
-		hot_insert_set_message("Could not open disk image.");
+		g_hot_insert_message = "Could not open disk image.";
 		return;
 	}
 	int sony_res = SonyInsertHandle(fh);
@@ -173,12 +169,12 @@ void hot_insert_handle_fd(int fd, bool read_only)
 	}
 	if (sony_res == SONY_INSERT_NO_DRIVE) {
 		Sys_close(fh);
-		hot_insert_set_message("Eject the current floppy before mounting a new one.");
+		g_hot_insert_message = "Eject the current floppy before mounting a new one.";
 		return;
 	}
 	if (CDROMDropHandle(fh) != CDROM_INSERT_OK) {
 		Sys_close(fh);
-		hot_insert_set_message("Eject the current CD (or enable CD-ROM) before mounting a new one.");
+		g_hot_insert_message = "Eject the current CD (or enable CD-ROM) before mounting a new one.";
 	}
 }
 

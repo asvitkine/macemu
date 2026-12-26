@@ -167,7 +167,10 @@ bool LauncherDiskBroker::SendDiskImage(const std::string &path, std::string *err
 	}
 
 	bool read_only = ShouldOpenReadOnly(path);
-	int extra_flags = no_follow ? O_NOFOLLOW : 0;
+	int extra_flags = O_NONBLOCK | (no_follow ? O_NOFOLLOW : 0);
+#ifdef O_CLOEXEC
+	extra_flags |= O_CLOEXEC;
+#endif
 	int fd = ::open(path.c_str(), (read_only ? O_RDONLY : O_RDWR) | extra_flags);
 	if (!read_only && fd < 0 && (errno == EACCES || errno == EROFS || errno == EPERM)) {
 		read_only = true;
@@ -181,6 +184,10 @@ bool LauncherDiskBroker::SendDiskImage(const std::string &path, std::string *err
 	if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
 		::close(fd);
 		return fail("Selected path is not a regular disk image file.");
+	}
+	int fd_flags = fcntl(fd, F_GETFL, 0);
+	if (fd_flags >= 0) {
+		fcntl(fd, F_SETFL, fd_flags & ~O_NONBLOCK);
 	}
 
 	unsigned char flag = read_only ? 1 : 0;

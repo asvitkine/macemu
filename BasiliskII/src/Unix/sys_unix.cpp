@@ -842,6 +842,7 @@ void *Sys_open_fd(int fd, bool read_only)
 	memset(data, 0, sizeof(data));
 	lseek(fd, 0, SEEK_SET);
 	if (read(fd, data, sizeof(data)) < 0) {
+		return NULL;
 	}
 
 	mac_file_handle *fh = open_filehandle("(inserted)");
