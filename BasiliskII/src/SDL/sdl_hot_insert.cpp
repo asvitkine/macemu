@@ -60,9 +60,6 @@ bool hot_insert_is_sandboxed()
 #ifndef _WIN32
 bool hot_insert_send_broker(const void *buf, size_t len)
 {
-	if (g_hot_insert_broker_fd < 0) {
-		return false;
-	}
 	int send_flags = 0;
 #ifdef MSG_NOSIGNAL
 	send_flags |= MSG_NOSIGNAL;
@@ -85,18 +82,12 @@ bool hot_insert_send_broker(const void *buf, size_t len)
 
 void hot_insert_set_message(const char *msg)
 {
-	if (msg == NULL || msg[0] == '\0') {
-		return;
-	}
 	std::lock_guard<std::mutex> lock(g_hot_insert_mutex);
 	g_hot_insert_message = msg;
 }
 
 void hot_insert_path(const char *path, void (*release_fullscreen)(void) = NULL)
 {
-	if (path == NULL || path[0] == '\0') {
-		return;
-	}
 #ifndef _WIN32
 	if (Sys_is_path_already_open(path)) {
 		hot_insert_set_message("This disk image is already open in the VM.");

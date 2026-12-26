@@ -99,8 +99,8 @@ const uint8 SonyDriveIcon[258] = {
 
 // Struct for each drive
 struct sony_drive_info {
-	sony_drive_info() : num(0), fh(NULL), saved_fh(NULL), to_be_mounted(false), read_only(false), inserted(false), status(0) {}
-	sony_drive_info(void *fh_, bool ro) : num(0), fh(fh_), saved_fh(NULL), to_be_mounted(false), read_only(ro), inserted(false), status(0) {}
+	sony_drive_info() = default;
+	sony_drive_info(void *fh_, bool ro) : fh(fh_), read_only(ro) {}
 
 	void close_fh(void)
 	{
@@ -113,13 +113,13 @@ struct sony_drive_info {
 		fh = saved_fh = NULL;
 	}
 
-	int num;			// Drive number
-	void *fh;			// Floppy driver file handle
-	void *saved_fh;		// Disk from the prefs while an inserted image is in the drive
-	bool to_be_mounted;	// Flag: drive must be mounted in accRun
-	bool read_only;		// Flag: force write protection
-	bool inserted;		// Flag: image inserted while running (closed on eject)
-	uint32 status;		// Mac address of drive status record
+	int num = 0;				// Drive number
+	void *fh = NULL;			// Floppy driver file handle
+	void *saved_fh = NULL;		// Disk from the prefs while an inserted image is in the drive
+	bool to_be_mounted = false;	// Flag: drive must be mounted in accRun
+	bool read_only = false;		// Flag: force write protection
+	bool inserted = false;		// Flag: image inserted while running (closed on eject)
+	uint32 status = 0;			// Mac address of drive status record
 };
 
 // List of drives handled by this driver
@@ -257,8 +257,8 @@ int SonyInsertHandle(void *fh)
 		return SONY_INSERT_NOT_FLOPPY;
 	}
 	bool free_drive = false;
-	for (drive_vec::const_iterator info = drives.begin(), end = drives.end(); info != end; ++info) {
-		if (is_free_drive(*info)) {
+	for (const auto &info : drives) {
+		if (is_free_drive(info)) {
 			free_drive = true;
 			break;
 		}
@@ -292,29 +292,21 @@ static void insert_pending_image(void)
 	if (fh == NULL) {
 		return;
 	}
-	drive_vec::iterator info, end = drives.end();
-	for (info = drives.begin(); info != end; ++info) {
-		if (is_free_drive(*info)) {
-			break;
+	for (auto &info : drives) {
+		if (is_free_drive(info)) {
+			// Preserve any ejected prefs floppy so SysMountFirstFloppy() can restore it after eject
+			info.saved_fh = info.fh;
+			info.fh = fh;
+			info.inserted = true;
+			info.read_only = SysIsReadOnly(fh);
+			WriteMacInt8(info.status + dsDiskInPlace, 1);
+			WriteMacInt8(info.status + dsWriteProt, info.read_only ? 0xff : 0);
+			D(bug(" image inserted in drive %d\n", info.num));
+			info.to_be_mounted = true;
+			return;
 		}
 	}
-	if (info == end) {
-		Sys_close(fh);
-		return;
-	}
-	// Preserve any ejected prefs floppy so SysMountFirstFloppy() can restore it after eject
-	if (info->inserted) {
-		Sys_close(info->fh);
-	} else {
-		info->saved_fh = info->fh;
-	}
-	info->fh = fh;
-	info->inserted = true;
-	info->read_only = SysIsReadOnly(fh);
-	WriteMacInt8(info->status + dsDiskInPlace, 1);
-	WriteMacInt8(info->status + dsWriteProt, info->read_only ? 0xff : 0);
-	D(bug(" image inserted in drive %d\n", info->num));
-	info->to_be_mounted = true;
+	Sys_close(fh);
 }
 
 

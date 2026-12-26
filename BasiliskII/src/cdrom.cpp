@@ -354,8 +354,8 @@ static bool is_free_cdrom_drive(const cdrom_drive_info &info)
 int CDROMDropHandle(void *fh)
 {
 	bool free_drive = false;
-	for (drive_vec::const_reverse_iterator info = drives.rbegin(), end = drives.rend(); info != end; ++info) {
-		if (is_free_cdrom_drive(*info)) {
+	for (const auto &info : drives) {
+		if (is_free_cdrom_drive(info)) {
 			free_drive = true;
 			break;
 		}
@@ -389,7 +389,7 @@ static void insert_pending_cdrom(void)
 	if (fh == NULL) {
 		return;
 	}
-	for (drive_vec::reverse_iterator info = drives.rbegin(), end = drives.rend(); info != end; ++info) {
+	for (auto info = drives.rbegin(); info != drives.rend(); ++info) {
 		if (is_free_cdrom_drive(*info)) {
 			info->saved_fh = info->fh;
 			info->fh = fh;
@@ -444,15 +444,15 @@ bool CDROMMountVolume(void *fh)
 }
 
 void CDROMRemount() {
-	for (std::map<int, void *>::iterator i = remount_map.begin(); i != remount_map.end(); ++i) {
-		for (drive_vec::iterator info = drives.begin(); info != drives.end(); ++info) {
-			if (info->num == i->first) {
-				if (info->drop) {
-					SysAllowRemoval(info->fh);
-					Sys_close(info->fh);
-					info->drop = false;
+	for (const auto &entry : remount_map) {
+		for (auto &info : drives) {
+			if (info.num == entry.first) {
+				if (info.drop) {
+					SysAllowRemoval(info.fh);
+					Sys_close(info.fh);
+					info.drop = false;
 				}
-				info->fh = i->second;
+				info.fh = entry.second;
 				break;
 			}
 		}
