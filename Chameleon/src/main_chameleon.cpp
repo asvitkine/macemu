@@ -65,8 +65,12 @@ int main(int argc, char **argv)
 			forwarded_argv.push_back(argv[++i]);
 			continue;
 		}
-		if (vmdir.empty() && arg[0] != '-' && IsVmBundleDir(arg)) {
-			vmdir = arg;
+		if (vmdir.empty() && arg[0] != '-') {
+			const bool is_positional = (forwarded_argv.size() == 1 || forwarded_argv.back()[0] != '-');
+			if (IsVmBundleDir(arg) ||
+			    (is_positional && !GetBundleAccessDeniedMessage(arg).empty())) {
+				vmdir = arg;
+			}
 		}
 		forwarded_argv.push_back(argv[i]);
 	}
@@ -78,6 +82,12 @@ int main(int argc, char **argv)
 	if (vmdir.empty()) {
 		fprintf(stderr, "ERROR: Chameleon requires a VM bundle (.b2vm / .sheepvm) or --launcher.\n\n");
 		PrintChameleonUsage(argv[0]);
+		return 1;
+	}
+
+	std::string denied = GetBundleAccessDeniedMessage(vmdir);
+	if (!denied.empty()) {
+		fprintf(stderr, "ERROR: %s\n", denied.c_str());
 		return 1;
 	}
 

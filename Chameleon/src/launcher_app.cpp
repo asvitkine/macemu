@@ -21,12 +21,14 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <system_error>
 
 namespace fs = std::filesystem;
 
@@ -46,6 +48,53 @@ static std::string PathToUtf8(const fs::path &p)
 #else
 	return p.string();
 #endif
+}
+
+static std::error_code ProbeFileReadable(const fs::path &p)
+{
+	errno = 0;
+#ifdef _WIN32
+	FILE *f = _wfopen(p.c_str(), L"rb");
+#else
+	FILE *f = std::fopen(p.c_str(), "rb");
+#endif
+	if (f) {
+		std::fclose(f);
+		return {};
+	}
+	return std::error_code(errno, std::generic_category());
+}
+
+std::string GetBundleAccessDeniedMessage(const std::string &path)
+{
+	std::error_code ec;
+	fs::path p = Utf8ToPath(path);
+	const bool is_dir = fs::is_directory(p, ec);
+	if (!ec && is_dir) {
+		// On macOS TCC, is_directory() (stat) can succeed on protected folders like
+		// ~/Downloads even when listing them fails with EPERM; constructing a
+		// directory_iterator forces opendir() so `ec` captures the permission error.
+		(void)fs::directory_iterator(p, ec);
+	}
+	if (!ec && is_dir) {
+		fs::path prefs = p / "prefs";
+		std::error_code pe;
+		if (fs::is_regular_file(prefs, pe)) {
+			ec = ProbeFileReadable(prefs);
+		} else {
+			ec = pe;
+		}
+	} else if (!ec && fs::is_regular_file(p, ec)) {
+		ec = ProbeFileReadable(p);
+	}
+	if (ec != std::errc::permission_denied && ec != std::errc::operation_not_permitted) {
+		return {};
+	}
+	std::string msg = "Cannot access '" + path + "': " + ec.message() + ".";
+#ifdef __APPLE__
+	msg += " Grant Chameleon Files & Folders access in System Settings > Privacy & Security.";
+#endif
+	return msg;
 }
 
 static std::string PathToGenericUtf8(const fs::path &p)
@@ -291,7 +340,8 @@ void LauncherApp::RefreshVmMetadata(VmEntry &vm)
 	vm.display_name = BundleDisplayName(vm.bundle_path);
 	std::error_code ec;
 	fs::path bundle_p = Utf8ToPath(vm.bundle_path);
-	vm.missing = !fs::is_directory(bundle_p, ec);
+	vm.access_denied_msg = GetBundleAccessDeniedMessage(vm.bundle_path);
+	vm.missing = !vm.access_denied_msg.empty() || !fs::is_directory(bundle_p, ec);
 	if (!vm.prefs) {
 		vm.prefs = std::make_shared<PrefsDocument>();
 	}
@@ -509,6 +559,12 @@ static void ResolveRelativePrefsPathsToAbsolute(PrefsDocument &doc, const fs::pa
 
 void LauncherApp::ImportVmBundle(const std::string &path)
 {
+	std::string denied = GetBundleAccessDeniedMessage(path);
+	if (!denied.empty()) {
+		SetStatus(denied, true);
+		return;
+	}
+
 	std::error_code ec;
 	fs::path p = Utf8ToPath(path);
 	fs::path abs_p = fs::absolute(p, ec);
@@ -711,6 +767,12 @@ void LauncherApp::SelectVm(int index)
 
 bool LauncherApp::SaveVmPrefs(VmEntry &vm)
 {
+	vm.access_denied_msg = GetBundleAccessDeniedMessage(vm.bundle_path);
+	if (!vm.access_denied_msg.empty()) {
+		vm.missing = true;
+		SetStatus(vm.access_denied_msg, true);
+		return false;
+	}
 	std::error_code ec;
 	fs::path bundle_p = Utf8ToPath(vm.bundle_path);
 	if (!fs::is_directory(bundle_p, ec)) {
@@ -822,6 +884,12 @@ void LauncherApp::LaunchVm(VmEntry &vm)
 		return;
 	}
 
+	vm.access_denied_msg = GetBundleAccessDeniedMessage(vm.bundle_path);
+	if (!vm.access_denied_msg.empty()) {
+		vm.missing = true;
+		SetStatus(vm.access_denied_msg, true);
+		return;
+	}
 	std::error_code ec;
 	if (!fs::is_directory(Utf8ToPath(vm.bundle_path), ec)) {
 		vm.missing = true;
@@ -1421,7 +1489,7 @@ void LauncherApp::DrawVmLibraryPane()
 		const float sub_x = pill_max.x + 8.0f * ui_s;
 		if (vm.missing) {
 			ImU32 miss_col = selected ? IM_COL32(255, 190, 190, 255) : ImGui::ColorConvertFloat4ToU32(sem.error);
-			dl->AddText(ImVec2(sub_x, pill_min.y + 1.0f * ui_s), miss_col, "Missing");
+			dl->AddText(ImVec2(sub_x, pill_min.y + 1.0f * ui_s), miss_col, vm.access_denied_msg.empty() ? "Missing" : "No access");
 		} else if (is_running) {
 			ImU32 run_col = selected ? IM_COL32(140, 255, 175, 255) : ImGui::ColorConvertFloat4ToU32(sem.success);
 			dl->AddCircleFilled(ImVec2(sub_x + 4.0f * ui_s, pill_min.y + pill_h * 0.5f), 3.5f * ui_s, run_col);
@@ -1567,7 +1635,7 @@ void LauncherApp::DrawVmWorkspacePane()
 			ImGui::TextColored(SuccessTextCol(), "(Running - read-only)");
 		} else if (vm.missing) {
 			ImGui::SameLine();
-			ImGui::TextColored(ErrorTextCol(), "(Bundle missing)");
+			ImGui::TextColored(ErrorTextCol(), vm.access_denied_msg.empty() ? "(Bundle missing)" : "(Permission denied)");
 		}
 		ImGui::EndChild();
 
@@ -1590,7 +1658,11 @@ void LauncherApp::DrawVmWorkspacePane()
 				vm.loaded = false;
 				RefreshVmMetadata(vm);
 				prefs_panel_.ResetTransientState();
-				SetStatus(vm.missing ? "VM bundle is still missing on disk." : "Reloaded settings from disk.", vm.missing);
+				if (!vm.access_denied_msg.empty()) {
+					SetStatus(vm.access_denied_msg, true);
+				} else {
+					SetStatus(vm.missing ? "VM bundle is still missing on disk." : "Reloaded settings from disk.", vm.missing);
+				}
 			}
 
 			ImGui::SameLine();
@@ -1616,6 +1688,14 @@ void LauncherApp::DrawVmWorkspacePane()
 				LaunchVm(vm);
 			}
 			ImGui::EndDisabled();
+			if (vm.missing && ImGui::IsItemHovered(kTooltipHoverFlags | ImGuiHoveredFlags_AllowWhenDisabled)) {
+				if (!vm.access_denied_msg.empty()) {
+					ImGui::SetTooltip("%s\nClick Reload after granting access.",
+					                  vm.access_denied_msg.c_str());
+				} else {
+					ImGui::SetTooltip("VM bundle cannot be found on disk:\n%s", vm.bundle_path.c_str());
+				}
+			}
 		} else {
 			if (DrawDangerButton("Stop", ImVec2(btn_launch_w, 0.0f))) {
 				StopVm(vm);
