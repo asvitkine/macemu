@@ -269,7 +269,7 @@ static int compare_run(const char *name, uint8 *arena,
     memset(gZeroPage, 0, sizeof(gZeroPage));
     memset(gKernelData, 0, sizeof(gKernelData));
     memset(arena + 0x200, 0, 16);
-    test_ppc_cpu cpu_interp;
+    alignas(16) test_ppc_cpu cpu_interp;
     cpu_interp.reset_state();
     cpu_interp.set_gpr(1, GUEST_DATA_BASE);
     if (init_fn) init_fn(cpu_interp, data_mem);
@@ -280,7 +280,7 @@ static int compare_run(const char *name, uint8 *arena,
     memset(gZeroPage, 0, sizeof(gZeroPage));
     memset(gKernelData, 0, sizeof(gKernelData));
     memset(arena + 0x200, 0, 16);
-    test_ppc_cpu cpu_jit;
+    alignas(16) test_ppc_cpu cpu_jit;
     cpu_jit.enable_jit();
     if (!cpu_jit.jit_enabled()) {
         fprintf(stderr, "FAIL [%s]: enable_jit() did not activate JIT\n", name);
