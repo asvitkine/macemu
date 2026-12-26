@@ -290,7 +290,7 @@ SS_NS_BEGIN
 
 static void *vm_acquire_framebuffer(uint32 size)
 {
-#if defined(HAVE_MACH_VM) || defined(HAVE_MMAP_VM) && defined(__aarch64__)
+#if defined(HAVE_MACH_VM) || defined(HAVE_MMAP_VM) && (defined(__aarch64__) || defined(SHEEPSHAVER) && defined(NATMEM_OFFSET))
 	return vm_acquire_reserved(size);
 #else
 	void *accel_fb = gfxaccel_sdl_acquire_fb(size);
@@ -315,7 +315,7 @@ static void *vm_acquire_framebuffer(uint32 size)
 
 static inline void vm_release_framebuffer(void *fb, uint32 size)
 {
-#if !(defined(HAVE_MACH_VM) || defined(HAVE_MMAP_VM) && defined(__aarch64__))
+#if !(defined(HAVE_MACH_VM) || defined(HAVE_MMAP_VM) && (defined(__aarch64__) || defined(SHEEPSHAVER) && defined(NATMEM_OFFSET)))
 	if (gfxaccel_sdl_owns_fb(fb)) {
 		return;
 	}
