@@ -20,6 +20,7 @@
 #if SDL_COMPILEDVERSION >= SDL_VERSIONNUM(1, 0, 0) && SDL_COMPILEDVERSION < SDL_VERSIONNUM(2, 0, 0) // SDLMain.m is not needed in SDL 2.x
 
 #include "SDLMain.h"
+#include <string.h>
 #include <sys/param.h> /* for MAXPATHLEN */
 #include <unistd.h>
 
@@ -53,6 +54,19 @@ static int    gArgc;
 static char  **gArgv;
 static BOOL   gFinderLaunch;
 static BOOL   gCalledAppMainline = FALSE;
+static NSMutableArray *gOpenedFiles = nil;
+
+char *SDLMainPopOpenedFile(void)
+{
+    if (!gOpenedFiles || [gOpenedFiles count] == 0) {
+        return NULL;
+    }
+    NSString *first = [gOpenedFiles objectAtIndex:0];
+    const char *utf8 = [first UTF8String];
+    char *copy = utf8 ? strdup(utf8) : NULL;
+    [gOpenedFiles removeObjectAtIndex:0];
+    return copy;
+}
 
 static NSString *getApplicationName(void)
 {
@@ -259,7 +273,7 @@ static void CustomApplicationMain (int argc, char **argv)
  *
  * This message may be received multiple times to open several docs on launch.
  *
- * This message is ignored once the app's mainline has been called.
+ * Once the app's mainline has been called, queues paths for SDLMainPopOpenedFile().
  */
 - (BOOL)application:(NSApplication *)theApplication openFile:(NSString *)filename
 {
@@ -268,10 +282,18 @@ static void CustomApplicationMain (int argc, char **argv)
     char *arg;
     char **newargv;
 
-    if (!gFinderLaunch)  /* MacOS is passing command line args. */
-        return FALSE;
+    if (gCalledAppMainline) {
+        if (!filename) {
+            return FALSE;
+        }
+        if (!gOpenedFiles) {
+            gOpenedFiles = [[NSMutableArray alloc] init];
+        }
+        [gOpenedFiles addObject:filename];
+        return TRUE;
+    }
 
-    if (gCalledAppMainline)  /* app has started, ignore this document. */
+    if (!gFinderLaunch)  /* MacOS is passing command line args. */
         return FALSE;
 
     temparg = [filename UTF8String];

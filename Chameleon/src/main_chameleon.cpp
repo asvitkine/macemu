@@ -11,6 +11,7 @@
 
 #include "emu_mode.h"
 #include "emu_runtime.h"
+#include "imgui_backend.h"
 #include "imgui_prefs_ui.h"
 #include "launcher_app.h"
 #include "vm_bundle.h"
@@ -75,8 +76,27 @@ int main(int argc, char **argv)
 		forwarded_argv.push_back(argv[i]);
 	}
 
-	if (want_launcher || forwarded_argv.size() == 1) {
-		return RunMacEmuLauncher(argc, argv);
+	std::vector<std::string> startup_opened;
+	static char vmdir_flag[] = "--vmdir";
+	if (!want_launcher && forwarded_argv.size() == 1) {
+		startup_opened = ImGuiBackend::ProbeStartupOpenedPaths();
+		if (startup_opened.size() == 1 && IsVmBundleDir(startup_opened[0].c_str())) {
+			vmdir = startup_opened[0];
+			forwarded_argv.push_back(vmdir_flag);
+			forwarded_argv.push_back(vmdir.data());
+		} else if (!startup_opened.empty()) {
+			want_launcher = true;
+			for (auto &path : startup_opened) {
+				forwarded_argv.push_back(path.data());
+			}
+		}
+	}
+
+	forwarded_argv.push_back(NULL);
+	int fwd_argc = static_cast<int>(forwarded_argv.size()) - 1;
+
+	if (want_launcher || fwd_argc == 1) {
+		return RunMacEmuLauncher(fwd_argc, forwarded_argv.data());
 	}
 
 	if (vmdir.empty()) {
@@ -87,6 +107,9 @@ int main(int argc, char **argv)
 
 	std::string denied = GetBundleAccessDeniedMessage(vmdir);
 	if (!denied.empty()) {
+		if (!startup_opened.empty()) {
+			return RunMacEmuLauncher(fwd_argc, forwarded_argv.data());
+		}
 		fprintf(stderr, "ERROR: %s\n", denied.c_str());
 		return 1;
 	}
@@ -95,12 +118,13 @@ int main(int argc, char **argv)
 	prefs.LoadFromFile(ResolvePathInBundle(vmdir.c_str(), "prefs"));
 	VmArch detected = DetectVmArch(vmdir, prefs.GetString("arch"), prefs.GetString("rom"));
 	if (detected == VmArch::Unknown) {
+		if (!startup_opened.empty()) {
+			return RunMacEmuLauncher(fwd_argc, forwarded_argv.data(),
+			                         "Cannot determine architecture for VM bundle '" + vmdir + "'.");
+		}
 		fprintf(stderr, "ERROR: cannot determine architecture for VM bundle '%s'.\n", vmdir.c_str());
 		return 1;
 	}
-
-	forwarded_argv.push_back(NULL);
-	int fwd_argc = static_cast<int>(forwarded_argv.size()) - 1;
 
 	g_emu_arch = (detected == VmArch::PPC) ? EmuArch::PPC : EmuArch::M68k;
 	if (g_emu_arch == EmuArch::PPC) {

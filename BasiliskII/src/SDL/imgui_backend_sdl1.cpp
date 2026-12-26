@@ -1,6 +1,8 @@
 // imgui_backend_sdl1.cpp - SDL 1.2 + OpenGL 1.1/2.0 backend for Dear ImGui UI
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "sysdeps.h"
+
 #include "imgui_backend.h"
 #define MACEMU_UI_LOAD_EMBEDDED_FONT
 #include "imgui_style.h"
@@ -32,6 +34,7 @@
 #include <cfloat>
 #include <cstddef>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -672,6 +675,30 @@ void ImGuiBackend::EndFrame()
 
 std::vector<std::string> ImGuiBackend::TakeDroppedPaths()
 {
+	return {};
+}
+
+#if defined(__APPLE__) && defined(CHAMELEON_UNIFIED)
+extern "C" char *SDLMainPopOpenedFile(void);
+#endif
+
+std::vector<std::string> ImGuiBackend::TakeOpenedPaths()
+{
+#if defined(__APPLE__) && defined(CHAMELEON_UNIFIED)
+	std::vector<std::string> paths;
+	while (char *p = SDLMainPopOpenedFile()) {
+		paths.emplace_back(p);
+		std::free(p);
+	}
+	return paths;
+#else
+	return {};
+#endif
+}
+
+std::vector<std::string> ImGuiBackend::ProbeStartupOpenedPaths()
+{
+	// On macOS SDL 1.2, SDLMain.m already appends launch-time openFile: paths to argv.
 	return {};
 }
 
