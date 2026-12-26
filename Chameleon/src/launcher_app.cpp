@@ -925,6 +925,58 @@ void LauncherApp::OpenInsertDiskDialogForVm(VmEntry &vm)
 		});
 }
 
+void LauncherApp::PollVmDiskBroker(VmEntry &vm)
+{
+	LauncherDiskBroker::Request req;
+	if (!vm.disk_broker.PollRequest(req)) {
+		return;
+	}
+	if (req.type == LauncherDiskBroker::Request::Type::PickDialog) {
+		backend_.RaiseWindow();
+		OpenInsertDiskDialogForVm(vm);
+	} else if (req.type == LauncherDiskBroker::Request::Type::DropPath &&
+	           !dialogs_.IsOpen() && !open_drop_confirm_modal_ && !drop_confirm_modal_active_) {
+		std::error_code ec;
+		fs::path canon = fs::canonical(Utf8ToPath(req.path), ec);
+		if (!ec && fs::is_regular_file(canon, ec)) {
+			drop_confirm_vm_bundle_ = vm.bundle_path;
+			drop_confirm_vm_name_ = vm.display_name;
+			drop_confirm_path_ = PathToUtf8(canon);
+			open_drop_confirm_modal_ = true;
+			backend_.RaiseWindow();
+		}
+	}
+}
+
+void LauncherApp::HandleVmExited(VmEntry &vm, int exit_code, const std::string &final_out)
+{
+	vm.disk_broker.Close();
+	vm.print_spool.Poll(vm.display_name, true);
+	vm.print_spool.Cleanup();
+	AppendVmLog(vm.output_log, final_out);
+	if (!vm.output_log.empty() && vm.output_log.back() != '\n') {
+		vm.output_log.push_back('\n');
+	}
+	AppendVmLog(vm.output_log, "[Process exited with code " + std::to_string(exit_code) + "]\n");
+
+	bool was_stopped = vm.stop_requested;
+	vm.stop_requested = false;
+	if (was_stopped) {
+		SetStatus(vm.display_name + " stopped.");
+		return;
+	}
+	std::string err_line = ExtractLastErrorLine(vm.output_log);
+	if (exit_code != 0 || !err_line.empty()) {
+		vm.last_exit_error = true;
+		std::string summary = !err_line.empty()
+			? err_line
+			: ("exited with code " + std::to_string(exit_code));
+		SetStatus(vm.display_name + ": " + summary + " (click Log for details)", true);
+	} else {
+		SetStatus(vm.display_name + " exited.");
+	}
+}
+
 void LauncherApp::PollRunningProcesses()
 {
 	for (auto &vm : vms_) {
@@ -933,52 +985,11 @@ void LauncherApp::PollRunningProcesses()
 		}
 		AppendVmLog(vm.output_log, vm.process.ReadOutput());
 		vm.print_spool.Poll(vm.display_name, false);
-		LauncherDiskBroker::Request req;
-		if (vm.disk_broker.PollRequest(req)) {
-			if (req.type == LauncherDiskBroker::Request::Type::PickDialog) {
-				backend_.RaiseWindow();
-				OpenInsertDiskDialogForVm(vm);
-			} else if (req.type == LauncherDiskBroker::Request::Type::DropPath &&
-			           !dialogs_.IsOpen() && !open_drop_confirm_modal_ && !drop_confirm_modal_active_) {
-				std::error_code ec;
-				fs::path canon = fs::canonical(Utf8ToPath(req.path), ec);
-				if (!ec && fs::is_regular_file(canon, ec)) {
-					drop_confirm_vm_bundle_ = vm.bundle_path;
-					drop_confirm_vm_name_ = vm.display_name;
-					drop_confirm_path_ = PathToUtf8(canon);
-					open_drop_confirm_modal_ = true;
-					backend_.RaiseWindow();
-				}
-			}
-		}
+		PollVmDiskBroker(vm);
 		int exit_code = 0;
 		std::string final_out;
 		if (vm.process.PollExited(&exit_code, &final_out)) {
-			vm.disk_broker.Close();
-			vm.print_spool.Poll(vm.display_name, true);
-			vm.print_spool.Cleanup();
-			AppendVmLog(vm.output_log, final_out);
-			if (!vm.output_log.empty() && vm.output_log.back() != '\n') {
-				vm.output_log.push_back('\n');
-			}
-			AppendVmLog(vm.output_log, "[Process exited with code " + std::to_string(exit_code) + "]\n");
-
-			bool was_stopped = vm.stop_requested;
-			vm.stop_requested = false;
-			if (was_stopped) {
-				SetStatus(vm.display_name + " stopped.");
-			} else {
-				std::string err_line = ExtractLastErrorLine(vm.output_log);
-				if (exit_code != 0 || !err_line.empty()) {
-					vm.last_exit_error = true;
-					std::string summary = !err_line.empty()
-						? err_line
-						: ("exited with code " + std::to_string(exit_code));
-					SetStatus(vm.display_name + ": " + summary + " (click Log for details)", true);
-				} else {
-					SetStatus(vm.display_name + " exited.");
-				}
-			}
+			HandleVmExited(vm, exit_code, final_out);
 		}
 	}
 }

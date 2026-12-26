@@ -52,6 +52,8 @@ private:
 	void StopVm(VmEntry &vm);
 	void OpenInsertDiskDialogForVm(VmEntry &vm);
 	void SendDiskImageToVm(VmEntry &vm, const std::string &path, bool no_follow = false);
+	void PollVmDiskBroker(VmEntry &vm);
+	void HandleVmExited(VmEntry &vm, int exit_code, const std::string &final_out);
 	void PollRunningProcesses();
 	void RevealInFileManager(const std::string &path);
 
