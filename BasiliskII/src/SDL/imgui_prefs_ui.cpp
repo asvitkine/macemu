@@ -2295,7 +2295,10 @@ void ImGuiPrefsPanel::DrawJitMiscTab(const DrawContext &ctx)
 	SectionHeader("General");
 
 	PrefCheckbox(doc, "Disable Clipboard Text Conversion", "noclipconversion");
-	PrefCheckbox(doc, "Skip Preferences Window on Startup (nogui)", "nogui");
+	PrefCheckbox(doc, "Boot Directly When Opening VM (nogui)", "nogui");
+	if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+		ImGui::SetTooltip("When opening this VM bundle directly (e.g. double-clicking it\nor passing it on the command line), skip the preferences window and boot immediately.");
+	}
 #ifdef ENABLE_SANDBOX
 	PrefCheckbox(doc, "Enable OS Sandbox (sandbox)", "sandbox", true);
 	if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {

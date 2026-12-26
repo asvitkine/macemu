@@ -15,6 +15,37 @@
 #include "launcher_app.h"
 #include "vm_bundle.h"
 
+#if defined(__APPLE__) && SDL_VERSION_ATLEAST(2, 0, 0)
+// On macOS, double-clicking a .b2vm/.sheepvm bundle in Finder launches
+// Chameleon.app with no bundle path in argv and delivers the path via
+// application:openFile: (turned into SDL_DROPFILE / SDL_EVENT_DROP_FILE
+// during SDL_Init + event pump). Probe for those events before opening the
+// Launcher so direct VM opens honor nogui.
+static std::vector<std::string> ProbeMacOsOpenFiles()
+{
+	std::vector<std::string> opened;
+	if (!sdl_init_subsystems(SDL_INIT_VIDEO)) {
+		return opened;
+	}
+	SDL_PumpEvents();
+	SDL_Event ev;
+	while (SDL_PollEvent(&ev)) {
+#if SDL_VERSION_ATLEAST(3, 0, 0)
+		if (ev.type == SDL_EVENT_DROP_FILE && ev.drop.data) {
+			opened.emplace_back(ev.drop.data);
+		}
+#else
+		if (ev.type == SDL_DROPFILE && ev.drop.file) {
+			opened.emplace_back(ev.drop.file);
+			SDL_free(ev.drop.file);
+		}
+#endif
+	}
+	SDL_Quit();
+	return opened;
+}
+#endif
+
 static void PrintChameleonUsage(const char *prg)
 {
 	printf(
@@ -75,8 +106,23 @@ int main(int argc, char **argv)
 		forwarded_argv.push_back(argv[i]);
 	}
 
+	std::vector<std::string> initial_drops;
+#if defined(__APPLE__) && SDL_VERSION_ATLEAST(2, 0, 0)
+	static char vmdir_flag[] = "--vmdir";
+	if (!want_launcher && forwarded_argv.size() == 1) {
+		initial_drops = ProbeMacOsOpenFiles();
+		if (initial_drops.size() == 1 &&
+		    IsVmBundleDir(initial_drops[0].c_str()) &&
+		    GetBundleAccessDeniedMessage(initial_drops[0]).empty()) {
+			vmdir = initial_drops[0];
+			forwarded_argv.push_back(vmdir_flag);
+			forwarded_argv.push_back(vmdir.data());
+		}
+	}
+#endif
+
 	if (want_launcher || forwarded_argv.size() == 1) {
-		return RunMacEmuLauncher(argc, argv);
+		return RunMacEmuLauncher(argc, argv, initial_drops);
 	}
 
 	if (vmdir.empty()) {
@@ -95,6 +141,10 @@ int main(int argc, char **argv)
 	prefs.LoadFromFile(ResolvePathInBundle(vmdir.c_str(), "prefs"));
 	VmArch detected = DetectVmArch(vmdir, prefs.GetString("arch"), prefs.GetString("rom"));
 	if (detected == VmArch::Unknown) {
+		if (!initial_drops.empty()) {
+			return RunMacEmuLauncher(argc, argv, initial_drops,
+			                         "Cannot determine architecture for VM bundle '" + vmdir + "'.");
+		}
 		fprintf(stderr, "ERROR: cannot determine architecture for VM bundle '%s'.\n", vmdir.c_str());
 		return 1;
 	}

@@ -60,6 +60,10 @@ public:
 	// Returns any file/directory paths dropped onto the window since the last call.
 	std::vector<std::string> TakeDroppedPaths();
 
+	// Returns any file/directory paths opened via OS app-level open events
+	// (e.g. macOS application:openFile:) since the last call.
+	std::vector<std::string> TakeOpenedPaths();
+
 	// Opaque native window handle (SDL_Window* for SDL3 backend).
 	void *GetNativeWindowHandle() const;
 

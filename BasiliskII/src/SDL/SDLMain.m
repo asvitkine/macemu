@@ -54,6 +54,14 @@ static char  **gArgv;
 static BOOL   gFinderLaunch;
 static BOOL   gCalledAppMainline = FALSE;
 
+typedef void (*SDLMainOpenFileCallback)(const char *path);
+static SDLMainOpenFileCallback gOpenFileCallback = NULL;
+
+void SDLMainSetOpenFileCallback(SDLMainOpenFileCallback cb)
+{
+    gOpenFileCallback = cb;
+}
+
 static NSString *getApplicationName(void)
 {
     const NSDictionary *dict;
@@ -259,7 +267,7 @@ static void CustomApplicationMain (int argc, char **argv)
  *
  * This message may be received multiple times to open several docs on launch.
  *
- * This message is ignored once the app's mainline has been called.
+ * Once the app's mainline has been called, forwards to gOpenFileCallback if set.
  */
 - (BOOL)application:(NSApplication *)theApplication openFile:(NSString *)filename
 {
@@ -268,10 +276,18 @@ static void CustomApplicationMain (int argc, char **argv)
     char *arg;
     char **newargv;
 
-    if (!gFinderLaunch)  /* MacOS is passing command line args. */
+    if (gCalledAppMainline) {
+        if (gOpenFileCallback && filename) {
+            const char *utf8 = [filename UTF8String];
+            if (utf8) {
+                gOpenFileCallback(utf8);
+                return TRUE;
+            }
+        }
         return FALSE;
+    }
 
-    if (gCalledAppMainline)  /* app has started, ignore this document. */
+    if (!gFinderLaunch)  /* MacOS is passing command line args. */
         return FALSE;
 
     temparg = [filename UTF8String];
