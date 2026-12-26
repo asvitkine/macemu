@@ -294,6 +294,7 @@ fi
 
 dnl OS Sandboxing
 SANDBOX_SRCS=""
+DISK_BROKER_SRC="launcher_disk_broker_noop.cpp"
 if test "$WANT_SANDBOX" = "yes" -a "$OS_TYPE" = "linux"; then
   AC_CHECK_HEADER([linux/landlock.h], [], [
     AC_MSG_WARN([linux/landlock.h not found (requires Linux 5.13+ headers); disabling OS sandboxing.])
@@ -304,8 +305,10 @@ if test "$WANT_SANDBOX" = "yes"; then
   AC_DEFINE(ENABLE_SANDBOX, 1, [Define if OS sandboxing is enabled for emulator processes.])
   if test "$OS_TYPE" = "darwin"; then
     SANDBOX_SRCS="vm_sandbox.cpp vm_sandbox_macos.cpp"
+    DISK_BROKER_SRC="launcher_disk_broker.cpp"
   elif test "$OS_TYPE" = "linux"; then
     SANDBOX_SRCS="vm_sandbox.cpp vm_sandbox_linux.cpp"
+    DISK_BROKER_SRC="launcher_disk_broker.cpp"
   else
     SANDBOX_SRCS="vm_sandbox.cpp"
   fi
@@ -376,6 +379,7 @@ AC_SUBST(BINCUE_SRCS)
 AC_SUBST(GFXACCEL_SRCS)
 AC_SUBST(IMGUI_SDL_SRCS)
 AC_SUBST(SANDBOX_SRCS)
+AC_SUBST(DISK_BROKER_SRC)
 AC_SUBST(PLAT_COMMON_SRCS)
 
 dnl Perl is required for gen_icon_data.pl (and genexec.pl when emulated PPC is enabled)

@@ -1,0 +1,43 @@
+// launcher_disk_broker.h - Hot disk-image FD broker for Chameleon VMs
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#ifndef LAUNCHER_DISK_BROKER_H
+#define LAUNCHER_DISK_BROKER_H
+
+#include <string>
+
+#include "vm_sandbox.h"
+
+// Passes user-selected floppy / CD-ROM image file descriptors from the
+// unsandboxed Chameleon launcher into a running VM over an AF_UNIX socketpair
+// (SCM_RIGHTS), allowing hot-insertion even inside Seatbelt / Landlock sandboxes.
+class LauncherDiskBroker {
+public:
+	LauncherDiskBroker() = default;
+	~LauncherDiskBroker();
+
+	LauncherDiskBroker(const LauncherDiskBroker &) = delete;
+	LauncherDiskBroker &operator=(const LauncherDiskBroker &) = delete;
+	LauncherDiskBroker(LauncherDiskBroker &&other) noexcept;
+	LauncherDiskBroker &operator=(LauncherDiskBroker &&other) noexcept;
+
+	struct Request {
+		enum class Type { None, PickDialog, DropPath };
+		Type type = Type::None;
+		std::string path;
+	};
+
+	void PrepareForLaunch(VmSandboxConfig &sandbox_cfg);
+	void CloseChildFd();
+	bool IsActive() const;
+	// Polls for a VM picker ('P') or confirmation-gated drop ('D'+path) request.
+	bool PollRequest(Request &out);
+	bool SendDiskImage(const std::string &path, std::string *error_out = nullptr, bool no_follow = false);
+	void Close();
+
+private:
+	int parent_fd_ = -1;
+	int child_fd_ = -1;
+};
+
+#endif // LAUNCHER_DISK_BROKER_H

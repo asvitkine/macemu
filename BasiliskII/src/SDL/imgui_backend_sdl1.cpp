@@ -687,6 +687,17 @@ void ImGuiBackend::SetWindowTitle(const char *title)
 	}
 }
 
+#ifdef __APPLE__
+extern void activate_app_osx(void);
+#endif
+
+void ImGuiBackend::RaiseWindow()
+{
+#ifdef __APPLE__
+	activate_app_osx();
+#endif
+}
+
 void ImGuiBackend::ApplyTheme(ImGuiTheme theme)
 {
 	current_theme_ = theme;

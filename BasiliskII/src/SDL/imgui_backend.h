@@ -64,6 +64,7 @@ public:
 	void *GetNativeWindowHandle() const;
 
 	void SetWindowTitle(const char *title);
+	void RaiseWindow();
 	void ApplyTheme(ImGuiTheme theme);
 	ImGuiTheme GetTheme() const { return current_theme_; }
 	bool IsSystemDarkTheme() const;

@@ -63,12 +63,12 @@ OBJ_SS     = obj_ss
 # 1. Shared common library (compiled once)
 # -------------------------------------------------------------------------
 COMMON_SRCS = \
-	main_chameleon.cpp emu_runtime.cpp chameleon_icon.cpp prefs_items_unified.cpp user_strings_unified.cpp launcher_app.cpp launcher_print_spool.cpp \
+	main_chameleon.cpp emu_runtime.cpp chameleon_icon.cpp prefs_items_unified.cpp user_strings_unified.cpp launcher_app.cpp @DISK_BROKER_SRC@ launcher_print_spool.cpp \
 	prefs.cpp vm_bundle.cpp timer.cpp adb.cpp imagewriter.cpp sony.cpp disk.cpp cdrom.cpp scsi.cpp audio.cpp extfs.cpp @BINCUE_SRCS@ \
 	vm_alloc.cpp sigsegv.cpp video_blit.cpp \
 	sys_unix.cpp prefs_unix.cpp timer_unix.cpp serial_unix.cpp disk_sparsebundle.cpp tinyxml2.cpp sshpty.c strlcpy.c \
 	scsi_dummy.cpp \
-	audio_sdl.cpp audio_sdl3.cpp vm_process.cpp prefs_editor_imgui.cpp imgui_prefs_ui.cpp \
+	audio_sdl.cpp audio_sdl3.cpp sdl_hot_insert.cpp vm_process.cpp prefs_editor_imgui.cpp imgui_prefs_ui.cpp \
 	imgui.cpp imgui_draw.cpp imgui_tables.cpp imgui_widgets.cpp imgui_stdlib.cpp \
 	@IMGUI_SDL_SRCS@ @SANDBOX_SRCS@ @PLAT_COMMON_SRCS@
 

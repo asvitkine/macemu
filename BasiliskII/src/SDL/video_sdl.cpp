@@ -72,6 +72,7 @@
 #include "video_blit.h"
 #include "video_sdl_dynamic.h"
 #include "vm_alloc.h"
+#include "sdl_hot_insert.h"
 
 #define DEBUG 0
 #include "debug.h"
@@ -760,6 +761,9 @@ bool VideoInit(bool classic)
 	// Init keycode translation
 	keycode_init();
 
+	// Init hot-insert floppy / CD-ROM support
+	hot_insert_init();
+
 	// Read prefs
 	frame_skip = PrefsFindInt32("frameskip");
 	mouse_wheel_mode = PrefsFindInt32("mousewheelmode");
@@ -981,6 +985,8 @@ void VideoExit(void)
 	for (i = VideoMonitors.begin(); i != end; ++i)
 		dynamic_cast<SDL_monitor_desc *>(*i)->video_close();
 
+	hot_insert_exit();
+
 	// Destroy locks
 	if (frame_buffer_lock)
 		SDL_DestroyMutex(frame_buffer_lock);
@@ -1069,6 +1075,16 @@ static void update_window_state(void)
 	}
 }
 
+static void release_fullscreen_for_dialog(void)
+{
+	if (drv) {
+		drv->ungrab_mouse();
+	}
+	if (display_type == DISPLAY_SCREEN && drv) {
+		do_toggle_fullscreen();
+	}
+}
+
 #ifdef SHEEPSHAVER
 #if !EMULATED_PPC
 extern "C" void call_on_host_stack(void (*fn)(void));
@@ -1082,6 +1098,11 @@ static void video_vbl_host_work(void)
 	if (!emerg_quit) {
 		update_window_state();
 	}
+}
+
+static void video_vbl_hot_insert_work(void)
+{
+	hot_insert_poll(NULL, release_fullscreen_for_dialog);
 }
 #endif
 
@@ -1103,6 +1124,11 @@ void VideoVBL(void)
 	// Temporarily give up frame buffer lock (this is the point where
 	// we are suspended when the user presses Ctrl-Tab)
 	UNLOCK_FRAME_BUFFER;
+#if !EMULATED_PPC
+	call_on_host_stack(video_vbl_hot_insert_work);
+#else
+	hot_insert_poll(NULL, release_fullscreen_for_dialog);
+#endif
 	LOCK_FRAME_BUFFER;
 
 	// Execute video VBL
@@ -1125,6 +1151,7 @@ void VideoInterrupt(void)
 	// Temporarily give up frame buffer lock (this is the point where
 	// we are suspended when the user presses Ctrl-Tab)
 	UNLOCK_FRAME_BUFFER;
+	hot_insert_poll(NULL, release_fullscreen_for_dialog);
 	LOCK_FRAME_BUFFER;
 }
 #endif
@@ -1431,7 +1458,14 @@ static int kc_decode(SDL_keysym const & ks, bool key_down)
 	case SDLK_l: return 0x25;
 	case SDLK_m: return 0x2e;
 	case SDLK_n: return 0x2d;
-	case SDLK_o: return 0x1f;
+	case SDLK_o:
+		if (is_hotkey_down(ks)) {
+			if (!key_down) {
+				hot_insert_request_dialog();
+			}
+			return -2;
+		}
+		return 0x1f;
 	case SDLK_p: return 0x23;
 	case SDLK_q: return 0x0c;
 	case SDLK_r: return 0x0f;

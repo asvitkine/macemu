@@ -31,6 +31,7 @@
 #include "sysdeps.h"
 
 #include <string.h>
+#include <atomic>
 #include <vector>
 #include <map>
 
@@ -125,32 +126,33 @@ static const uint8 bcd2bin[256] = {
 
 // Struct for each drive
 struct cdrom_drive_info {
-	cdrom_drive_info() : num(0), fh(NULL), start_byte(0), status(0), drop(false), init_null(false), driver_reference_number(0) {}
-	cdrom_drive_info(void *fh_) : num(0), fh(fh_), start_byte(0), status(0), drop(false), init_null(false), driver_reference_number(0) {}
+	cdrom_drive_info() = default;
+	cdrom_drive_info(void *fh_) : fh(fh_) {}
 	
-	void close_fh(void) { SysAllowRemoval(fh); Sys_close(fh); }
+	void close_fh(void) { SysAllowRemoval(fh); Sys_close(fh); fh = NULL; Sys_close(saved_fh); saved_fh = NULL; }
 	
-	int num;			// Drive number
-	void *fh;			// File handle
-	int block_size;		// CD-ROM block size
-	int twok_offset;	// Offset of beginning of 2K block to last Prime position
-	loff_t start_byte;	// Start of HFS partition on disk
-	bool to_be_mounted;	// Flag: drive must be mounted in accRun
-	bool mount_non_hfs;	// Flag: Issue disk-inserted events for non-HFS disks
+	int num = 0;				// Drive number
+	void *fh = NULL;			// File handle
+	void *saved_fh = NULL;		// Original handle preserved while a hot-inserted CD is mounted
+	int block_size = 0;			// CD-ROM block size
+	int twok_offset = 0;		// Offset of beginning of 2K block to last Prime position
+	loff_t start_byte = 0;		// Start of HFS partition on disk
+	bool to_be_mounted = false;	// Flag: drive must be mounted in accRun
+	bool mount_non_hfs = false;	// Flag: Issue disk-inserted events for non-HFS disks
 	
-	uint8 toc[804];		// TOC of currently inserted disk
-	uint8 lead_out[3];	// MSF address of lead-out track
-	uint8 stop_at[3];	// MSF address of audio play stopping point
-	uint8 start_at[3];	// MSF address of position set by track search or audio play
+	uint8 toc[804] = {};		// TOC of currently inserted disk
+	uint8 lead_out[3] = {};		// MSF address of lead-out track
+	uint8 stop_at[3] = {};		// MSF address of audio play stopping point
+	uint8 start_at[3] = {};		// MSF address of position set by track search or audio play
 	
-	uint8 play_mode;	// Audio play mode
-	uint8 play_order;	// Play mode order (normal, shuffle, program)
-	bool repeat;		// Repeat flag
-	uint8 power_mode;	// Power mode
-	uint32 status;		// Mac address of drive status record
-	bool drop;  		// Disc image mounted by drag-and-drop
-	bool init_null;		// Init even if null
-	uint16 driver_reference_number;  // The driver reference number to use for this drive's entry in the unit table
+	uint8 play_mode = 0;		// Audio play mode
+	uint8 play_order = 0;		// Play mode order (normal, shuffle, program)
+	bool repeat = false;		// Repeat flag
+	uint8 power_mode = 0;		// Power mode
+	uint32 status = 0;			// Mac address of drive status record
+	bool drop = false;			// Disc image mounted by drag-and-drop
+	bool init_null = false;		// Init even if null
+	uint16 driver_reference_number = 0;  // The driver reference number to use for this drive's entry in the unit table
 };
 
 // List of drives handled by this driver
@@ -342,15 +344,57 @@ void CDROMInit(void)
 
 }
 
-void CDROMDrop(const char *path) {
-	if (!drives.empty()) {
-		cdrom_drive_info &info = drives.back();
-		if (!info.drop) {
-			info.fh = Sys_open(path, true, true);
-			if (info.fh)
-				info.drop = true;
+static std::atomic<void *> pending_cdrom_drop(nullptr);
+
+static bool is_free_cdrom_drive(const cdrom_drive_info &info)
+{
+	return info.status != 0 && !info.drop && ReadMacInt8(info.status + dsDiskInPlace) == 0;
+}
+
+int CDROMDropHandle(void *fh)
+{
+	bool free_drive = false;
+	for (const auto &info : drives) {
+		if (is_free_cdrom_drive(info)) {
+			free_drive = true;
+			break;
 		}
 	}
+	if (!free_drive) {
+		return CDROM_INSERT_NO_DRIVE;
+	}
+	Sys_close(pending_cdrom_drop.exchange(fh));
+	return CDROM_INSERT_OK;
+}
+
+int CDROMDrop(const char *path)
+{
+	void *fh = Sys_open(path, true, true);
+	if (fh == NULL) {
+		return CDROM_INSERT_OPEN_FAILED;
+	}
+	int res = CDROMDropHandle(fh);
+	if (res != CDROM_INSERT_OK) {
+		Sys_close(fh);
+	}
+	return res;
+}
+
+static void insert_pending_cdrom(void)
+{
+	void *fh = pending_cdrom_drop.exchange(nullptr);
+	if (fh == NULL) {
+		return;
+	}
+	for (auto info = drives.rbegin(); info != drives.rend(); ++info) {
+		if (is_free_cdrom_drive(*info)) {
+			info->saved_fh = info->fh;
+			info->fh = fh;
+			info->drop = true;
+			return;
+		}
+	}
+	Sys_close(fh);
 }
 
 /*
@@ -359,6 +403,7 @@ void CDROMDrop(const char *path) {
 
 void CDROMExit(void)
 {
+	Sys_close(pending_cdrom_drop.exchange(nullptr));
 	CDROMRemount(); // just to put the handles moved to the remount collection back so they get cleaned up
 
 	drive_vec::iterator info, end = drives.end();
@@ -393,12 +438,19 @@ bool CDROMMountVolume(void *fh)
 }
 
 void CDROMRemount() {
-	for (std::map<int, void *>::iterator i = remount_map.begin(); i != remount_map.end(); ++i)
-		for (drive_vec::iterator info = drives.begin(); info != drives.end(); ++info)
-			if (info->num == i->first) {
-				info->fh = i->second;
+	for (const auto &entry : remount_map) {
+		for (auto &info : drives) {
+			if (info.num == entry.first) {
+				if (info.drop) {
+					SysAllowRemoval(info.fh);
+					Sys_close(info.fh);
+					info.drop = false;
+				}
+				info.fh = entry.second;
 				break;
 			}
+		}
+	}
 	remount_map.clear();
 }
 
@@ -410,6 +462,8 @@ void CDROMRemount() {
 
 static void mount_mountable_volumes(void)
 {
+	insert_pending_cdrom();
+
 	drive_vec::iterator info, end = drives.end();
 	for (info = drives.begin(); info != end; ++info) {
 		
@@ -687,9 +741,10 @@ int16 CDROMControl(uint32 pb, uint32 dce)
 					SysEject(info->fh);
 					info->twok_offset = -1;
 					if (info->drop) {
-						info->close_fh();
+						Sys_close(info->fh);
 						info->drop = false;
-						info->fh = NULL;
+						info->fh = info->saved_fh;
+						info->saved_fh = NULL;
 					}
 				}
 				else {

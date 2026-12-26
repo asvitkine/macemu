@@ -7,6 +7,7 @@
 #include "imgui_backend.h"
 #include "imgui_file_dialog.h"
 #include "imgui_prefs_ui.h"
+#include "launcher_disk_broker.h"
 #include "launcher_print_spool.h"
 #include "vm_bundle.h"
 #include "vm_process.h"
@@ -27,6 +28,7 @@ struct VmEntry {
 	bool last_exit_error = false;
 	bool stop_requested = false;
 	LauncherPrintSpool print_spool;
+	LauncherDiskBroker disk_broker;
 };
 
 class LauncherApp {
@@ -48,6 +50,11 @@ private:
 	bool SaveVmPrefs(VmEntry &vm);
 	void LaunchVm(VmEntry &vm);
 	void StopVm(VmEntry &vm);
+	void OpenInsertDiskDialogForVm(VmEntry &vm);
+	VmEntry *FindActiveBrokerVm(const std::string &bundle_path);
+	void SendDiskImageToVm(VmEntry &vm, const std::string &path, bool no_follow = false);
+	void PollVmDiskBroker(VmEntry &vm);
+	void HandleVmExited(VmEntry &vm, int exit_code, const std::string &final_out);
 	void PollRunningProcesses();
 	void RevealInFileManager(const std::string &path);
 
@@ -59,6 +66,7 @@ private:
 	void DrawRemoveConfirmModal();
 	void DrawQuitConfirmModal();
 	void DrawLogModal();
+	void DrawDropConfirmModal();
 	void HandleDroppedPath(const std::string &path);
 	bool HasUnsavedChanges() const;
 
@@ -107,6 +115,13 @@ private:
 	// VM output log modal state
 	bool open_log_modal_ = false;
 	int log_vm_idx_ = -1;
+
+	// Confirmation modal for disk images dropped onto a sandboxed VM window
+	bool open_drop_confirm_modal_ = false;
+	bool drop_confirm_modal_active_ = false;
+	std::string drop_confirm_vm_bundle_;
+	std::string drop_confirm_vm_name_;
+	std::string drop_confirm_path_;
 };
 
 // Runs the unified VM launcher UI and returns the process exit code.
