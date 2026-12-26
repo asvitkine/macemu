@@ -23,6 +23,7 @@ struct VmEntry {
 	std::shared_ptr<PrefsDocument> prefs = std::make_shared<PrefsDocument>();
 	bool loaded = false;
 	bool missing = false;
+	std::string access_denied_msg;
 	VmProcess process;
 	std::string output_log;
 	bool last_exit_error = false;
@@ -123,6 +124,10 @@ private:
 	std::string drop_confirm_vm_name_;
 	std::string drop_confirm_path_;
 };
+
+// Returns a user-facing message if reading `path` (or its bundle `prefs`) fails
+// with a permission error (EACCES/EPERM), or an empty string otherwise.
+std::string GetBundleAccessDeniedMessage(const std::string &path);
 
 // Runs the unified VM launcher UI and returns the process exit code.
 int RunMacEmuLauncher(int argc, char **argv);
