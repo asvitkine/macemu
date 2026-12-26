@@ -353,9 +353,6 @@ static bool is_free_cdrom_drive(const cdrom_drive_info &info)
 
 int CDROMDropHandle(void *fh)
 {
-	if (fh == NULL) {
-		return CDROM_INSERT_OPEN_FAILED;
-	}
 	bool free_drive = false;
 	for (drive_vec::const_reverse_iterator info = drives.rbegin(), end = drives.rend(); info != end; ++info) {
 		if (is_free_cdrom_drive(*info)) {

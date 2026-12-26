@@ -253,9 +253,6 @@ static bool is_valid_floppy_size(loff_t size)
 
 int SonyInsertHandle(void *fh)
 {
-	if (fh == NULL) {
-		return SONY_INSERT_OPEN_FAILED;
-	}
 	if (!is_valid_floppy_size(SysGetFileSize(fh))) {
 		return SONY_INSERT_NOT_FLOPPY;
 	}
