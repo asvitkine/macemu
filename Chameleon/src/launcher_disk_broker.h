@@ -4,9 +4,9 @@
 #ifndef LAUNCHER_DISK_BROKER_H
 #define LAUNCHER_DISK_BROKER_H
 
-#include "vm_sandbox.h"
-
 #include <string>
+
+#include "vm_sandbox.h"
 
 // Passes user-selected floppy / CD-ROM image file descriptors from the
 // unsandboxed Chameleon launcher into a running VM over an AF_UNIX socketpair
@@ -21,11 +21,17 @@ public:
 	LauncherDiskBroker(LauncherDiskBroker &&other) noexcept;
 	LauncherDiskBroker &operator=(LauncherDiskBroker &&other) noexcept;
 
+	struct Request {
+		enum class Type { None, PickDialog, DropPath };
+		Type type = Type::None;
+		std::string path;
+	};
+
 	void PrepareForLaunch(VmSandboxConfig &sandbox_cfg);
 	void CloseChildFd();
 	bool IsActive() const;
-	// Returns true if the VM requested the launcher to open a file picker (hotkey+O / menu).
-	bool PollPickRequest();
+	// Polls for a VM picker ('P') or confirmation-gated drop ('D'+path) request.
+	bool PollRequest(Request &out);
 	bool SendDiskImage(const std::string &path, std::string *error_out = nullptr);
 	void Close();
 

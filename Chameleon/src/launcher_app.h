@@ -62,6 +62,7 @@ private:
 	void DrawRemoveConfirmModal();
 	void DrawQuitConfirmModal();
 	void DrawLogModal();
+	void DrawDropConfirmModal();
 	void HandleDroppedPath(const std::string &path);
 	bool HasUnsavedChanges() const;
 
@@ -110,6 +111,13 @@ private:
 	// VM output log modal state
 	bool open_log_modal_ = false;
 	int log_vm_idx_ = -1;
+
+	// Confirmation modal for disk images dropped onto a sandboxed VM window
+	bool open_drop_confirm_modal_ = false;
+	bool drop_confirm_modal_active_ = false;
+	std::string drop_confirm_vm_bundle_;
+	std::string drop_confirm_vm_name_;
+	std::string drop_confirm_path_;
 };
 
 // Runs the unified VM launcher UI and returns the process exit code.

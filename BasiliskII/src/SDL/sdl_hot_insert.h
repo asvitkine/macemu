@@ -31,7 +31,9 @@
 
 namespace {
 
+#if SDL_VERSION_ATLEAST(3, 0, 0) || defined(ENABLE_IMGUI)
 constexpr const char *kHotInsertDialogFilter = "dsk;img;image;hfv;iso;cdr;toast;dmg;bin;cue";
+#endif
 
 std::atomic<bool> g_hot_insert_requested(false);
 std::mutex g_hot_insert_mutex;
@@ -40,7 +42,9 @@ std::string g_hot_insert_pending_path;
 #ifndef _WIN32
 int g_hot_insert_broker_fd = -1;
 #endif
-#if !SDL_VERSION_ATLEAST(3, 0, 0) && defined(ENABLE_IMGUI)
+#if SDL_VERSION_ATLEAST(3, 0, 0)
+std::atomic<bool> g_hot_insert_sdl3_dialog_open(false);
+#elif defined(ENABLE_IMGUI)
 NativeFileDialog *g_hot_insert_dialog = nullptr;
 #endif
 
@@ -49,6 +53,32 @@ bool hot_insert_is_sandboxed()
 	const char *sb = std::getenv("MACEMU_SANDBOXED");
 	return sb != NULL && std::strcmp(sb, "1") == 0;
 }
+
+#ifndef _WIN32
+bool hot_insert_send_broker(const void *buf, size_t len)
+{
+	if (g_hot_insert_broker_fd < 0) {
+		return false;
+	}
+	int send_flags = 0;
+#ifdef MSG_NOSIGNAL
+	send_flags |= MSG_NOSIGNAL;
+#endif
+	ssize_t n = -1;
+	do {
+		n = send(g_hot_insert_broker_fd, buf, len, send_flags);
+	} while (n < 0 && errno == EINTR);
+	if (n == static_cast<ssize_t>(len)) {
+		return true;
+	}
+	if (errno == EAGAIN || errno == EWOULDBLOCK) {
+		return true;
+	}
+	::close(g_hot_insert_broker_fd);
+	g_hot_insert_broker_fd = -1;
+	return false;
+}
+#endif
 
 void hot_insert_set_message(const char *msg)
 {
@@ -64,11 +94,26 @@ void hot_insert_request_dialog(void)
 	g_hot_insert_requested.store(true);
 }
 
-void hot_insert_path(const char *path)
+void hot_insert_enqueue_path(const char *path)
 {
 	if (path == NULL || path[0] == '\0') {
 		return;
 	}
+	std::lock_guard<std::mutex> lock(g_hot_insert_mutex);
+	g_hot_insert_pending_path = path;
+}
+
+void hot_insert_path(const char *path, void (*release_fullscreen)(void) = NULL)
+{
+	if (path == NULL || path[0] == '\0') {
+		return;
+	}
+#ifndef _WIN32
+	if (Sys_is_path_already_open(path)) {
+		hot_insert_set_message("This disk image is already open in the VM.");
+		return;
+	}
+#endif
 	int sony_res = SonyInsertImage(path);
 	if (sony_res == SONY_INSERT_OK) {
 		return;
@@ -81,6 +126,23 @@ void hot_insert_path(const char *path)
 	if (cd_res == CDROM_INSERT_NO_DRIVE) {
 		hot_insert_set_message("Eject the current CD (or enable CD-ROM) before mounting a new one.");
 	} else if (cd_res == CDROM_INSERT_OPEN_FAILED) {
+#ifndef _WIN32
+		if (g_hot_insert_broker_fd >= 0 && path[0] == '/') {
+			const size_t path_len = std::strlen(path);
+			if (path_len > 0 && path_len <= 4095) {
+				if (release_fullscreen != NULL) {
+					release_fullscreen();
+				}
+				std::string req;
+				req.reserve(1 + path_len);
+				req.push_back('D');
+				req.append(path, path_len);
+				if (hot_insert_send_broker(req.data(), req.size())) {
+					return;
+				}
+			}
+		}
+#endif
 		if (hot_insert_is_sandboxed()) {
 #ifdef __APPLE__
 			hot_insert_set_message("Sandboxed VM cannot open files outside the VM folder.\nUse File -> Insert Disk Image... or the Chameleon launcher button instead.");
@@ -96,7 +158,12 @@ void hot_insert_path(const char *path)
 #ifndef _WIN32
 void hot_insert_handle_fd(int fd, bool read_only)
 {
-	void *fh = Sys_open_fd(fd, read_only, false);
+	if (Sys_is_fd_already_open(fd)) {
+		::close(fd);
+		hot_insert_set_message("This disk image is already open in the VM.");
+		return;
+	}
+	void *fh = Sys_open_fd(fd, read_only);
 	if (fh == NULL) {
 		::close(fd);
 		hot_insert_set_message("Could not open disk image.");
@@ -181,6 +248,7 @@ void SDLCALL hot_insert_sdl3_dialog_cb(void *userdata, const char * const *filel
 {
 	(void)userdata;
 	(void)filter;
+	g_hot_insert_sdl3_dialog_open.store(false);
 	if (filelist != NULL && filelist[0] != NULL && filelist[0][0] != '\0') {
 		std::lock_guard<std::mutex> lock(g_hot_insert_mutex);
 		g_hot_insert_pending_path = filelist[0];
@@ -259,7 +327,7 @@ void hot_insert_poll(SDL_Window *window, void (*release_fullscreen)(void))
 		}
 	}
 	if (!pending_path.empty()) {
-		hot_insert_path(pending_path.c_str());
+		hot_insert_path(pending_path.c_str(), release_fullscreen);
 	}
 
 	std::string msg;
@@ -280,6 +348,18 @@ void hot_insert_poll(SDL_Window *window, void (*release_fullscreen)(void))
 		return;
 	}
 
+	bool has_local_picker = false;
+#if SDL_VERSION_ATLEAST(3, 0, 0) || defined(ENABLE_IMGUI)
+	has_local_picker = true;
+#endif
+	bool has_broker = false;
+#ifndef _WIN32
+	has_broker = (g_hot_insert_broker_fd >= 0);
+#endif
+	if (!has_broker && !has_local_picker && !hot_insert_is_sandboxed()) {
+		return;
+	}
+
 	if (release_fullscreen != NULL) {
 		release_fullscreen();
 	}
@@ -287,18 +367,7 @@ void hot_insert_poll(SDL_Window *window, void (*release_fullscreen)(void))
 #ifndef _WIN32
 	if (g_hot_insert_broker_fd >= 0) {
 		const char req = 'P';
-		int send_flags = 0;
-#ifdef MSG_NOSIGNAL
-		send_flags |= MSG_NOSIGNAL;
-#endif
-		ssize_t n = send(g_hot_insert_broker_fd, &req, 1, send_flags);
-		if (n == 1) {
-			return;
-		}
-		if (errno != EAGAIN && errno != EWOULDBLOCK) {
-			::close(g_hot_insert_broker_fd);
-			g_hot_insert_broker_fd = -1;
-		} else {
+		if (hot_insert_send_broker(&req, 1)) {
 			return;
 		}
 	}
@@ -311,11 +380,13 @@ void hot_insert_poll(SDL_Window *window, void (*release_fullscreen)(void))
 	}
 
 #if SDL_VERSION_ATLEAST(3, 0, 0)
-	static const SDL_DialogFileFilter filters[] = {
-		{ "Disk Images", kHotInsertDialogFilter },
-		{ "All Files", "*" }
-	};
-	SDL_ShowOpenFileDialog(hot_insert_sdl3_dialog_cb, NULL, window, filters, 2, NULL, false);
+	if (!g_hot_insert_sdl3_dialog_open.exchange(true)) {
+		static const SDL_DialogFileFilter filters[] = {
+			{ "Disk Images", kHotInsertDialogFilter },
+			{ "All Files", "*" }
+		};
+		SDL_ShowOpenFileDialog(hot_insert_sdl3_dialog_cb, NULL, window, filters, 2, NULL, false);
+	}
 #elif defined(ENABLE_IMGUI)
 	if (g_hot_insert_dialog == nullptr) {
 		g_hot_insert_dialog = new NativeFileDialog();

@@ -116,19 +116,25 @@ bool LauncherDiskBroker::IsActive() const
 	return parent_fd_ >= 0;
 }
 
-bool LauncherDiskBroker::PollPickRequest()
+bool LauncherDiskBroker::PollRequest(Request &out)
 {
+	out = Request{};
 	if (parent_fd_ < 0) {
 		return false;
 	}
-	bool requested = false;
-	char buf[32];
+	char buf[4097];
 	for (;;) {
-		ssize_t n = recv(parent_fd_, buf, sizeof(buf), MSG_DONTWAIT);
+		ssize_t n = recv(parent_fd_, buf, sizeof(buf) - 1, MSG_DONTWAIT);
 		if (n > 0) {
-			for (ssize_t i = 0; i < n; ++i) {
-				if (buf[i] == 'P') {
-					requested = true;
+			if (n == 1 && buf[0] == 'P') {
+				out.type = Request::Type::PickDialog;
+				out.path.clear();
+			} else if (n > 1 && buf[0] == 'D' && buf[1] == '/') {
+				const char *p = buf + 1;
+				const size_t len = static_cast<size_t>(n - 1);
+				if (std::memchr(p, '\0', len) == nullptr) {
+					out.type = Request::Type::DropPath;
+					out.path.assign(p, len);
 				}
 			}
 			continue;
@@ -138,7 +144,7 @@ bool LauncherDiskBroker::PollPickRequest()
 		}
 		break;
 	}
-	return requested;
+	return out.type != Request::Type::None;
 }
 
 bool LauncherDiskBroker::SendDiskImage(const std::string &path, std::string *error_out)
@@ -243,7 +249,11 @@ LauncherDiskBroker &LauncherDiskBroker::operator=(LauncherDiskBroker &&) noexcep
 void LauncherDiskBroker::PrepareForLaunch(VmSandboxConfig &) {}
 void LauncherDiskBroker::CloseChildFd() {}
 bool LauncherDiskBroker::IsActive() const { return false; }
-bool LauncherDiskBroker::PollPickRequest() { return false; }
+bool LauncherDiskBroker::PollRequest(Request &out)
+{
+	out = Request{};
+	return false;
+}
 bool LauncherDiskBroker::SendDiskImage(const std::string &, std::string *error_out)
 {
 	if (error_out) {

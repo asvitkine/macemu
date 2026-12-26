@@ -177,6 +177,11 @@ void add_insert_disk_menu_osx(void (*action)(void))
 	[pool release];
 }
 
+void activate_app_osx(void)
+{
+	[NSApp activateIgnoringOtherApps:YES];
+}
+
 void set_current_directory()
 {
 	NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];

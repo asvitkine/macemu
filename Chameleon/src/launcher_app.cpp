@@ -934,8 +934,19 @@ void LauncherApp::PollRunningProcesses()
 		}
 		AppendVmLog(vm.output_log, vm.process.ReadOutput());
 		vm.print_spool.Poll(vm.display_name, false);
-		if (vm.disk_broker.PollPickRequest()) {
-			OpenInsertDiskDialogForVm(i);
+		LauncherDiskBroker::Request req;
+		if (vm.disk_broker.PollRequest(req)) {
+			if (req.type == LauncherDiskBroker::Request::Type::PickDialog) {
+				backend_.RaiseWindow();
+				OpenInsertDiskDialogForVm(i);
+			} else if (req.type == LauncherDiskBroker::Request::Type::DropPath &&
+			           !dialogs_.IsOpen() && !open_drop_confirm_modal_ && !drop_confirm_modal_active_) {
+				drop_confirm_vm_bundle_ = vm.bundle_path;
+				drop_confirm_vm_name_ = vm.display_name;
+				drop_confirm_path_ = std::move(req.path);
+				open_drop_confirm_modal_ = true;
+				backend_.RaiseWindow();
+			}
 		}
 		int exit_code = 0;
 		std::string final_out;
@@ -1012,15 +1023,19 @@ void LauncherApp::HandleDroppedPath(const std::string &path)
 	// If a VM is selected, either hot-insert into a running VM or attach to prefs when stopped
 	if (selected_idx_ >= 0 && selected_idx_ < static_cast<int>(vms_.size())) {
 		auto &vm = vms_[selected_idx_];
-		if (!vm.missing && vm.process.IsRunning() && vm.disk_broker.IsActive() && fs::is_regular_file(p, ec)) {
+		if (!vm.missing && vm.process.IsRunning() && fs::is_regular_file(p, ec)) {
 			std::string ext_lc = ToLowerStr(PathToUtf8(p.extension()));
 			if (IsDiskImageExt(ext_lc) || IsCdromImageExt(ext_lc) || ext_lc == ".image" || ext_lc == ".bin") {
-				std::string err;
-				if (vm.disk_broker.SendDiskImage(path, &err)) {
-					std::string fname = PathToUtf8(p.filename());
-					SetStatus("Sent " + (fname.empty() ? path : fname) + " to " + vm.display_name + ".");
+				if (vm.disk_broker.IsActive()) {
+					std::string err;
+					if (vm.disk_broker.SendDiskImage(path, &err)) {
+						std::string fname = PathToUtf8(p.filename());
+						SetStatus("Sent " + (fname.empty() ? path : fname) + " to " + vm.display_name + ".");
+					} else {
+						SetStatus("Failed to insert disk into " + vm.display_name + ": " + err, true);
+					}
 				} else {
-					SetStatus("Failed to insert disk into " + vm.display_name + ": " + err, true);
+					SetStatus("Drop disk images onto the running VM window to insert them.", false);
 				}
 				return;
 			}
@@ -1252,6 +1267,7 @@ void LauncherApp::DrawUi()
 	DrawRemoveConfirmModal();
 	DrawQuitConfirmModal();
 	DrawLogModal();
+	DrawDropConfirmModal();
 }
 
 void LauncherApp::DrawVmLibraryPane()
@@ -1990,6 +2006,52 @@ void LauncherApp::DrawLogModal()
 	const float close_w = 88.0f * ui_s;
 	ImGui::SameLine(ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x - close_w);
 	if (ImGui::Button("Close", ImVec2(close_w, 0.0f)) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+		ImGui::CloseCurrentPopup();
+	}
+
+	ImGui::EndPopup();
+}
+
+void LauncherApp::DrawDropConfirmModal()
+{
+	if (!BeginCenteredModal("Insert Dropped Disk Image", open_drop_confirm_modal_, 480.0f)) {
+		drop_confirm_modal_active_ = false;
+		return;
+	}
+	drop_confirm_modal_active_ = true;
+	const float ui_s = UiScale();
+
+	fs::path fp = Utf8ToPath(drop_confirm_path_);
+	std::string fname = PathToUtf8(fp.filename());
+	if (fname.empty()) {
+		fname = drop_confirm_path_;
+	}
+
+	ImGui::TextWrapped("Allow '%s' to mount '%s'?", drop_confirm_vm_name_.c_str(), fname.c_str());
+	ImGui::Spacing();
+	ImGui::TextDisabled("%s", drop_confirm_path_.c_str());
+	ImGui::Spacing();
+	ImGui::Separator();
+	ImGui::Spacing();
+
+	if (DrawPrimaryButton("Mount", ImVec2(100.0f * ui_s, 0.0f)) ||
+	    ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)) {
+		auto it = std::find_if(vms_.begin(), vms_.end(),
+		                       [&](const VmEntry &e) { return e.bundle_path == drop_confirm_vm_bundle_; });
+		if (it != vms_.end() && it->process.IsRunning() && it->disk_broker.IsActive()) {
+			std::string err;
+			if (it->disk_broker.SendDiskImage(drop_confirm_path_, &err)) {
+				SetStatus("Sent " + fname + " to " + drop_confirm_vm_name_ + ".");
+			} else {
+				SetStatus("Failed to insert disk into " + drop_confirm_vm_name_ + ": " + err, true);
+			}
+		}
+		drop_confirm_modal_active_ = false;
+		ImGui::CloseCurrentPopup();
+	}
+	ImGui::SameLine();
+	if (ImGui::Button("Cancel", ImVec2(90.0f * ui_s, 0.0f)) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+		drop_confirm_modal_active_ = false;
 		ImGui::CloseCurrentPopup();
 	}
 

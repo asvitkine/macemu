@@ -1552,6 +1552,11 @@ static void ApplyGammaRamp() {
 
 static void do_toggle_fullscreen(void)
 {
+	static bool in_toggle_fullscreen = false;
+	if (in_toggle_fullscreen) {
+		return;
+	}
+	in_toggle_fullscreen = true;
 #ifdef SDL_REDRAW_THREAD
 	// pause redraw thread
 	thread_stop_ack = false;
@@ -1610,6 +1615,7 @@ static void do_toggle_fullscreen(void)
 	// resume redraw thread
 	thread_stop_req = false;
 #endif
+	in_toggle_fullscreen = false;
 }
 
 /*
@@ -1639,6 +1645,16 @@ static bool is_fullscreen(SDL_Window * window)
 #endif
 }
 
+static void release_fullscreen_for_dialog(void)
+{
+	if (drv) {
+		drv->ungrab_mouse();
+	}
+	if (display_type == DISPLAY_SCREEN && drv && sdl_window) {
+		do_toggle_fullscreen();
+	}
+}
+
 #ifdef SHEEPSHAVER
 void VideoVBL(void)
 {
@@ -1663,7 +1679,7 @@ void VideoVBL(void)
 	// Temporarily give up frame buffer lock (this is the point where
 	// we are suspended when the user presses Ctrl-Tab)
 	UNLOCK_FRAME_BUFFER;
-	hot_insert_poll(sdl_window, VideoQuitFullScreen);
+	hot_insert_poll(sdl_window, release_fullscreen_for_dialog);
 	LOCK_FRAME_BUFFER;
 
 	// Execute video VBL
@@ -1711,7 +1727,7 @@ void VideoInterrupt(void)
 	// Temporarily give up frame buffer lock (this is the point where
 	// we are suspended when the user presses Ctrl-Tab)
 	UNLOCK_FRAME_BUFFER;
-	hot_insert_poll(sdl_window, VideoQuitFullScreen);
+	hot_insert_poll(sdl_window, release_fullscreen_for_dialog);
 	LOCK_FRAME_BUFFER;
 }
 #endif
@@ -2201,7 +2217,7 @@ static bool SDLCALL on_sdl_event_generated(void *userdata, SDL_Event *event)
 		} break;
 
 		case SDL_EVENT_DROP_FILE:
-			hot_insert_path(event->drop.data);
+			hot_insert_enqueue_path(event->drop.data);
 			return EVENT_DROP_FROM_QUEUE;
 			break;
 
@@ -2297,10 +2313,13 @@ static void handle_events(void)
 				if (event.key.repeat)
 					break;
 				int code = CODE_INVALID;
-				if (use_keycodes && event2keycode(event.key, true) != CODE_HOTKEY)
+				int ev_code = event2keycode(event.key, true);
+				if (use_keycodes && ev_code != CODE_HOTKEY) {
 					code = keycode_table[event.key.scancode & 0xff];
-				if (code == CODE_INVALID)
-					code = event2keycode(event.key, true);
+				}
+				if (code == CODE_INVALID) {
+					code = ev_code;
+				}
 				if (code >= 0) {
 					if (!emul_suspended) {
 						code = modify_opt_cmd(code);

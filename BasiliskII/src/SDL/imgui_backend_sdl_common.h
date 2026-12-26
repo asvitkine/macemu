@@ -14,6 +14,10 @@
 #define MACEMU_UI_LOAD_EMBEDDED_FONT
 #include "imgui_style.h"
 
+#ifdef __APPLE__
+extern void activate_app_osx(void);
+#endif
+
 #include "imgui.h"
 #if MACEMU_IMGUI_SDL3
 #include <SDL3/SDL.h>
@@ -438,6 +442,18 @@ void ImGuiBackend::SetWindowTitle(const char *title)
 	if (impl_ && impl_->window && title) {
 		SDL_SetWindowTitle(impl_->window, title);
 	}
+}
+
+void ImGuiBackend::RaiseWindow()
+{
+	if (!impl_ || !impl_->window) {
+		return;
+	}
+	SDL_RestoreWindow(impl_->window);
+	SDL_RaiseWindow(impl_->window);
+#ifdef __APPLE__
+	activate_app_osx();
+#endif
 }
 
 void ImGuiBackend::ApplyTheme(ImGuiTheme theme)

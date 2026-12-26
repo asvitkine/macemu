@@ -797,12 +797,53 @@ void *Sys_open(const char *name, bool read_only, bool is_cdrom)
 }
 
 
+static bool is_stat_already_open(const struct stat &target)
+{
+	MediaLockGuard lock;
+	for (open_mac_file_handle *p = open_mac_file_handles; p != NULL; p = p->next) {
+		mac_file_handle *fh = p->fh;
+		if (fh != NULL && fh->fd >= 0) {
+			struct stat st;
+			if (fstat(fh->fd, &st) == 0 &&
+			    st.st_dev == target.st_dev && st.st_ino == target.st_ino) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+bool Sys_is_fd_already_open(int fd)
+{
+	if (fd < 0) {
+		return false;
+	}
+	struct stat st;
+	if (fstat(fd, &st) != 0) {
+		return false;
+	}
+	return is_stat_already_open(st);
+}
+
+bool Sys_is_path_already_open(const char *path)
+{
+	if (path == NULL || path[0] == '\0') {
+		return false;
+	}
+	struct stat st;
+	if (stat(path, &st) != 0) {
+		return false;
+	}
+	return is_stat_already_open(st);
+}
+
+
 /*
  *  Wrap an already-open regular file descriptor into a file handle (for hot-inserted images).
  *  Takes ownership of fd on success; caller retains ownership on NULL return.
  */
 
-void *Sys_open_fd(int fd, bool read_only, bool is_cdrom)
+void *Sys_open_fd(int fd, bool read_only)
 {
 	if (fd < 0) {
 		return NULL;
@@ -822,7 +863,7 @@ void *Sys_open_fd(int fd, bool read_only, bool is_cdrom)
 	fh->is_file = true;
 	fh->read_only = read_only;
 	fh->is_floppy = false;
-	fh->is_cdrom = is_cdrom;
+	fh->is_cdrom = false;
 	fh->is_media_present = true;
 	FileDiskLayout(size, data, fh->start_byte, fh->file_size);
 	sys_add_mac_file_handle(fh);

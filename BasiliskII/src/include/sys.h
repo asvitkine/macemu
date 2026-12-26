@@ -52,7 +52,9 @@ extern void SysAddSerialPrefs(void);
 
 extern void *Sys_open(const char *name, bool read_only, bool is_cdrom = false);
 #ifndef _WIN32
-extern void *Sys_open_fd(int fd, bool read_only, bool is_cdrom = false);
+extern void *Sys_open_fd(int fd, bool read_only);
+extern bool Sys_is_fd_already_open(int fd);
+extern bool Sys_is_path_already_open(const char *path);
 #endif
 extern void Sys_close(void *fh);
 extern size_t Sys_read(void *fh, void *buffer, loff_t offset, size_t length);

@@ -239,7 +239,12 @@ int SonyInsertHandle(void *fh)
 		return SONY_INSERT_OPEN_FAILED;
 	}
 	loff_t size = SysGetFileSize(fh);
-	if (size != 400 * 1024 && size != 720 * 1024 && size != 800 * 1024 && size != 1440 * 1024) {
+	// Accept 400K/720K/800K/1.44M floppies plus tagged 400K/800K DiskCopy 4.2 sizes
+	// produced by FileDiskLayout() ((419284 - 84) & ~0x1ff, (838484 - 84) & ~0x1ff).
+	if (size != 400 * 1024 && size != 418816 &&
+	    size != 720 * 1024 &&
+	    size != 800 * 1024 && size != 838144 &&
+	    size != 1440 * 1024) {
 		return SONY_INSERT_NOT_FLOPPY;
 	}
 	bool free_drive = false;
