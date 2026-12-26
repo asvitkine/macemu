@@ -96,7 +96,7 @@ B2_OBJS = $(addprefix $(OBJ_B2)/,$(addsuffix .o,$(basename $(B2_SRCS))))
 # -------------------------------------------------------------------------
 SS_SRCS = \
 	ss_bridge.cpp \
-	main.cpp rom_patches.cpp rsrc_patches.cpp emul_op.cpp name_registry.cpp macos_util.cpp xpram.cpp gfxaccel.cpp video.cpp ether.cpp thunks.cpp serial.cpp \
+	main.cpp rom_patches.cpp rsrc_patches.cpp emul_op.cpp name_registry.cpp nanokernel2.cpp macos_util.cpp xpram.cpp gfxaccel.cpp video.cpp ether.cpp thunks.cpp serial.cpp \
 	main_unix.cpp xpram_unix.cpp ether_unix.cpp \
 	video_sdl.cpp video_sdl2.cpp video_sdl3.cpp \
 	@SS_CPU_SRCS@
