@@ -207,11 +207,6 @@ void SonyExit(void)
 
 bool SonyMountVolume(void *fh)
 {
-	// Empty placeholder drives created by SonyInit() have info->fh == NULL, so
-	// reject NULL explicitly to avoid matching them if a caller passes NULL.
-	if (fh == NULL) {
-		return false;
-	}
 	drive_vec::iterator info = drives.begin(), end = drives.end();
 	while (info != end && info->fh != fh) {
 		++info;
