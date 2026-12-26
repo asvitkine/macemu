@@ -902,13 +902,9 @@ void LauncherApp::SendDiskImageToVm(VmEntry &vm, const std::string &path, bool n
 	}
 }
 
-void LauncherApp::OpenInsertDiskDialogForVm(size_t vm_index)
+void LauncherApp::OpenInsertDiskDialogForVm(VmEntry &vm)
 {
-	if (vm_index >= vms_.size() || dialogs_.IsOpen()) {
-		return;
-	}
-	auto &vm = vms_[vm_index];
-	if (!vm.process.IsRunning() || !vm.disk_broker.IsActive()) {
+	if (dialogs_.IsOpen() || !vm.process.IsRunning() || !vm.disk_broker.IsActive()) {
 		return;
 	}
 	const std::string bundle_path = vm.bundle_path;
@@ -931,8 +927,7 @@ void LauncherApp::OpenInsertDiskDialogForVm(size_t vm_index)
 
 void LauncherApp::PollRunningProcesses()
 {
-	for (size_t i = 0; i < vms_.size(); ++i) {
-		auto &vm = vms_[i];
+	for (auto &vm : vms_) {
 		if (!vm.process.IsRunning()) {
 			continue;
 		}
@@ -942,7 +937,7 @@ void LauncherApp::PollRunningProcesses()
 		if (vm.disk_broker.PollRequest(req)) {
 			if (req.type == LauncherDiskBroker::Request::Type::PickDialog) {
 				backend_.RaiseWindow();
-				OpenInsertDiskDialogForVm(i);
+				OpenInsertDiskDialogForVm(vm);
 			} else if (req.type == LauncherDiskBroker::Request::Type::DropPath &&
 			           !dialogs_.IsOpen() && !open_drop_confirm_modal_ && !drop_confirm_modal_active_) {
 				std::error_code ec;
@@ -1329,7 +1324,7 @@ void LauncherApp::DrawVmLibraryPane()
 				}
 			} else {
 				if (vm.disk_broker.IsActive() && ImGui::MenuItem("Insert Disk Image...")) {
-					OpenInsertDiskDialogForVm(static_cast<size_t>(i));
+					OpenInsertDiskDialogForVm(vm);
 				}
 				if (ImGui::MenuItem("Stop Virtual Machine")) {
 					StopVm(vm);
@@ -1588,7 +1583,7 @@ void LauncherApp::DrawVmWorkspacePane()
 		} else if (show_insert_disk) {
 			ImGui::SameLine();
 			if (ImGui::Button("Insert Disk...", ImVec2(btn_insert_w, 0.0f))) {
-				OpenInsertDiskDialogForVm(static_cast<size_t>(selected_idx_));
+				OpenInsertDiskDialogForVm(vm);
 			}
 			if (ImGui::IsItemHovered(kTooltipHoverFlags)) {
 				ImGui::SetTooltip("Insert a floppy or CD-ROM image into the running VM");

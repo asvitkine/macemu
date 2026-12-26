@@ -3,7 +3,6 @@
 
 #include "sysdeps.h"
 
-#if defined(ENABLE_SANDBOX) && (defined(__APPLE__) || defined(__linux__))
 #include <algorithm>
 #include <cctype>
 #include <cstring>
@@ -12,11 +11,8 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#endif
 
 #include "launcher_disk_broker.h"
-
-#if defined(ENABLE_SANDBOX) && (defined(__APPLE__) || defined(__linux__))
 
 namespace {
 
@@ -249,27 +245,3 @@ void LauncherDiskBroker::Close()
 		parent_fd_ = -1;
 	}
 }
-
-#else
-
-LauncherDiskBroker::~LauncherDiskBroker() = default;
-LauncherDiskBroker::LauncherDiskBroker(LauncherDiskBroker &&) noexcept = default;
-LauncherDiskBroker &LauncherDiskBroker::operator=(LauncherDiskBroker &&) noexcept = default;
-void LauncherDiskBroker::PrepareForLaunch(VmSandboxConfig &) {}
-void LauncherDiskBroker::CloseChildFd() {}
-bool LauncherDiskBroker::IsActive() const { return false; }
-bool LauncherDiskBroker::PollRequest(Request &out)
-{
-	out = Request{};
-	return false;
-}
-bool LauncherDiskBroker::SendDiskImage(const std::string &, std::string *error_out, bool)
-{
-	if (error_out) {
-		*error_out = "Hot disk-image brokering is not supported on this platform.";
-	}
-	return false;
-}
-void LauncherDiskBroker::Close() {}
-
-#endif

@@ -36,10 +36,8 @@ public:
 	void Close();
 
 private:
-#if defined(ENABLE_SANDBOX) && (defined(__APPLE__) || defined(__linux__))
 	int parent_fd_ = -1;
 	int child_fd_ = -1;
-#endif
 };
 
 #endif // LAUNCHER_DISK_BROKER_H
