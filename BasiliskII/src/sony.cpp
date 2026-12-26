@@ -97,6 +97,10 @@ const uint8 SonyDriveIcon[258] = {
 };
 
 
+// Disk format of a floppy image: 400K and 800K are GCR disks (400K
+// single-sided), 720K and 1440K MFM ones.
+enum FloppyFormat { FMT_UNKNOWN = -1, FMT_400K = 0, FMT_800K, FMT_720K, FMT_1440K };
+
 // Struct for each drive
 struct sony_drive_info {
 	sony_drive_info() = default;
@@ -115,6 +119,7 @@ struct sony_drive_info {
 	bool to_be_mounted = false;	// Flag: drive must be mounted in accRun
 	bool read_only = false;		// Flag: force write protection
 	bool inserted = false;		// Flag: image inserted while running (closed on eject)
+	FloppyFormat formatted = FMT_UNKNOWN;	// Format the Mac gave the disk (Control 6), FMT_UNKNOWN = from image size
 	uint32 status = 0;			// Mac address of drive status record
 };
 
@@ -145,6 +150,171 @@ static drive_vec::iterator get_drive_info(int num)
 			return info;
 	}
 	return info;
+}
+
+
+static constexpr loff_t kFloppySize400K = 400 * 1024;
+static constexpr loff_t kFloppySize720K = 720 * 1024;
+static constexpr loff_t kFloppySize800K = 800 * 1024;
+static constexpr loff_t kFloppySize1440K = 1440 * 1024;
+// Tagged 400K/800K DiskCopy 4.2 images (12-byte tags per 512-byte sector)
+// after FileDiskLayout() strips the 84-byte header and aligns to 512 bytes.
+static constexpr loff_t kDiskCopyHeaderSize = 84;
+static constexpr loff_t kSectorMask = ~static_cast<loff_t>(0x1ff);
+static constexpr loff_t kDiskCopyTagged400KSize = (419284 - kDiskCopyHeaderSize) & kSectorMask;
+static constexpr loff_t kDiskCopyTagged800KSize = (838484 - kDiskCopyHeaderSize) & kSectorMask;
+
+static FloppyFormat get_format_for_size(loff_t size)
+{
+	switch (size) {
+		case kFloppySize400K:
+		case kDiskCopyTagged400KSize:
+			return FMT_400K;
+		case kFloppySize800K:
+		case kDiskCopyTagged800KSize:
+			return FMT_800K;
+		case kFloppySize720K:
+			return FMT_720K;
+		case kFloppySize1440K:
+			return FMT_1440K;
+		default:
+			return FMT_UNKNOWN;
+	}
+}
+
+static FloppyFormat get_disk_format(const sony_drive_info &info)
+{
+	if (info.fh == NULL) {
+		return FMT_1440K;
+	}
+	if (info.formatted != FMT_UNKNOWN) {
+		return info.formatted;
+	}
+	FloppyFormat fmt = get_format_for_size(SysGetFileSize(info.fh));
+	return (fmt != FMT_UNKNOWN) ? fmt : FMT_1440K;
+}
+
+// The Sony driver's format list (as in the Quadra ROM): blocks, then flags,
+// sectors per track and tracks (GCR disks have 8 to 12 sectors per track).
+struct FloppyFormatInfo {
+	FloppyFormat format;
+	uint32 blocks;
+	uint32 flags;
+};
+
+static const FloppyFormatInfo format_list[] = {
+	{ FMT_400K,   800, 0x810a0050 },	// 400K: 1 side
+	{ FMT_800K,  1600, 0x820a0050 },	// 800K: 2 sides
+	{ FMT_720K,  1440, 0x82090050 },	// 720K: 2 sides, 9 sectors per track
+	{ FMT_1440K, 2880, 0x92120050 },	// 1440K: 2 sides, high density, 18 sectors per track
+};
+
+// The formats the disk in the drive takes, as a slice of format_list.
+static const FloppyFormatInfo *get_format_range(FloppyFormat cur_fmt, int *count)
+{
+	if (cur_fmt == FMT_1440K) {
+		*count = 1;
+		return &format_list[FMT_1440K];
+	} else {
+		*count = 3;
+		return &format_list[FMT_400K];
+	}
+}
+
+// Resolve Control(6)'s csParam (1-based index into the format list, 0 = current)
+// to a FloppyFormat, or FMT_UNKNOWN if out of range.
+static FloppyFormat resolve_requested_format(FloppyFormat cur_fmt, uint16 format_num)
+{
+	if (format_num == 0) {
+		return cur_fmt;
+	}
+	int count;
+	const FloppyFormatInfo *formats = get_format_range(cur_fmt, &count);
+	if (format_num > count) {
+		return FMT_UNKNOWN;
+	}
+	return formats[format_num - 1].format;
+}
+
+// Set the disk fields of the drive status for the disk in the drive.
+static void set_disk_status(const sony_drive_info &info)
+{
+	FloppyFormat fmt = get_disk_format(info);
+	WriteMacInt8(info.status + dsTwoSideFmt, fmt == FMT_400K ? 0 : 0xff);
+	WriteMacInt8(info.status + dsMFMDisk, (fmt == FMT_720K || fmt == FMT_1440K) ? 0xff : 0);	// MFM (0 = GCR)
+	WriteMacInt8(info.status + dsTwoMegFmt, fmt == FMT_1440K ? 0xff : 0);	// 1.44MB (0 = 720K)
+}
+
+// Control(6): format the disk in the requested format, zero-extending if needed.
+// csParam: 1-based number in the format list, 0 = the current format.
+// Like a real double-density disk, an image takes any of the double-density
+// formats: a 400K image formatted as 800K becomes an 800K image (the Finder
+// always offers 800K for these disks).
+static int16 format_disk(sony_drive_info &info, uint32 pb)
+{
+	if (ReadMacInt8(info.status + dsDiskInPlace) <= 0) {
+		return offLinErr;
+	}
+	if (info.read_only) {
+		return wPrErr;
+	}
+
+	uint16 format_num = ReadMacInt16(pb + csParam);
+	FloppyFormat new_fmt = resolve_requested_format(get_disk_format(info), format_num);
+	if (new_fmt == FMT_UNKNOWN) {
+		return paramErr;
+	}
+
+	loff_t size = SysGetFileSize(info.fh);
+	loff_t new_size = static_cast<loff_t>(format_list[new_fmt].blocks) * 512;
+	if (size < new_size) {
+		vector<uint8> zero(static_cast<size_t>(new_size - size), 0);
+		if (Sys_write(info.fh, zero.data(), size, zero.size()) != zero.size()) {
+			return writErr;
+		}
+	}
+	if (!SysFormat(info.fh)) {
+		return writErr;
+	}
+
+	info.formatted = new_fmt;
+	set_disk_status(info);
+	return noErr;
+}
+
+// Status(6): return the list of supported disk formats.
+// Like Apple's SuperDrive driver: a double-density disk takes 400K, 800K and
+// 720K, a high-density one 1440K; an empty drive reports all supported formats
+// with bit 6 (current format) clear.
+static int16 get_format_list(const sony_drive_info &info, uint32 pb)
+{
+	int16 max = static_cast<int16>(ReadMacInt16(pb + csParam));
+	if (max <= 0) {
+		return paramErr;
+	}
+
+	uint32 adr = ReadMacInt32(pb + csParam + 2);
+	FloppyFormat cur_fmt = FMT_UNKNOWN;
+	const FloppyFormatInfo *formats = format_list;
+	int count = sizeof(format_list) / sizeof(format_list[0]);
+	if (ReadMacInt8(info.status + dsDiskInPlace) > 0) {
+		cur_fmt = get_disk_format(info);
+		formats = get_format_range(cur_fmt, &count);
+	}
+
+	// Upper byte of format flags:
+	//  bit #7: number of tracks, sectors, and heads is valid
+	//  bit #6: current disk has this format
+	//  bit #5: <unused>
+	//  bit #4: high density
+	//  bits #3..#0: number of heads
+	int n = (count < max) ? count : max;
+	for (int i = 0; i < n; i++) {
+		WriteMacInt32(adr + i * 8, formats[i].blocks);
+		WriteMacInt32(adr + i * 8 + 4, formats[i].flags | (formats[i].format == cur_fmt ? 0x40000000 : 0));
+	}
+	WriteMacInt16(pb + csParam, n);
+	return noErr;
 }
 
 
@@ -207,7 +377,9 @@ bool SonyMountVolume(void *fh)
 	if (info != end) {
 		D(bug("Looking for disk in drive %d\n", info->num));
 		if (SysIsDiskInserted(info->fh)) {
+			info->formatted = FMT_UNKNOWN;
 			info->read_only = SysIsReadOnly(info->fh);
+			set_disk_status(*info);
 			WriteMacInt8(info->status + dsDiskInPlace, 1);	// Inserted removable disk
 			WriteMacInt8(info->status + dsWriteProt, info->read_only ? 0xff : 0);
 			D(bug(" disk inserted, mounting\n"));
@@ -227,21 +399,7 @@ static bool is_free_drive(const sony_drive_info &info)
 
 static bool is_valid_floppy_size(loff_t size)
 {
-	static constexpr loff_t kFloppySize400K = 400 * 1024;
-	static constexpr loff_t kFloppySize720K = 720 * 1024;
-	static constexpr loff_t kFloppySize800K = 800 * 1024;
-	static constexpr loff_t kFloppySize1440K = 1440 * 1024;
-	// Tagged 400K/800K DiskCopy 4.2 images (12-byte tags per 512-byte sector)
-	// after FileDiskLayout() strips the 84-byte header and aligns to 512 bytes.
-	static constexpr loff_t kDiskCopyHeaderSize = 84;
-	static constexpr loff_t kSectorMask = ~static_cast<loff_t>(0x1ff);
-	static constexpr loff_t kDiskCopyTagged400KSize = (419284 - kDiskCopyHeaderSize) & kSectorMask;
-	static constexpr loff_t kDiskCopyTagged800KSize = (838484 - kDiskCopyHeaderSize) & kSectorMask;
-
-	return size == kFloppySize400K || size == kDiskCopyTagged400KSize ||
-	       size == kFloppySize720K ||
-	       size == kFloppySize800K || size == kDiskCopyTagged800KSize ||
-	       size == kFloppySize1440K;
+	return get_format_for_size(size) != FMT_UNKNOWN;
 }
 
 int SonyInsertHandle(void *fh)
@@ -291,7 +449,9 @@ static void insert_pending_image(void)
 			info.saved_fh = info.fh;
 			info.fh = fh;
 			info.inserted = true;
+			info.formatted = FMT_UNKNOWN;
 			info.read_only = SysIsReadOnly(fh);
+			set_disk_status(info);
 			WriteMacInt8(info.status + dsDiskInPlace, 1);
 			WriteMacInt8(info.status + dsWriteProt, info.read_only ? 0xff : 0);
 			D(bug(" image inserted in drive %d\n", info.num));
@@ -393,6 +553,7 @@ int16 SonyOpen(uint32 pb, uint32 dce)
 
 			// Disk in drive?
 			if (info->fh && SysIsDiskInserted(info->fh)) {
+				set_disk_status(*info);
 				WriteMacInt8(info->status + dsDiskInPlace, 1);	// Inserted removable disk
 				WriteMacInt8(info->status + dsWriteProt, info->read_only ? 0xff : 0);
 				D(bug(" disk inserted, flagging for mount\n"));
@@ -503,19 +664,14 @@ int16 SonyControl(uint32 pb, uint32 dce)
 			break;
 
 		case 6:			// Format disk
-			if (info->read_only) {
-				err = wPrErr;
-			} else if (ReadMacInt8(info->status + dsDiskInPlace) > 0) {
-				if (!SysFormat(info->fh))
-					err = writErr;
-			} else
-				err = offLinErr;
+			err = format_disk(*info, pb);
 			break;
 
 		case 7:			// Eject
 			if (ReadMacInt8(info->status + dsDiskInPlace) > 0) {
 				SysEject(info->fh);
 				WriteMacInt8(info->status + dsDiskInPlace, 0);
+				info->formatted = FMT_UNKNOWN;
 				if (info->inserted) {
 					Sys_close(info->fh);
 					info->fh = info->saved_fh;
@@ -592,21 +748,7 @@ int16 SonyStatus(uint32 pb, uint32 dce)
 	int16 err = noErr;
 	switch (code) {
 		case 6:			// Return list of supported disk formats
-			if (ReadMacInt16(pb + csParam) > 0) {	// At least one entry requested?
-				uint32 adr = ReadMacInt32(pb + csParam + 2);
-				WriteMacInt16(pb + csParam, 1);		// 1 format supported
-				WriteMacInt32(adr, 2880);			// 2880 sectors
-				WriteMacInt32(adr + 4, 0xd2120050);	// DD, 2 heads, 18 secs/track, 80 tracks
-
-				// Upper byte of format flags:
-				//  bit #7: number of tracks, sectors, and heads is valid
-				//  bit #6: current disk has this format
-				//  bit #5: <unused>
-				//  bit #4: double density
-				//  bits #3..#0: number of heads
-			} else {
-				err = paramErr;
-			}
+			err = get_format_list(*info, pb);
 			break;
 
 		case 8:			// Get drive status
