@@ -9,6 +9,7 @@
 #include <atomic>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <mutex>
 #include <string>
 
@@ -39,17 +40,35 @@ constexpr const char *kHotInsertDialogFilter = "dsk;img;image;hfv;iso;cdr;toast;
 #endif
 
 std::atomic<bool> g_hot_insert_requested(false);
-std::mutex g_hot_insert_mutex;
-std::string g_hot_insert_message;
+std::mutex g_hot_insert_path_mutex;
 std::string g_hot_insert_pending_path;
+std::string g_hot_insert_message;
 #ifndef _WIN32
 int g_hot_insert_broker_fd = -1;
 #endif
 #if SDL_VERSION_ATLEAST(3, 0, 0)
 std::atomic<bool> g_hot_insert_sdl3_dialog_open(false);
 #elif defined(ENABLE_IMGUI)
-NativeFileDialog *g_hot_insert_dialog = nullptr;
+std::unique_ptr<NativeFileDialog> g_hot_insert_dialog;
 #endif
+
+constexpr bool hot_insert_has_local_picker()
+{
+#if SDL_VERSION_ATLEAST(3, 0, 0) || defined(ENABLE_IMGUI)
+	return true;
+#else
+	return false;
+#endif
+}
+
+bool hot_insert_has_broker()
+{
+#ifndef _WIN32
+	return g_hot_insert_broker_fd >= 0;
+#else
+	return false;
+#endif
+}
 
 bool hot_insert_is_sandboxed()
 {
@@ -82,7 +101,6 @@ bool hot_insert_send_broker(const void *buf, size_t len)
 
 void hot_insert_set_message(const char *msg)
 {
-	std::lock_guard<std::mutex> lock(g_hot_insert_mutex);
 	g_hot_insert_message = msg;
 }
 
@@ -149,23 +167,18 @@ void hot_insert_handle_fd(int fd, bool read_only)
 		hot_insert_set_message("Could not open disk image.");
 		return;
 	}
-	switch (SonyInsertHandle(fh)) {
-	case SONY_INSERT_OK:
+	int sony_res = SonyInsertHandle(fh);
+	if (sony_res == SONY_INSERT_OK) {
 		return;
-	case SONY_INSERT_NO_DRIVE:
+	}
+	if (sony_res == SONY_INSERT_NO_DRIVE) {
 		Sys_close(fh);
 		hot_insert_set_message("Eject the current floppy before mounting a new one.");
 		return;
-	case SONY_INSERT_NOT_FLOPPY:
-		if (CDROMDropHandle(fh) != CDROM_INSERT_OK) {
-			Sys_close(fh);
-			hot_insert_set_message("Eject the current CD (or enable CD-ROM) before mounting a new one.");
-		}
-		return;
-	default:
+	}
+	if (CDROMDropHandle(fh) != CDROM_INSERT_OK) {
 		Sys_close(fh);
-		hot_insert_set_message("Could not mount disk image.");
-		return;
+		hot_insert_set_message("Eject the current CD (or enable CD-ROM) before mounting a new one.");
 	}
 }
 
@@ -241,7 +254,7 @@ void SDLCALL hot_insert_sdl3_dialog_cb(void *userdata, const char * const *filel
 	(void)filter;
 	g_hot_insert_sdl3_dialog_open.store(false);
 	if (filelist != NULL && filelist[0] != NULL && filelist[0][0] != '\0') {
-		std::lock_guard<std::mutex> lock(g_hot_insert_mutex);
+		std::lock_guard<std::mutex> lock(g_hot_insert_path_mutex);
 		g_hot_insert_pending_path = filelist[0];
 	}
 }
@@ -259,7 +272,7 @@ void hot_insert_enqueue_path(const char *path)
 	if (path == NULL || path[0] == '\0') {
 		return;
 	}
-	std::lock_guard<std::mutex> lock(g_hot_insert_mutex);
+	std::lock_guard<std::mutex> lock(g_hot_insert_path_mutex);
 	g_hot_insert_pending_path = path;
 }
 
@@ -288,14 +301,7 @@ void hot_insert_init(void)
 	}
 #endif
 #ifdef __APPLE__
-	bool has_picker = false;
-#if SDL_VERSION_ATLEAST(3, 0, 0) || defined(ENABLE_IMGUI)
-	has_picker = true;
-#endif
-	if (g_hot_insert_broker_fd >= 0) {
-		has_picker = true;
-	}
-	if (has_picker) {
+	if (hot_insert_has_local_picker() || hot_insert_has_broker()) {
 		add_insert_disk_menu_osx(hot_insert_request_dialog);
 	}
 #endif
@@ -310,8 +316,7 @@ void hot_insert_exit(void)
 	}
 #endif
 #if !SDL_VERSION_ATLEAST(3, 0, 0) && defined(ENABLE_IMGUI)
-	delete g_hot_insert_dialog;
-	g_hot_insert_dialog = nullptr;
+	g_hot_insert_dialog.reset();
 #endif
 }
 
@@ -321,26 +326,23 @@ void hot_insert_poll(SDL_Window *window, void (*release_fullscreen)(void))
 	hot_insert_poll_broker(window);
 #endif
 #if !SDL_VERSION_ATLEAST(3, 0, 0) && defined(ENABLE_IMGUI)
-	if (g_hot_insert_dialog != nullptr) {
+	if (g_hot_insert_dialog) {
 		g_hot_insert_dialog->PumpCallbacks();
 	}
 #endif
 
 	std::string pending_path;
 	{
-		std::lock_guard<std::mutex> lock(g_hot_insert_mutex);
+		std::lock_guard<std::mutex> lock(g_hot_insert_path_mutex);
 		pending_path.swap(g_hot_insert_pending_path);
 	}
 	if (!pending_path.empty()) {
 		hot_insert_path(pending_path.c_str(), release_fullscreen);
 	}
 
-	std::string msg;
-	{
-		std::lock_guard<std::mutex> lock(g_hot_insert_mutex);
+	if (!g_hot_insert_message.empty()) {
+		std::string msg;
 		msg.swap(g_hot_insert_message);
-	}
-	if (!msg.empty()) {
 		release_fullscreen();
 		SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Insert Disk Image", msg.c_str(), window);
 	}
@@ -349,15 +351,7 @@ void hot_insert_poll(SDL_Window *window, void (*release_fullscreen)(void))
 		return;
 	}
 
-	bool has_local_picker = false;
-#if SDL_VERSION_ATLEAST(3, 0, 0) || defined(ENABLE_IMGUI)
-	has_local_picker = true;
-#endif
-	bool has_broker = false;
-#ifndef _WIN32
-	has_broker = (g_hot_insert_broker_fd >= 0);
-#endif
-	if (!has_broker && !has_local_picker && !hot_insert_is_sandboxed()) {
+	if (!hot_insert_has_broker() && !hot_insert_has_local_picker() && !hot_insert_is_sandboxed()) {
 		return;
 	}
 
@@ -387,8 +381,8 @@ void hot_insert_poll(SDL_Window *window, void (*release_fullscreen)(void))
 		SDL_ShowOpenFileDialog(hot_insert_sdl3_dialog_cb, NULL, window, filters, 2, NULL, false);
 	}
 #elif defined(ENABLE_IMGUI)
-	if (g_hot_insert_dialog == nullptr) {
-		g_hot_insert_dialog = new NativeFileDialog();
+	if (!g_hot_insert_dialog) {
+		g_hot_insert_dialog = std::make_unique<NativeFileDialog>();
 	}
 	if (!g_hot_insert_dialog->IsOpen()) {
 		g_hot_insert_dialog->OpenFile(

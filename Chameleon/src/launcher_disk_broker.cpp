@@ -3,7 +3,6 @@
 
 #include "sysdeps.h"
 
-#include <algorithm>
 #include <cctype>
 #include <cstring>
 #include <errno.h>
@@ -37,13 +36,22 @@ bool HasExtensionCI(const std::string &path, const char *ext)
 
 bool ShouldOpenReadOnly(const std::string &path)
 {
-	if (HasExtensionCI(path, ".iso") || HasExtensionCI(path, ".cdr") ||
-	    HasExtensionCI(path, ".toast") || HasExtensionCI(path, ".dmg")) {
-		return true;
+	for (const char *ext : {".iso", ".cdr", ".toast", ".dmg"}) {
+		if (HasExtensionCI(path, ext)) {
+			return true;
+		}
 	}
 	struct stat st;
-	if (::stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode) && st.st_size > kMaxFloppyImageBytes) {
-		return true;
+	return ::stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode) && st.st_size > kMaxFloppyImageBytes;
+}
+
+bool HasControlChars(const char *p, size_t len)
+{
+	for (size_t i = 0; i < len; ++i) {
+		const unsigned char c = static_cast<unsigned char>(p[i]);
+		if (c < 0x20 || c == 0x7f) {
+			return true;
+		}
 	}
 	return false;
 }
@@ -128,15 +136,7 @@ bool LauncherDiskBroker::PollRequest(Request &out)
 			} else if (n > 1 && buf[0] == 'D' && buf[1] == '/') {
 				const char *p = buf + 1;
 				const size_t len = static_cast<size_t>(n - 1);
-				bool valid = true;
-				for (size_t i = 0; i < len; ++i) {
-					const unsigned char c = static_cast<unsigned char>(p[i]);
-					if (c < 0x20 || c == 0x7f) {
-						valid = false;
-						break;
-					}
-				}
-				if (valid) {
+				if (!HasControlChars(p, len)) {
 					out.type = Request::Type::DropPath;
 					out.path.assign(p, len);
 				}
@@ -153,17 +153,17 @@ bool LauncherDiskBroker::PollRequest(Request &out)
 
 bool LauncherDiskBroker::SendDiskImage(const std::string &path, std::string *error_out, bool no_follow)
 {
-	if (parent_fd_ < 0) {
+	auto fail = [&](std::string msg) {
 		if (error_out) {
-			*error_out = "VM disk-insert channel is not connected.";
+			*error_out = std::move(msg);
 		}
 		return false;
+	};
+	if (parent_fd_ < 0) {
+		return fail("VM disk-insert channel is not connected.");
 	}
 	if (HasExtensionCI(path, ".cue")) {
-		if (error_out) {
-			*error_out = "BIN/CUE sheets (.cue) cannot be hot-inserted via the launcher; use .iso/.cdr/.toast or configure in CD-ROM prefs.";
-		}
-		return false;
+		return fail("BIN/CUE sheets (.cue) cannot be hot-inserted via the launcher; use .iso/.cdr/.toast or configure in CD-ROM prefs.");
 	}
 
 	bool read_only = ShouldOpenReadOnly(path);
@@ -174,19 +174,13 @@ bool LauncherDiskBroker::SendDiskImage(const std::string &path, std::string *err
 		fd = ::open(path.c_str(), O_RDONLY | extra_flags);
 	}
 	if (fd < 0) {
-		if (error_out) {
-			*error_out = std::string("Cannot open image: ") + std::strerror(errno);
-		}
-		return false;
+		return fail(std::string("Cannot open image: ") + std::strerror(errno));
 	}
 
 	struct stat st;
 	if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
 		::close(fd);
-		if (error_out) {
-			*error_out = "Selected path is not a regular disk image file.";
-		}
-		return false;
+		return fail("Selected path is not a regular disk image file.");
 	}
 
 	unsigned char flag = read_only ? 1 : 0;
@@ -229,10 +223,7 @@ bool LauncherDiskBroker::SendDiskImage(const std::string &path, std::string *err
 		if (saved_errno == EPIPE || saved_errno == ECONNRESET) {
 			Close();
 		}
-		if (error_out) {
-			*error_out = std::string("Failed to pass disk image to VM: ") + std::strerror(saved_errno);
-		}
-		return false;
+		return fail(std::string("Failed to pass disk image to VM: ") + std::strerror(saved_errno));
 	}
 	return true;
 }
