@@ -4,9 +4,9 @@
 #include "sysdeps.h"
 
 #include "my_sdl.h"
-#if SDL_VERSION_ATLEAST(2, 0, 0)
 
 #include <atomic>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
@@ -67,6 +67,33 @@ bool hot_insert_has_broker()
 	return g_hot_insert_broker_fd >= 0;
 #else
 	return false;
+#endif
+}
+
+void hot_insert_show_message(SDL_Window *window, const char *msg)
+{
+#if SDL_VERSION_ATLEAST(2, 0, 0)
+	SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Insert Disk Image", msg, window);
+#else
+	(void)window;
+	std::fprintf(stderr, "Insert Disk Image: %s\n", msg);
+#endif
+}
+
+void hot_insert_focus_window(SDL_Window *window)
+{
+#if SDL_VERSION_ATLEAST(2, 0, 0)
+	if (window != NULL) {
+		if ((SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED) != 0) {
+			SDL_RestoreWindow(window);
+		}
+		SDL_RaiseWindow(window);
+	}
+#else
+	(void)window;
+#endif
+#ifdef __APPLE__
+	activate_app_osx();
 #endif
 }
 
@@ -231,14 +258,8 @@ void hot_insert_poll_broker(SDL_Window *window)
 			received_any = true;
 		}
 	}
-	if (received_any && window != NULL) {
-		if ((SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED) != 0) {
-			SDL_RestoreWindow(window);
-		}
-		SDL_RaiseWindow(window);
-#ifdef __APPLE__
-		activate_app_osx();
-#endif
+	if (received_any) {
+		hot_insert_focus_window(window);
 	}
 }
 #endif
@@ -340,7 +361,7 @@ void hot_insert_poll(SDL_Window *window, void (*release_fullscreen)(void))
 		std::string msg;
 		msg.swap(g_hot_insert_message);
 		release_fullscreen();
-		SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Insert Disk Image", msg.c_str(), window);
+		hot_insert_show_message(window, msg.c_str());
 	}
 
 	if (!g_hot_insert_requested.exchange(false)) {
@@ -363,8 +384,7 @@ void hot_insert_poll(SDL_Window *window, void (*release_fullscreen)(void))
 #endif
 
 	if (hot_insert_is_sandboxed()) {
-		SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Insert Disk Image",
-		                         "Cannot open file picker: the Chameleon launcher connection is closed.", window);
+		hot_insert_show_message(window, "Cannot open file picker: the Chameleon launcher connection is closed.");
 		return;
 	}
 
@@ -391,5 +411,3 @@ void hot_insert_poll(SDL_Window *window, void (*release_fullscreen)(void))
 	}
 #endif
 }
-
-#endif // SDL_VERSION_ATLEAST(2, 0, 0)

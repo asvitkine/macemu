@@ -305,14 +305,10 @@ if test "$WANT_SANDBOX" = "yes"; then
   AC_DEFINE(ENABLE_SANDBOX, 1, [Define if OS sandboxing is enabled for emulator processes.])
   if test "$OS_TYPE" = "darwin"; then
     SANDBOX_SRCS="vm_sandbox.cpp vm_sandbox_macos.cpp"
-    if test "$WANT_SDL_VERSION_MAJOR" != "1"; then
-      DISK_BROKER_SRC="launcher_disk_broker.cpp"
-    fi
+    DISK_BROKER_SRC="launcher_disk_broker.cpp"
   elif test "$OS_TYPE" = "linux"; then
     SANDBOX_SRCS="vm_sandbox.cpp vm_sandbox_linux.cpp"
-    if test "$WANT_SDL_VERSION_MAJOR" != "1"; then
-      DISK_BROKER_SRC="launcher_disk_broker.cpp"
-    fi
+    DISK_BROKER_SRC="launcher_disk_broker.cpp"
   else
     SANDBOX_SRCS="vm_sandbox.cpp"
   fi
