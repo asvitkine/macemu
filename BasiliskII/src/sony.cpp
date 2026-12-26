@@ -237,18 +237,31 @@ static bool is_free_drive(const sony_drive_info &info)
 	return info.status && ReadMacInt8(info.status + dsDiskInPlace) == 0;
 }
 
+static bool is_valid_floppy_size(loff_t size)
+{
+	static constexpr loff_t kFloppySize400K = 400 * 1024;
+	static constexpr loff_t kFloppySize720K = 720 * 1024;
+	static constexpr loff_t kFloppySize800K = 800 * 1024;
+	static constexpr loff_t kFloppySize1440K = 1440 * 1024;
+	// Tagged 400K/800K DiskCopy 4.2 images (12-byte tags per 512-byte sector)
+	// after FileDiskLayout() strips the 84-byte header and aligns to 512 bytes.
+	static constexpr loff_t kDiskCopyHeaderSize = 84;
+	static constexpr loff_t kSectorMask = ~static_cast<loff_t>(0x1ff);
+	static constexpr loff_t kDiskCopyTagged400KSize = (419284 - kDiskCopyHeaderSize) & kSectorMask;
+	static constexpr loff_t kDiskCopyTagged800KSize = (838484 - kDiskCopyHeaderSize) & kSectorMask;
+
+	return size == kFloppySize400K || size == kDiskCopyTagged400KSize ||
+	       size == kFloppySize720K ||
+	       size == kFloppySize800K || size == kDiskCopyTagged800KSize ||
+	       size == kFloppySize1440K;
+}
+
 int SonyInsertHandle(void *fh)
 {
 	if (fh == NULL) {
 		return SONY_INSERT_OPEN_FAILED;
 	}
-	loff_t size = SysGetFileSize(fh);
-	// Accept 400K/720K/800K/1.44M floppies plus tagged 400K/800K DiskCopy 4.2 sizes
-	// produced by FileDiskLayout() ((419284 - 84) & ~0x1ff, (838484 - 84) & ~0x1ff).
-	if (size != 400 * 1024 && size != 418816 &&
-	    size != 720 * 1024 &&
-	    size != 800 * 1024 && size != 838144 &&
-	    size != 1440 * 1024) {
+	if (!is_valid_floppy_size(SysGetFileSize(fh))) {
 		return SONY_INSERT_NOT_FLOPPY;
 	}
 	bool free_drive = false;
