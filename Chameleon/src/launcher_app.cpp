@@ -913,9 +913,6 @@ void LauncherApp::OpenInsertDiskDialogForVm(VmEntry &vm)
 		bundle_path,
 		{{"Disk Images", "dsk;img;image;hfv;iso;cdr;toast;dmg"}, {"All Files", "*"}},
 		[this, bundle_path](const std::string &selected) {
-			if (selected.empty()) {
-				return;
-			}
 			auto it = std::find_if(vms_.begin(), vms_.end(),
 			                       [&](const VmEntry &e) { return e.bundle_path == bundle_path; });
 			if (it == vms_.end() || !it->process.IsRunning() || !it->disk_broker.IsActive()) {

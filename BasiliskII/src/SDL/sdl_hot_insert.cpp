@@ -109,7 +109,7 @@ void hot_insert_path(const char *path, void (*release_fullscreen)(void) = NULL)
 #ifndef _WIN32
 		if (hot_insert_is_sandboxed() && g_hot_insert_broker_fd >= 0 && path[0] == '/') {
 			const size_t path_len = std::strlen(path);
-			if (path_len > 0 && path_len <= 4095) {
+			if (path_len <= 4095) {
 				if (release_fullscreen != NULL) {
 					release_fullscreen();
 				}
@@ -329,9 +329,7 @@ void hot_insert_poll(SDL_Window *window, void (*release_fullscreen)(void))
 	std::string pending_path;
 	{
 		std::lock_guard<std::mutex> lock(g_hot_insert_mutex);
-		if (!g_hot_insert_pending_path.empty()) {
-			pending_path.swap(g_hot_insert_pending_path);
-		}
+		pending_path.swap(g_hot_insert_pending_path);
 	}
 	if (!pending_path.empty()) {
 		hot_insert_path(pending_path.c_str(), release_fullscreen);
@@ -340,14 +338,10 @@ void hot_insert_poll(SDL_Window *window, void (*release_fullscreen)(void))
 	std::string msg;
 	{
 		std::lock_guard<std::mutex> lock(g_hot_insert_mutex);
-		if (!g_hot_insert_message.empty()) {
-			msg.swap(g_hot_insert_message);
-		}
+		msg.swap(g_hot_insert_message);
 	}
 	if (!msg.empty()) {
-		if (release_fullscreen != NULL) {
-			release_fullscreen();
-		}
+		release_fullscreen();
 		SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Insert Disk Image", msg.c_str(), window);
 	}
 
@@ -367,9 +361,7 @@ void hot_insert_poll(SDL_Window *window, void (*release_fullscreen)(void))
 		return;
 	}
 
-	if (release_fullscreen != NULL) {
-		release_fullscreen();
-	}
+	release_fullscreen();
 
 #ifndef _WIN32
 	if (g_hot_insert_broker_fd >= 0) {
@@ -404,9 +396,7 @@ void hot_insert_poll(SDL_Window *window, void (*release_fullscreen)(void))
 			"",
 			{{"Disk Images", kHotInsertDialogFilter}, {"All Files", "*"}},
 			[](const std::string &selected) {
-				if (!selected.empty()) {
-					hot_insert_path(selected.c_str());
-				}
+				hot_insert_path(selected.c_str());
 			});
 	}
 #endif
