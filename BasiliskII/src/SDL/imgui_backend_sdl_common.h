@@ -64,6 +64,7 @@ struct ImGuiBackend::Impl {
 	int active_frames = 4;
 	std::string ini_filename;
 	std::vector<std::string> dropped_paths;
+	std::vector<std::string> opened_paths;
 
 #if MACEMU_IMGUI_SDL3
 	float ComputeUiScale() const;
@@ -352,7 +353,11 @@ bool ImGuiBackend::PollEvents()
 			break;
 		case SDL_EVENT_DROP_FILE:
 			if (ev.drop.data) {
-				impl_->dropped_paths.emplace_back(ev.drop.data);
+				if (ev.drop.windowID == 0) {
+					impl_->opened_paths.emplace_back(ev.drop.data);
+				} else {
+					impl_->dropped_paths.emplace_back(ev.drop.data);
+				}
 			}
 			break;
 		default:
@@ -370,7 +375,11 @@ bool ImGuiBackend::PollEvents()
 			break;
 		case SDL_DROPFILE:
 			if (ev.drop.file) {
-				impl_->dropped_paths.emplace_back(ev.drop.file);
+				if (ev.drop.windowID == 0) {
+					impl_->opened_paths.emplace_back(ev.drop.file);
+				} else {
+					impl_->dropped_paths.emplace_back(ev.drop.file);
+				}
 				SDL_free(ev.drop.file);
 			}
 			break;
@@ -429,6 +438,13 @@ std::vector<std::string> ImGuiBackend::TakeDroppedPaths()
 {
 	std::vector<std::string> out;
 	out.swap(impl_->dropped_paths);
+	return out;
+}
+
+std::vector<std::string> ImGuiBackend::TakeOpenedPaths()
+{
+	std::vector<std::string> out;
+	out.swap(impl_->opened_paths);
 	return out;
 }
 

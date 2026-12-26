@@ -1,6 +1,8 @@
 // imgui_backend_sdl1.cpp - SDL 1.2 + OpenGL 1.1/2.0 backend for Dear ImGui UI
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "sysdeps.h"
+
 #include "imgui_backend.h"
 #define MACEMU_UI_LOAD_EMBEDDED_FONT
 #include "imgui_style.h"
@@ -392,6 +394,19 @@ struct ImGuiBackend::Impl {
 	}
 };
 
+#if defined(__APPLE__) && defined(CHAMELEON_UNIFIED) && defined(HAVE_FRAMEWORK_SDL)
+extern "C" void SDLMainSetOpenFileCallback(void (*cb)(const char *));
+
+static std::vector<std::string> g_sdl1_opened_files;
+
+static void OnSDL1OpenFile(const char *path)
+{
+	if (path && *path) {
+		g_sdl1_opened_files.emplace_back(path);
+	}
+}
+#endif
+
 ImGuiBackend::ImGuiBackend() : impl_(std::make_unique<Impl>()) {}
 
 ImGuiBackend::~ImGuiBackend()
@@ -467,6 +482,10 @@ bool ImGuiBackend::Init(const ImGuiBackendConfig &cfg)
 	impl_->last_ticks = SDL_GetTicks();
 	impl_->active_frames = 4;
 	impl_->inited = true;
+#if defined(__APPLE__) && defined(CHAMELEON_UNIFIED) && defined(HAVE_FRAMEWORK_SDL)
+	g_sdl1_opened_files.clear();
+	SDLMainSetOpenFileCallback(OnSDL1OpenFile);
+#endif
 	return true;
 }
 
@@ -475,6 +494,11 @@ void ImGuiBackend::Shutdown()
 	if (!impl_) {
 		return;
 	}
+
+#if defined(__APPLE__) && defined(CHAMELEON_UNIFIED) && defined(HAVE_FRAMEWORK_SDL)
+	SDLMainSetOpenFileCallback(nullptr);
+	g_sdl1_opened_files.clear();
+#endif
 
 	if (impl_->imgui_ctx) {
 		ImGui::SetCurrentContext(impl_->imgui_ctx);
@@ -673,6 +697,17 @@ void ImGuiBackend::EndFrame()
 std::vector<std::string> ImGuiBackend::TakeDroppedPaths()
 {
 	return {};
+}
+
+std::vector<std::string> ImGuiBackend::TakeOpenedPaths()
+{
+#if defined(__APPLE__) && defined(CHAMELEON_UNIFIED) && defined(HAVE_FRAMEWORK_SDL)
+	std::vector<std::string> paths;
+	paths.swap(g_sdl1_opened_files);
+	return paths;
+#else
+	return {};
+#endif
 }
 
 void *ImGuiBackend::GetNativeWindowHandle() const
