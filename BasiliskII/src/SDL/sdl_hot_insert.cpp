@@ -1,4 +1,4 @@
-// sdl_hot_insert.cpp - Shared SDL2/SDL3 hot-insert floppy & CD-ROM image helpers
+// sdl_hot_insert.cpp - Shared SDL hot-insert floppy & CD-ROM image helpers
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "sysdeps.h"
@@ -70,16 +70,25 @@ bool hot_insert_has_broker()
 #endif
 }
 
-void hot_insert_show_message(SDL_Window *window, const char *msg)
+void hot_insert_show_message(SDL_Window *window, const char *msg, void (*release_fullscreen)(void))
 {
 #if SDL_VERSION_ATLEAST(2, 0, 0)
+	release_fullscreen();
 	SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Insert Disk Image", msg, window);
 #else
 	(void)window;
+	(void)release_fullscreen;
 	std::fprintf(stderr, "Insert Disk Image: %s\n", msg);
 #endif
 }
 
+bool hot_insert_is_sandboxed()
+{
+	const char *sb = std::getenv("MACEMU_SANDBOXED");
+	return sb != NULL && std::strcmp(sb, "1") == 0;
+}
+
+#ifndef _WIN32
 void hot_insert_focus_window(SDL_Window *window)
 {
 #if SDL_VERSION_ATLEAST(2, 0, 0)
@@ -97,13 +106,6 @@ void hot_insert_focus_window(SDL_Window *window)
 #endif
 }
 
-bool hot_insert_is_sandboxed()
-{
-	const char *sb = std::getenv("MACEMU_SANDBOXED");
-	return sb != NULL && std::strcmp(sb, "1") == 0;
-}
-
-#ifndef _WIN32
 bool hot_insert_send_broker(const void *buf, size_t len)
 {
 	int send_flags = 0;
@@ -360,8 +362,7 @@ void hot_insert_poll(SDL_Window *window, void (*release_fullscreen)(void))
 	if (!g_hot_insert_message.empty()) {
 		std::string msg;
 		msg.swap(g_hot_insert_message);
-		release_fullscreen();
-		hot_insert_show_message(window, msg.c_str());
+		hot_insert_show_message(window, msg.c_str(), release_fullscreen);
 	}
 
 	if (!g_hot_insert_requested.exchange(false)) {
@@ -384,7 +385,7 @@ void hot_insert_poll(SDL_Window *window, void (*release_fullscreen)(void))
 #endif
 
 	if (hot_insert_is_sandboxed()) {
-		hot_insert_show_message(window, "Cannot open file picker: the Chameleon launcher connection is closed.");
+		hot_insert_show_message(window, "Cannot open file picker: the Chameleon launcher connection is closed.", release_fullscreen);
 		return;
 	}
 

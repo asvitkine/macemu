@@ -1,4 +1,4 @@
-// sdl_hot_insert.h - Shared SDL2/SDL3 hot-insert floppy & CD-ROM image helpers
+// sdl_hot_insert.h - Shared SDL hot-insert floppy & CD-ROM image helpers
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #ifndef SDL_HOT_INSERT_H
