@@ -796,7 +796,6 @@ void *Sys_open(const char *name, bool read_only, bool is_cdrom)
 	}
 }
 
-
 static bool is_stat_already_open(const struct stat &target)
 {
 	MediaLockGuard lock;
@@ -837,7 +836,6 @@ bool Sys_is_path_already_open(const char *path)
 	return is_stat_already_open(st);
 }
 
-
 // Wrap an already-open regular file descriptor into a file handle (for hot-inserted images).
 // Takes ownership of fd on success; caller retains ownership on NULL return.
 void *Sys_open_fd(int fd, bool read_only)
@@ -866,7 +864,6 @@ void *Sys_open_fd(int fd, bool read_only)
 	sys_add_mac_file_handle(fh);
 	return fh;
 }
-
 
 /*
  *  Close file/device, delete file handle
