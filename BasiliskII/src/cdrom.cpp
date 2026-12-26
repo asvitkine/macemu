@@ -363,10 +363,7 @@ int CDROMDropHandle(void *fh)
 	if (!free_drive) {
 		return CDROM_INSERT_NO_DRIVE;
 	}
-	void *old = pending_cdrom_drop.exchange(fh);
-	if (old) {
-		Sys_close(old);
-	}
+	Sys_close(pending_cdrom_drop.exchange(fh));
 	return CDROM_INSERT_OK;
 }
 
@@ -406,10 +403,7 @@ static void insert_pending_cdrom(void)
 
 void CDROMExit(void)
 {
-	void *pending = pending_cdrom_drop.exchange(nullptr);
-	if (pending) {
-		Sys_close(pending);
-	}
+	Sys_close(pending_cdrom_drop.exchange(nullptr));
 	CDROMRemount(); // just to put the handles moved to the remount collection back so they get cleaned up
 
 	drive_vec::iterator info, end = drives.end();

@@ -104,12 +104,8 @@ struct sony_drive_info {
 
 	void close_fh(void)
 	{
-		if (fh) {
-			Sys_close(fh);
-		}
-		if (saved_fh) {
-			Sys_close(saved_fh);
-		}
+		Sys_close(fh);
+		Sys_close(saved_fh);
 		fh = saved_fh = NULL;
 	}
 
@@ -190,10 +186,7 @@ void SonyInit(void)
 
 void SonyExit(void)
 {
-	void *pending = pending_insert.exchange(nullptr);
-	if (pending) {
-		Sys_close(pending);
-	}
+	Sys_close(pending_insert.exchange(nullptr));
 	drive_vec::iterator info, end = drives.end();
 	for (info = drives.begin(); info != end; ++info)
 		info->close_fh();
@@ -266,10 +259,7 @@ int SonyInsertHandle(void *fh)
 	if (!free_drive) {
 		return SONY_INSERT_NO_DRIVE;
 	}
-	void *old = pending_insert.exchange(fh);
-	if (old) {
-		Sys_close(old);
-	}
+	Sys_close(pending_insert.exchange(fh));
 	return SONY_INSERT_OK;
 }
 
