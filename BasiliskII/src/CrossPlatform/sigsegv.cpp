@@ -575,7 +575,6 @@ static sigsegv_address_t get_fault_address(struct sigcontext *scp)
 #endif
 
 #if HAVE_WIN32_EXCEPTIONS
-#define WIN32_LEAN_AND_MEAN /* avoid including junk */
 #include <windows.h>
 #include <winerror.h>
 

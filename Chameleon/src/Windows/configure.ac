@@ -30,8 +30,8 @@ if test -z "$PERL"; then
   AC_MSG_ERROR([perl is required to build Chameleon.])
 fi
 
-dnl C++17 + NOMINMAX required for Dear ImGui launcher and std::filesystem
-CXXFLAGS="$CXXFLAGS -std=gnu++17 -DNOMINMAX"
+dnl C++17 required for Dear ImGui launcher and std::filesystem
+CXXFLAGS="$CXXFLAGS -std=gnu++17"
 
 dnl Standard headers & types
 AC_SYS_LARGEFILE

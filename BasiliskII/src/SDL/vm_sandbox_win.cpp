@@ -1,9 +1,6 @@
 // vm_sandbox_win.cpp - Windows Job Object sandboxing backend
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#ifndef WIN32_LEAN_AND_MEAN
-#  define WIN32_LEAN_AND_MEAN
-#endif
 #include "sysdeps.h"
 
 #include <algorithm>
