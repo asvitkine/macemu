@@ -95,6 +95,16 @@ static const uint8 sound_input_driver[] = {	// .AppleSoundInput driver header
 };
 
 
+// One-shot latch so 'gusd' 1 only runs once during boot (before 'boot' 3)
+// and later ResEdit/installer loads cannot mutate the live machine type.
+static bool gusd_checked = false;
+
+void RsrcPatchesReset(void)
+{
+	gusd_checked = false;
+}
+
+#if EMULATED_PPC
 // Change the value of a Gestalt selector that was registered as a plain value.
 // The table is at [[[ExpandMem + $5c]]], entries of 10 bytes: selector.l,
 // value.l, flags.w (bit 0 set = value, not a function).
@@ -128,6 +138,7 @@ static void set_gestalt_value(uint32 selector, uint32 value)
 		}
 	}
 }
+#endif  // EMULATED_PPC
 
 
 /*
@@ -245,7 +256,9 @@ void CheckLoad(uint32 type, int16 id, uint16 *p, uint32 size)
 			D(bug(" patch 1 applied\n"));
 		}
 
-	} else if (type == FOURCC('g','u','s','d') && id == 1 && NK2Active()) {
+#if EMULATED_PPC
+	} else if (type == FOURCC('g','u','s','d') && id == 1 && !gusd_checked) {
+		gusd_checked = true;
 		D(bug("gusd 1 found\n"));
 		// Machine types this System supports: version.w, date.l, count-1.w, then
 		// (type.w, patch set.w) pairs. Mac OS 9.2 dropped the PowerMac 9500 that
@@ -272,6 +285,7 @@ void CheckLoad(uint32 type, int16 id, uint16 *p, uint32 size)
 				D(bug(" patch 1 applied\n"));
 			}
 		}
+#endif  // EMULATED_PPC
 
 	} else if (type == FOURCC('p','t','c','h') && id == 911 && NK2Active()) {
 		D(bug("ptch 911 found\n"));

@@ -296,6 +296,7 @@ void EmulOp(M68kRegisters *r, uint32 pc, int selector)
 			EtherResetCachedAllocation();
 			NK2Reset();
 			ROMResetMachineType();
+			RsrcPatchesReset();
 			ether_reset();
 			AudioReset();
 			ResetExtFSInstallGuard();
