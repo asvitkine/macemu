@@ -97,6 +97,7 @@ private:
 	bool new_vm_copy_rom_ = true;
 	bool new_vm_create_disk_ = true;
 	int new_vm_disk_mb_ = 512;
+	bool new_vm_disk_sparse_ = false;
 	std::string new_vm_error_;
 
 	// Rename modal state

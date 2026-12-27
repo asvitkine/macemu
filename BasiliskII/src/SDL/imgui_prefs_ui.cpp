@@ -27,9 +27,11 @@
 
 #include "sysdeps.h"
 #include "prefs.h"
+#include "disk_generic.h"
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -216,38 +218,113 @@ std::string MakeRelativeToBundle(const std::string &vmdir, const std::string &ab
 	return rel_str;
 }
 
-bool CreateRawDiskImage(const std::string &path, uint64_t size_mb, std::string *error_out)
+static std::string StripTrailingPathSlashes(std::string p)
 {
-	const uint64_t kMaxMb = static_cast<uint64_t>(std::numeric_limits<std::streamoff>::max()) / (1024ULL * 1024ULL);
-	if (path.empty() || size_mb == 0 || size_mb > kMaxMb) {
+	while (p.size() > 1 && (p.back() == '/' || p.back() == '\\')) {
+#ifdef _WIN32
+		if (p.size() == 3 && p[1] == ':') {
+			break;
+		}
+#endif
+		p.pop_back();
+	}
+	return p;
+}
+
+static bool IsRawDiskExtension(const std::string &ext)
+{
+	return ext == ".dsk" || ext == ".img" || ext == ".hfv" ||
+	       ext == ".hda" || ext == ".hdv" || ext == ".raw" || ext == ".dmg";
+}
+
+static bool IsSparseBundleImage(const std::string &path, uint64_t *size_out = nullptr)
+{
+	std::string clean = StripTrailingPathSlashes(path);
+	std::error_code ec;
+	fs::path p = Utf8ToPath(clean);
+	loff_t total = 0;
+	if (!fs::is_directory(p, ec) || !fs::is_regular_file(p / "token", ec) ||
+	    !disk_sparsebundle_inspect(clean.c_str(), nullptr, &total)) {
+		return false;
+	}
+	if (size_out) {
+		*size_out = static_cast<uint64_t>(total);
+	}
+	return true;
+}
+
+static fs::path UniqueChildPath(const fs::path &dir, const std::string &stem, const char *ext)
+{
+	std::error_code ec;
+	fs::path cand = dir / Utf8ToPath(stem + ext);
+	for (int n = 2; fs::exists(cand, ec) && !ec && n < 1000; ++n) {
+		cand = dir / Utf8ToPath(stem + std::to_string(n) + ext);
+		ec.clear();
+	}
+	return cand;
+}
+
+bool CreateDiskImage(const std::string &path, uint64_t size_mb, bool sparse, std::string *error_out)
+{
+	auto fail = [&](const std::string &msg) {
 		if (error_out) {
-			*error_out = "Invalid disk path or size.";
+			*error_out = msg;
 		}
 		return false;
+	};
+
+	constexpr uint64_t kMaxMb = 1024ULL * 1024ULL; // 1 TB
+	std::string clean = StripTrailingPathSlashes(path);
+	if (clean.empty() || size_mb == 0 || size_mb > kMaxMb) {
+		return fail("Invalid disk path or size.");
+	}
+
+	std::error_code ec;
+	fs::path p = Utf8ToPath(clean);
+	fs::file_status st = fs::symlink_status(p, ec);
+	if (fs::exists(st)) {
+		if (fs::is_directory(st)) {
+			if (!IsSparseBundleImage(clean)) {
+				return fail("Refusing to overwrite a non-sparse-bundle directory.");
+			}
+			std::unique_ptr<disk_generic> probe;
+			if (disk_sparsebundle_factory(clean.c_str(), false, &probe) != disk_generic::DISK_VALID ||
+			    probe->is_read_only()) {
+				return fail("Cannot overwrite sparse bundle (in use or read-only).");
+			}
+			probe.reset();
+			fs::remove_all(p, ec);
+		} else {
+			fs::remove(p, ec);
+		}
+		if (ec) {
+			return fail("Could not overwrite existing item: " + ec.message());
+		}
 	}
 
 	const uint64_t total_bytes = size_mb * 1024ULL * 1024ULL;
-	fs::path p = Utf8ToPath(path);
-	std::ofstream f(p, std::ios::binary | std::ios::trunc);
-	if (!f) {
-		if (error_out) {
-			*error_out = "Could not open file for writing: " + path;
+	if (p.has_parent_path()) {
+		fs::create_directories(p.parent_path(), ec);
+	}
+	if (sparse) {
+		if (!disk_sparsebundle_create(clean.c_str(), static_cast<loff_t>(total_bytes))) {
+			return fail("Could not create sparse bundle at: " + clean);
 		}
-		return false;
+		return true;
 	}
 
+	std::ofstream f(p, std::ios::binary | std::ios::trunc);
+	if (!f) {
+		return fail("Could not open file for writing: " + clean);
+	}
 	f.seekp(static_cast<std::streamoff>(total_bytes - 1), std::ios::beg);
 	char zero = 0;
 	f.write(&zero, 1);
 	f.flush();
 	f.close();
 	if (!f) {
-		std::error_code ec;
 		fs::remove(p, ec);
-		if (error_out) {
-			*error_out = "Failed to size disk image to " + std::to_string(size_mb) + " MB.";
-		}
-		return false;
+		return fail("Failed to size disk image to " + std::to_string(size_mb) + " MB.");
 	}
 	return true;
 }
@@ -1019,7 +1096,7 @@ static std::string StripReadOnlyPrefix(const std::string &entry, bool *is_ro_out
 
 static void AppendDiskIfUnique(PrefsDocument &doc, const std::string &bundle_dir, const std::string &path)
 {
-	std::string rel = MakeRelativeToBundle(bundle_dir, path);
+	std::string rel = MakeRelativeToBundle(bundle_dir, StripTrailingPathSlashes(path));
 	auto list = doc.GetStrings("disk");
 	for (const auto &existing : list) {
 		if (StripReadOnlyPrefix(existing) == rel) {
@@ -1035,25 +1112,26 @@ bool AttachDroppedMediaToPrefs(PrefsDocument &doc,
                                const std::string &path,
                                std::string *status_out)
 {
+	std::string clean = StripTrailingPathSlashes(path);
 	std::error_code ec;
-	fs::path p = Utf8ToPath(path);
-	if (!fs::is_regular_file(p, ec)) {
+	fs::path p = Utf8ToPath(clean);
+	const bool is_sparse = IsSparseBundleImage(clean);
+	if (!is_sparse && !fs::is_regular_file(p, ec)) {
 		return false;
 	}
 
 	std::string ext = ToLowerAscii(p.extension().u8string());
 	std::string name_lc = ToLowerAscii(p.filename().u8string());
-	std::string rel = MakeRelativeToBundle(bundle_dir, path);
+	std::string rel = MakeRelativeToBundle(bundle_dir, clean);
 
-	const bool is_disk = (ext == ".dsk" || ext == ".img" || ext == ".hfv" ||
-	                      ext == ".hda" || ext == ".hdv" || ext == ".raw" || ext == ".dmg");
-	const bool is_cdrom = (ext == ".iso" || ext == ".toast" || ext == ".cdr" || ext == ".cue");
-	const bool is_rom = (ext == ".rom" || name_lc == "rom" || name_lc == "mac os rom" ||
+	const bool is_disk = is_sparse || IsRawDiskExtension(ext);
+	const bool is_cdrom = !is_sparse && (ext == ".iso" || ext == ".toast" || ext == ".cdr" || ext == ".cue");
+	const bool is_rom = !is_sparse && (ext == ".rom" || name_lc == "rom" || name_lc == "mac os rom" ||
 	                     name_lc == "macos rom" || name_lc == "newworld86.rom");
 
 	if (is_disk) {
 		const size_t before = doc.GetStrings("disk").size();
-		AppendDiskIfUnique(doc, bundle_dir, path);
+		AppendDiskIfUnique(doc, bundle_dir, clean);
 		if (status_out && doc.GetStrings("disk").size() != before) {
 			*status_out = "Attached disk: " + rel;
 		}
@@ -1083,10 +1161,12 @@ bool AttachDroppedMediaToPrefs(PrefsDocument &doc,
 static bool CopyFileIntoBundle(const std::string &bundle_dir, const std::string &src_path,
                                std::string &out_rel_name, std::string &out_err)
 {
+	std::string clean = StripTrailingPathSlashes(src_path);
 	std::error_code ec;
-	fs::path src = Utf8ToPath(src_path);
-	if (!fs::is_regular_file(src, ec)) {
-		out_err = "Source file not found: " + src_path;
+	fs::path src = Utf8ToPath(clean);
+	const bool is_sparse = IsSparseBundleImage(clean);
+	if (!is_sparse && !fs::is_regular_file(src, ec)) {
+		out_err = "Source file not found: " + clean;
 		return false;
 	}
 	fs::path dst = Utf8ToPath(bundle_dir) / src.filename();
@@ -1094,7 +1174,15 @@ static bool CopyFileIntoBundle(const std::string &bundle_dir, const std::string 
 		out_err = "File already exists in bundle: " + dst.filename().u8string();
 		return false;
 	}
-	fs::copy_file(src, dst, fs::copy_options::none, ec);
+	if (is_sparse) {
+		fs::copy(src, dst, fs::copy_options::recursive, ec);
+		if (ec) {
+			std::error_code rm_ec;
+			fs::remove_all(dst, rm_ec);
+		}
+	} else {
+		fs::copy_file(src, dst, fs::copy_options::none, ec);
+	}
 	if (ec) {
 		out_err = "Copy failed: " + ec.message();
 		return false;
@@ -1138,7 +1226,68 @@ static std::string FormatScreenPref(bool fullscreen, int w, int h)
 // ImGuiPrefsPanel
 // ============================================================================
 
+struct ImGuiPrefsPanel::ConvertSession {
+	bool open_modal = true;
+	std::string orig_entry;
+	std::string dst_path;
+	bool delete_original = false;
+	uint64_t bytes_done = 0;
+	uint64_t bytes_total = 0;
+	std::ifstream in;
+	std::unique_ptr<disk_generic> dst_disk;
+	std::vector<char> buf;
+	std::string error;
+
+	~ConvertSession() { ResetIO(dst_disk != nullptr); }
+
+	void ResetIO(bool remove_partial) {
+		dst_disk.reset();
+		if (in.is_open()) {
+			in.close();
+		}
+		buf.clear();
+		buf.shrink_to_fit();
+		if (remove_partial && !dst_path.empty()) {
+			std::error_code ec;
+			fs::remove_all(Utf8ToPath(dst_path), ec);
+		}
+	}
+};
+
 ImGuiPrefsPanel::ImGuiPrefsPanel() = default;
+ImGuiPrefsPanel::~ImGuiPrefsPanel() = default;
+
+void ImGuiPrefsPanel::CompactSparseBundle(const std::string &resolved)
+{
+	loff_t before = 0, after = 0;
+	int rc = disk_sparsebundle_compact(resolved.c_str(), &before, &after);
+	if (rc == 0) {
+		SetFeedback("Compacted " + Utf8ToPath(resolved).filename().u8string() + " (" +
+		            FormatByteSize(static_cast<uint64_t>(before)) + " -> " +
+		            FormatByteSize(static_cast<uint64_t>(after)) + ").", false, 6.0);
+	} else {
+		SetFeedback(rc == 1 ? "Cannot compact: sparse bundle is currently in use."
+		                    : "Failed to compact sparse bundle.", true, 6.0);
+	}
+}
+
+void ImGuiPrefsPanel::OpenConvertDiskModal(const std::string &disk_entry,
+                                           const std::string &resolved,
+                                           uint64_t fsize)
+{
+	convert_ = std::make_unique<ConvertSession>();
+	convert_->orig_entry = disk_entry;
+	convert_->bytes_total = fsize;
+	fs::path p = Utf8ToPath(resolved);
+	convert_->dst_path = UniqueChildPath(p.parent_path(), p.stem().u8string(), ".sparsebundle").u8string();
+}
+
+void ImGuiPrefsPanel::SetFeedback(std::string msg, bool is_error, double duration_secs)
+{
+	copy_feedback_ = std::move(msg);
+	copy_feedback_is_error_ = is_error;
+	copy_feedback_until_ = ImGui::GetTime() + duration_secs;
+}
 
 bool ImGuiPrefsPanel::TryCopyIntoBundle(const std::string &bundle_dir,
                                         const std::string &resolved_src,
@@ -1146,9 +1295,7 @@ bool ImGuiPrefsPanel::TryCopyIntoBundle(const std::string &bundle_dir,
 {
 	std::string err;
 	bool ok = CopyFileIntoBundle(bundle_dir, resolved_src, out_rel, err);
-	copy_feedback_ = ok ? ("Copied " + out_rel + " into bundle.") : err;
-	copy_feedback_is_error_ = !ok;
-	copy_feedback_until_ = ImGui::GetTime() + 4.0;
+	SetFeedback(ok ? ("Copied " + out_rel + " into bundle.") : err, !ok);
 	return ok;
 }
 
@@ -1170,7 +1317,9 @@ void ImGuiPrefsPanel::ResetTransientState()
 	open_create_disk_modal_ = false;
 	new_disk_path_.clear();
 	new_disk_overwrite_ = false;
+	new_disk_sparse_ = false;
 	create_disk_error_.clear();
+	convert_.reset();
 	copy_feedback_.clear();
 	copy_feedback_is_error_ = false;
 	copy_feedback_until_ = 0.0;
@@ -1234,6 +1383,7 @@ void ImGuiPrefsPanel::Draw(const std::shared_ptr<PrefsDocument> &doc,
 	ImGui::EndChild();
 
 	DrawCreateDiskModal(ctx);
+	DrawConvertDiskModal(ctx);
 }
 
 void ImGuiPrefsPanel::DrawSidebar(const DrawContext &ctx)
@@ -1381,17 +1531,21 @@ void ImGuiPrefsPanel::DrawVolumesTab(const DrawContext &ctx)
 
 			bool read_only = false;
 			std::string display_path = StripReadOnlyPrefix(disks[i], &read_only);
-			std::string resolved = ResolvePathInBundle(ctx.bundle_dir, display_path);
+			std::string resolved = StripTrailingPathSlashes(ResolvePathInBundle(ctx.bundle_dir, display_path));
 			std::error_code ec;
 			fs::path resolved_path = Utf8ToPath(resolved);
 			const bool exists = fs::exists(resolved_path, ec);
+			const bool is_reg_file = exists && fs::is_regular_file(resolved_path, ec);
+			bool is_sparse = false;
 			uint64_t fsize = 0;
-			if (exists && fs::is_regular_file(resolved_path, ec)) {
+			if (is_reg_file) {
 				ec.clear();
 				uint64_t sz = fs::file_size(resolved_path, ec);
 				if (!ec) {
 					fsize = sz;
 				}
+			} else if (exists) {
+				is_sparse = IsSparseBundleImage(resolved, &fsize);
 			}
 
 			ImGui::TableSetColumnIndex(0);
@@ -1419,6 +1573,14 @@ void ImGuiPrefsPanel::DrawVolumesTab(const DrawContext &ctx)
 				if (ImGui::MenuItem(kRevealInFileManagerLabel, nullptr, false, exists)) {
 					RevealInFileManager(resolved);
 				}
+				if (!ctx.callbacks.read_only && (is_sparse || (is_reg_file && fsize > 0))) {
+					ImGui::Separator();
+					if (is_sparse && ImGui::MenuItem("Compact Sparse Bundle")) {
+						CompactSparseBundle(resolved);
+					} else if (!is_sparse && ImGui::MenuItem("Convert to Sparse Bundle...")) {
+						OpenConvertDiskModal(disks[i], resolved, fsize);
+					}
+				}
 				ImGui::EndPopup();
 			}
 
@@ -1428,6 +1590,10 @@ void ImGuiPrefsPanel::DrawVolumesTab(const DrawContext &ctx)
 				ImGui::TextColored(ColorError(), "Missing");
 			} else if (fsize > 0) {
 				ImGui::TextDisabled("%s", FormatByteSize(fsize).c_str());
+				if (is_sparse && ImGui::BeginItemTooltip()) {
+					ImGui::Text("Sparse Bundle (max %s)", FormatByteSize(fsize).c_str());
+					ImGui::EndTooltip();
+				}
 			} else {
 				ImGui::TextDisabled("--");
 			}
@@ -1474,32 +1640,54 @@ void ImGuiPrefsPanel::DrawVolumesTab(const DrawContext &ctx)
 		}
 	}
 
-	if (ImGui::Button("Add Volume...")) {
+	auto pick_disk = [&](bool folder) {
 		std::string bundle_dir = ctx.bundle_dir;
 		auto can_mutate = ctx.can_mutate;
-		ctx.dialogs.OpenFile(
-			ctx.native_window,
-			ctx.bundle_dir,
-			{{"Mac Disk Images", "dsk;img;hfv;hda;hdv;raw;toast;iso;dmg;cdr"}, {"All Files", "*"}},
-			[weak_doc, can_mutate, bundle_dir](const std::string &path) {
-				if (!can_mutate || !can_mutate()) {
-					return;
-				}
-				if (auto d = weak_doc.lock()) {
-					AppendDiskIfUnique(*d, bundle_dir, path);
-				}
-			});
+		auto on_pick = [this, weak_doc, can_mutate, bundle_dir, folder](const std::string &path) {
+			if (!can_mutate()) {
+				return;
+			}
+			if (folder && !IsSparseBundleImage(path)) {
+				SetFeedback("Selected folder is not a valid sparse bundle.", true);
+				return;
+			}
+			if (auto d = weak_doc.lock()) {
+				AppendDiskIfUnique(*d, bundle_dir, path);
+			}
+		};
+		if (folder) {
+			ctx.dialogs.OpenFolder(ctx.native_window, ctx.bundle_dir, std::move(on_pick));
+		} else {
+			ctx.dialogs.OpenFile(
+				ctx.native_window, ctx.bundle_dir,
+				{{"Mac Disk Images", "dsk;img;hfv;hda;hdv;raw;toast;iso;dmg;cdr;sparsebundle"}, {"All Files", "*"}},
+				std::move(on_pick));
+		}
+	};
+#ifdef __APPLE__
+	if (ImGui::Button("Add Volume...")) {
+		pick_disk(false);
 	}
+#else
+	if (ImGui::Button("Add Volume...")) {
+		ImGui::OpenPopup("##AddVolumePopup");
+	}
+	if (ImGui::BeginPopup("##AddVolumePopup")) {
+		if (ImGui::MenuItem("Add Disk Image...")) {
+			pick_disk(false);
+		}
+		if (ImGui::MenuItem("Add Sparse Bundle Folder...")) {
+			pick_disk(true);
+		}
+		ImGui::EndPopup();
+	}
+#endif
 	ImGui::SameLine();
 	if (ImGui::Button("Create...")) {
 		new_disk_size_mb_ = (ctx.arch == VmArch::M68k) ? 128 : 512;
-		// Pick a non-colliding default disk name inside bundle_dir
+		new_disk_sparse_ = false;
 		fs::path base_dir = ctx.bundle_dir.empty() ? fs::path(".") : Utf8ToPath(ctx.bundle_dir);
-		fs::path candidate = base_dir / "MacOS.dsk";
-		std::error_code ec;
-		for (int n = 2; fs::exists(candidate, ec) && n < 100; ++n) {
-			candidate = base_dir / ("MacOS" + std::to_string(n) + ".dsk");
-		}
+		fs::path candidate = UniqueChildPath(base_dir, "MacOS", ".dsk");
 		new_disk_path_ = ctx.bundle_dir.empty() ? candidate.filename().u8string() : candidate.u8string();
 		new_disk_overwrite_ = false;
 		create_disk_error_.clear();
@@ -2388,102 +2576,273 @@ void ImGuiPrefsPanel::DrawJitMiscTab(const DrawContext &ctx)
 	}
 }
 
-void ImGuiPrefsPanel::DrawCreateDiskModal(const DrawContext &ctx)
+static std::string SwapDiskExtension(const std::string &path, bool to_sparse)
 {
-	if (ctx.callbacks.read_only) {
-		open_create_disk_modal_ = false;
-		if (ImGui::BeginPopupModal("Create Disk Image", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+	std::string clean = StripTrailingPathSlashes(path);
+	if (clean.empty()) {
+		return clean;
+	}
+	fs::path p = Utf8ToPath(clean);
+	std::string ext = ToLowerAscii(p.extension().u8string());
+	if (to_sparse && ext != ".sparsebundle") {
+		return IsRawDiskExtension(ext)
+			? p.replace_extension(".sparsebundle").u8string()
+			: clean + ".sparsebundle";
+	}
+	if (!to_sparse && ext == ".sparsebundle") {
+		return p.replace_extension(".dsk").u8string();
+	}
+	return clean;
+}
+
+static bool BeginPrefsModal(const char *id, bool &open_flag, bool read_only, float width_px)
+{
+	if (read_only) {
+		open_flag = false;
+		if (ImGui::BeginPopupModal(id, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
 			ImGui::CloseCurrentPopup();
 			ImGui::EndPopup();
 		}
+		return false;
+	}
+	if (open_flag) {
+		ImGui::OpenPopup(id);
+		open_flag = false;
+	}
+	const float ui_s = ImGui::GetFontSize() / 15.0f;
+	ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+	ImGui::SetNextWindowSize(ImVec2(width_px * ui_s, 0.0f), ImGuiCond_Appearing);
+	return ImGui::BeginPopupModal(id, nullptr, ImGuiWindowFlags_AlwaysAutoResize);
+}
+
+static void DrawModalError(const std::string &err)
+{
+	if (!err.empty()) {
+		ImGui::Spacing();
+		ImGui::PushStyleColor(ImGuiCol_Text, ColorError());
+		ImGui::TextWrapped("%s", err.c_str());
+		ImGui::PopStyleColor();
+	}
+}
+
+void ImGuiPrefsPanel::DrawCreateDiskModal(const DrawContext &ctx)
+{
+	if (!BeginPrefsModal("Create Disk Image", open_create_disk_modal_, ctx.callbacks.read_only, 480.0f)) {
 		return;
 	}
+	const float ui_s = ImGui::GetFontSize() / 15.0f;
 
-	if (open_create_disk_modal_) {
-		ImGui::OpenPopup("Create Disk Image");
-		open_create_disk_modal_ = false;
+	ImGui::TextUnformatted("Create a blank disk image and attach it to this VM.");
+	ImGui::Spacing();
+	ImGui::TextUnformatted("Format:");
+	ImGui::SameLine();
+	bool prev_sparse = new_disk_sparse_;
+	if (ImGui::RadioButton("Fixed Size (.dsk)", !new_disk_sparse_)) {
+		new_disk_sparse_ = false;
+	}
+	ImGui::SameLine();
+	if (ImGui::RadioButton("Sparse Bundle (.sparsebundle)", new_disk_sparse_)) {
+		new_disk_sparse_ = true;
+	}
+	if (new_disk_sparse_ != prev_sparse) {
+		new_disk_path_ = SwapDiskExtension(new_disk_path_, new_disk_sparse_);
+		new_disk_overwrite_ = false;
+		create_disk_error_.clear();
+	}
+	HelpMarker("Sparse bundles grow on demand and only use host disk space for written data.");
+	ImGui::Spacing();
+
+	ImGui::TextUnformatted("File Path");
+	ImGui::SetNextItemWidth(-104.0f * ui_s);
+	if (ImGui::InputText("##new_disk_path", &new_disk_path_)) {
+		new_disk_overwrite_ = false;
+		create_disk_error_.clear();
+	}
+	ImGui::SameLine();
+	if (ImGui::Button("Choose...", ImVec2(-1.0f, 0.0f))) {
+		auto can_mutate = ctx.can_mutate;
+		const bool want_sparse = new_disk_sparse_;
+		std::vector<NativeFileFilter> filters = want_sparse
+			? std::vector<NativeFileFilter>{{"Sparse Bundle", "sparsebundle"}, {"All Files", "*"}}
+			: std::vector<NativeFileFilter>{{"Mac Disk Image", "dsk;img;hfv"}, {"All Files", "*"}};
+		ctx.dialogs.SaveFile(
+			ctx.native_window,
+			ResolveAbsoluteDialogPath(ctx.bundle_dir, new_disk_path_),
+			filters,
+			[this, can_mutate, want_sparse](const std::string &path) {
+				if (!can_mutate()) {
+					return;
+				}
+				new_disk_path_ = want_sparse ? SwapDiskExtension(path, true) : path;
+				new_disk_overwrite_ = false;
+				create_disk_error_.clear();
+			});
 	}
 
-	const float ui_s = ImGui::GetFontSize() / 15.0f;
-	ImVec2 center = ImGui::GetMainViewport()->GetCenter();
-	ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-	ImGui::SetNextWindowSize(ImVec2(480.0f * ui_s, 0.0f), ImGuiCond_Appearing);
+	ImGui::SetNextItemWidth(160.0f);
+	ImGui::InputInt("Size (MB)", &new_disk_size_mb_, 64, 256);
+	new_disk_size_mb_ = std::clamp(new_disk_size_mb_, 1, 32768);
 
-	if (ImGui::BeginPopupModal("Create Disk Image", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-		ImGui::TextUnformatted("Create a blank raw disk image and attach it to this VM.");
+	static const int kSizePresets[] = {64, 128, 256, 512, 1024, 2048};
+	if (int mb = DrawMbPresetButtons(kSizePresets, 6)) {
+		new_disk_size_mb_ = mb;
+	}
+
+	std::string resolved_preview = StripTrailingPathSlashes(ResolvePathInBundle(ctx.bundle_dir, new_disk_path_));
+	std::error_code ec_preview;
+	if (!resolved_preview.empty() && fs::exists(Utf8ToPath(resolved_preview), ec_preview)) {
 		ImGui::Spacing();
+		ImGui::TextColored(ColorWarning(), "An item already exists at this path.");
+		ImGui::Checkbox("Overwrite existing item", &new_disk_overwrite_);
+	}
 
-		ImGui::TextUnformatted("File Path");
-		ImGui::SetNextItemWidth(-104.0f * ui_s);
-		if (ImGui::InputText("##new_disk_path", &new_disk_path_)) {
-			new_disk_overwrite_ = false;
-			create_disk_error_.clear();
-		}
-		ImGui::SameLine();
-		if (ImGui::Button("Choose...", ImVec2(-1.0f, 0.0f))) {
-			auto can_mutate = ctx.can_mutate;
-			ctx.dialogs.SaveFile(
-				ctx.native_window,
-				ResolveAbsoluteDialogPath(ctx.bundle_dir, new_disk_path_),
-				{{"Mac Disk Image", "dsk;img;hfv"}, {"All Files", "*"}},
-				[this, can_mutate](const std::string &path) {
-					if (!can_mutate || !can_mutate()) {
-						return;
-					}
-					new_disk_path_ = path;
-					new_disk_overwrite_ = false;
-					create_disk_error_.clear();
-				});
-		}
+	DrawModalError(create_disk_error_);
 
-		ImGui::SetNextItemWidth(160.0f);
-		ImGui::InputInt("Size (MB)", &new_disk_size_mb_, 64, 256);
-		new_disk_size_mb_ = std::clamp(new_disk_size_mb_, 1, 32768);
+	ImGui::Spacing();
+	ImGui::Separator();
+	ImGui::Spacing();
 
-		static const int kSizePresets[] = {64, 128, 256, 512, 1024, 2048};
-		if (int mb = DrawMbPresetButtons(kSizePresets, 6)) {
-			new_disk_size_mb_ = mb;
-		}
-
-		std::string resolved_preview = ResolvePathInBundle(ctx.bundle_dir, new_disk_path_);
-		std::error_code ec_preview;
-		if (!resolved_preview.empty() && fs::exists(Utf8ToPath(resolved_preview), ec_preview)) {
-			ImGui::Spacing();
-			ImGui::TextColored(ColorWarning(), "A file already exists at this path.");
-			ImGui::Checkbox("Overwrite existing file", &new_disk_overwrite_);
-		}
-
-		if (!create_disk_error_.empty()) {
-			ImGui::Spacing();
-			ImGui::PushStyleColor(ImGuiCol_Text, ColorError());
-			ImGui::TextWrapped("%s", create_disk_error_.c_str());
-			ImGui::PopStyleColor();
-		}
-
-		ImGui::Spacing();
-		ImGui::Separator();
-		ImGui::Spacing();
-
-		if (ImGui::Button("Create & Attach", ImVec2(140.0f * ui_s, 0.0f))) {
-			std::string resolved = ResolvePathInBundle(ctx.bundle_dir, new_disk_path_);
-			std::error_code ec;
-			if (fs::exists(Utf8ToPath(resolved), ec) && !new_disk_overwrite_) {
-				create_disk_error_ = "File already exists. Choose a new name or check 'Overwrite existing file'.";
+	if (ImGui::Button("Create & Attach", ImVec2(140.0f * ui_s, 0.0f))) {
+		std::string resolved = StripTrailingPathSlashes(ResolvePathInBundle(ctx.bundle_dir, new_disk_path_));
+		std::error_code ec;
+		if (fs::exists(Utf8ToPath(resolved), ec) && !new_disk_overwrite_) {
+			create_disk_error_ = "Item already exists. Choose a new name or check 'Overwrite existing item'.";
+		} else {
+			std::string err;
+			if (CreateDiskImage(resolved, static_cast<uint64_t>(new_disk_size_mb_), new_disk_sparse_, &err)) {
+				AppendDiskIfUnique(*ctx.doc, ctx.bundle_dir, resolved);
+				ImGui::CloseCurrentPopup();
 			} else {
-				std::string err;
-				if (CreateRawDiskImage(resolved, static_cast<uint64_t>(new_disk_size_mb_), &err)) {
-					AppendDiskIfUnique(*ctx.doc, ctx.bundle_dir, resolved);
-					ImGui::CloseCurrentPopup();
-				} else {
-					create_disk_error_ = err;
+				create_disk_error_ = err;
+			}
+		}
+	}
+	ImGui::SameLine();
+	if (ImGui::Button("Cancel", ImVec2(90.0f * ui_s, 0.0f))) {
+		ImGui::CloseCurrentPopup();
+	}
+
+	ImGui::EndPopup();
+}
+
+void ImGuiPrefsPanel::DrawConvertDiskModal(const DrawContext &ctx)
+{
+	if (!convert_) {
+		return;
+	}
+	if (!BeginPrefsModal("Convert to Sparse Bundle", convert_->open_modal, ctx.callbacks.read_only, 460.0f)) {
+		convert_.reset();
+		return;
+	}
+	const float ui_s = ImGui::GetFontSize() / 15.0f;
+	bool orig_ro = false;
+	std::string src_path = StripTrailingPathSlashes(
+		ResolvePathInBundle(ctx.bundle_dir, StripReadOnlyPrefix(convert_->orig_entry, &orig_ro)));
+
+	// Frame-sliced conversion: process 4 MB chunks for up to ~25 ms per frame
+	if (convert_->dst_disk) {
+		constexpr size_t kChunkBytes = 4u * 1024u * 1024u;
+		if (convert_->buf.size() != kChunkBytes) {
+			convert_->buf.resize(kChunkBytes);
+		}
+		auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(25);
+		while (convert_->bytes_done < convert_->bytes_total) {
+			size_t want = static_cast<size_t>(std::min<uint64_t>(kChunkBytes, convert_->bytes_total - convert_->bytes_done));
+			convert_->in.read(convert_->buf.data(), static_cast<std::streamsize>(want));
+			size_t got = static_cast<size_t>(convert_->in.gcount());
+			if (convert_->in.bad() || got != want ||
+			    convert_->dst_disk->write(convert_->buf.data(), static_cast<loff_t>(convert_->bytes_done), got) != got) {
+				convert_->ResetIO(/*remove_partial=*/true);
+				convert_->error = "I/O error while converting disk image.";
+				break;
+			}
+			convert_->bytes_done += got;
+			if (std::chrono::steady_clock::now() >= deadline) {
+				break;
+			}
+		}
+
+		if (convert_->dst_disk && convert_->bytes_done >= convert_->bytes_total) {
+			convert_->ResetIO(/*remove_partial=*/false);
+			auto disks = ctx.doc->GetStrings("disk");
+			auto it = std::find(disks.begin(), disks.end(), convert_->orig_entry);
+			bool replaced = false;
+			if (it != disks.end()) {
+				std::string rel = MakeRelativeToBundle(ctx.bundle_dir, convert_->dst_path);
+				*it = orig_ro ? ("*" + rel) : rel;
+				ctx.doc->SetStrings("disk", disks);
+				replaced = true;
+			}
+			std::string note;
+			if (convert_->delete_original && replaced) {
+				std::error_code rm_ec;
+				fs::remove(Utf8ToPath(src_path), rm_ec);
+				if (rm_ec) {
+					note = " (could not delete original: " + rm_ec.message() + ")";
 				}
+			}
+			SetFeedback("Converted to " + Utf8ToPath(convert_->dst_path).filename().u8string() + "." + note,
+			            !note.empty(), 6.0);
+			convert_.reset();
+			ImGui::CloseCurrentPopup();
+			ImGui::EndPopup();
+			return;
+		}
+	}
+
+	const bool running = (convert_->dst_disk != nullptr);
+	std::string src_name = Utf8ToPath(src_path).filename().u8string();
+	std::string dst_name = Utf8ToPath(convert_->dst_path).filename().u8string();
+	ImGui::TextWrapped("Convert %s (%s) to %s?",
+	                   src_name.c_str(), FormatByteSize(convert_->bytes_total).c_str(), dst_name.c_str());
+	ImGui::Spacing();
+
+	ImGui::BeginDisabled(running);
+	ImGui::Checkbox("Delete original image after conversion", &convert_->delete_original);
+	ImGui::EndDisabled();
+
+	if (running) {
+		ImGui::Spacing();
+		float frac = (convert_->bytes_total > 0)
+			? static_cast<float>(static_cast<double>(convert_->bytes_done) / static_cast<double>(convert_->bytes_total))
+			: 0.0f;
+		std::string overlay = FormatByteSize(convert_->bytes_done) + " / " + FormatByteSize(convert_->bytes_total);
+		ImGui::ProgressBar(std::clamp(frac, 0.0f, 1.0f), ImVec2(-1.0f, 0.0f), overlay.c_str());
+	}
+
+	DrawModalError(convert_->error);
+
+	ImGui::Spacing();
+	ImGui::Separator();
+	ImGui::Spacing();
+
+	if (!running) {
+		if (ImGui::Button("Convert", ImVec2(110.0f * ui_s, 0.0f))) {
+			auto fail = [&](const char *msg, bool rm_dst) {
+				convert_->ResetIO(rm_dst);
+				convert_->error = msg;
+			};
+			convert_->error.clear();
+			std::error_code ec_dst;
+			if (fs::exists(Utf8ToPath(convert_->dst_path), ec_dst)) {
+				fail("Destination already exists.", false);
+			} else if (convert_->in.open(Utf8ToPath(src_path), std::ios::binary), !convert_->in) {
+				fail("Could not open source disk image.", false);
+			} else if (!disk_sparsebundle_create(convert_->dst_path.c_str(), static_cast<loff_t>(convert_->bytes_total))) {
+				fail("Could not create destination sparse bundle.", false);
+			} else if (disk_sparsebundle_factory(convert_->dst_path.c_str(), false, &convert_->dst_disk) != disk_generic::DISK_VALID ||
+			           convert_->dst_disk->is_read_only()) {
+				fail("Could not open destination sparse bundle for writing.", true);
+			} else {
+				convert_->bytes_done = 0;
 			}
 		}
 		ImGui::SameLine();
-		if (ImGui::Button("Cancel", ImVec2(90.0f * ui_s, 0.0f))) {
-			ImGui::CloseCurrentPopup();
-		}
-
-		ImGui::EndPopup();
 	}
+	if (ImGui::Button("Cancel", ImVec2(90.0f * ui_s, 0.0f))) {
+		convert_.reset();
+		ImGui::CloseCurrentPopup();
+	}
+
+	ImGui::EndPopup();
 }
