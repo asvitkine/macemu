@@ -246,6 +246,11 @@ void SavePrefs(void)
 	}
 }
 
+void SavePrefsItem(const char *name)
+{
+	UpdatePrefsFileItem(prefs_name.c_str(), name);
+}
+
 
 #else	// __linux__
 
@@ -311,6 +316,11 @@ void SavePrefs(void)
 		SavePrefsToStream(f);
 		fclose(f);
 	}
+}
+
+void SavePrefsItem(const char *name)
+{
+	UpdatePrefsFileItem(prefs_path.c_str(), name);
 }
 
 

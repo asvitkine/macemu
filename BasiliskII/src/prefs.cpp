@@ -23,6 +23,8 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <ctype.h>
+#include <string>
+#include <vector>
 
 #include "sysdeps.h"
 #include "sys.h"
@@ -495,4 +497,67 @@ void SavePrefsToStream(FILE *f)
 {
 	write_prefs(f, common_prefs_items);
 	write_prefs(f, platform_prefs_items);
+}
+
+
+/*
+ *  Write the current value of one prefs item into the prefs file at path and
+ *  leave the rest of the file as it is (SavePrefs() would also write what the
+ *  emulator itself changed at run time, like detected devices)
+ */
+
+void UpdatePrefsFileItem(const char *path, const char *name)
+{
+	const prefs_desc *d = find_prefs_desc(name);
+	if (d == NULL || path == NULL || path[0] == 0)
+		return;
+	char single[1] = {0};
+	prefs_desc item[2] = {*d, {NULL, TYPE_ANY, false, NULL}};
+
+	// Read the file, as lines
+	std::vector<std::string> lines;
+	FILE *f = fopen(path, "r");
+	if (f) {
+		char buf[512];
+		std::string line;
+		while (fgets(buf, sizeof(buf), f)) {
+			line += buf;
+			if (line[line.size() - 1] == '\n') {
+				lines.push_back(line);
+				line.clear();
+			}
+		}
+		if (!line.empty())
+			lines.push_back(line + "\n");
+		fclose(f);
+	}
+
+	// The item's new lines go where its first old line was
+	size_t len = strlen(name);
+	std::vector<std::string> out;
+	bool written = false;
+	for (size_t i = 0; i < lines.size(); i++) {
+		const std::string &l = lines[i];
+		bool match = l.compare(0, len, name) == 0 && (l.size() == len || l[len] == ' ' || l[len] == '\t' || l[len] == '\n' || l[len] == '\r');
+		if (!match) {
+			out.push_back(l);
+			continue;
+		}
+		if (!written) {
+			out.push_back(std::string(single));	// placeholder
+			written = true;
+		}
+	}
+	if (!written)
+		out.push_back(std::string(single));
+
+	if ((f = fopen(path, "w")) == NULL)
+		return;
+	for (size_t i = 0; i < out.size(); i++) {
+		if (out[i].empty())
+			write_prefs(f, item);
+		else
+			fputs(out[i].c_str(), f);
+	}
+	fclose(f);
 }

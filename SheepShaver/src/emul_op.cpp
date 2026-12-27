@@ -33,6 +33,7 @@
 #include "disk.h"
 #include "cdrom.h"
 #include "scsi.h"
+#include "scsi_sim.h"
 #include "video.h"
 #include "audio.h"
 #include "ether.h"
@@ -379,6 +380,11 @@ void EmulOp(M68kRegisters *r, uint32 pc, int selector)
 		case OP_SCSI_DISPATCH: {	// SCSIDispatch() replacement
 			uint32 ret = ReadMacInt32(r->a[7]);
 			uint16 sel = ReadMacInt16(r->a[7] + 4);
+			if (sel > 14 && ScsiSimOldDispatch(sel)) {
+				// Not an old call: on to the SCSI Manager 4.3
+				r->a[0] = ScsiSimOldDispatch(sel);
+				break;
+			}
 			r->a[7] += 6;
 //			D(bug("SCSIDispatch(%d)\n", sel));
 			int stack;
@@ -439,6 +445,29 @@ void EmulOp(M68kRegisters *r, uint32 pc, int selector)
 			r->a[7] += stack;
 			break;
 		}
+
+		case OP_SCSI_SIM_REGISTER: {	// end of InitSCSIMgr: register our SIM
+			uint32 d0 = r->d[0];
+			ScsiSimRegister();
+			r->d[0] = d0;
+			break;
+		}
+
+		case OP_SCSI_SIM_INIT:		// SIMinit(SIMinitInfo *)
+			r->d[0] = (uint32)(int32)ScsiSimInitProc(ReadMacInt32(r->a[7] + 4));
+			break;
+
+		case OP_SCSI_SIM_ACTION: {	// SIMaction(pb, statics): D0 = pb, A0 = MakeCallback or 0
+			uint32 pb = ReadMacInt32(r->a[7] + 4);
+			r->a[0] = ScsiSimAction(pb, ReadMacInt32(r->a[7] + 8));
+			r->d[0] = pb;
+			break;
+		}
+
+		case OP_SCSI_SIM_BOOT:		// after the startup search loaded the SCSI drivers
+			r->a[7] += 8;			// (replaces addq.w #8,a7 after the call)
+			ScsiSimBootOrder();
+			break;
 
 		case OP_SCSI_ATOMIC:		// SCSIAtomic() replacement
 			D(bug("SCSIAtomic\n"));

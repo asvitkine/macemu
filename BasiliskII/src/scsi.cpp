@@ -32,6 +32,9 @@
 #include "main.h"
 #include "user_strings.h"
 #include "scsi.h"
+#ifdef SHEEPSHAVER
+#include "scsi_sim.h"
+#endif
 
 #define DEBUG 0
 #include "debug.h"
@@ -81,6 +84,13 @@ static int sg_index;					// Index of first unused entry in S/G table
 static uint8 *sg_ptr[SG_TABLE_SIZE];	// Scatter/gather table data pointer (host address space)
 static uint32 sg_len[SG_TABLE_SIZE];	// Scatter/gather table data length
 static uint32 sg_total_length;			// Total data length
+
+#ifdef SHEEPSHAVER
+// With the emulated SCSI bus (scsi_sim.cpp), commands go to its devices
+static uint8 cmd_buf[12];				// Command of the active target
+static int cmd_len;
+static int cmd_lun;
+#endif
 
 
 /*
@@ -214,7 +224,12 @@ int16 SCSISelect(int id)
 
 	// Target present?
 	target_id = id;
-	if (!scsi_is_target_present(target_id)) {
+#ifdef SHEEPSHAVER
+	bool present = ScsiSimActive() ? ScsiSimTargetPresent(target_id) : scsi_is_target_present(target_id);
+#else
+	bool present = scsi_is_target_present(target_id);
+#endif
+	if (!present) {
 		phase = PH_FREE;
 		fake_status = 0x0000;	// Bus free
 		return scCommErr;
@@ -255,6 +270,17 @@ int16 SCSICmd(int cmd_length, uint8 *cmd)
 	// Commdn length valid?
 	if (cmd_length != 6 && cmd_length != 10 && cmd_length != 12)
 		return scBadParmsErr;
+
+#ifdef SHEEPSHAVER
+	if (ScsiSimActive()) {
+		memcpy(cmd_buf, cmd, cmd_length);
+		cmd_len = cmd_length;
+		cmd_lun = (cmd[1] >> 5) & 7;
+		phase = PH_TRANSFER;
+		fake_status = 0x006e;	// Target selected, data phase
+		return 0;
+	}
+#endif
 
 	// Set command, extract LUN
 	scsi_set_cmd(cmd_length, cmd);
@@ -316,7 +342,12 @@ int16 SCSIComplete(uint32 timeout, uint32 message, uint32 stat)
 
 	// Send command, process S/G table
 	uint16 scsi_stat = 0;
+#ifdef SHEEPSHAVER
+	bool success = ScsiSimActive() ? ScsiSimOldCommand(target_id, cmd_lun, cmd_buf, cmd_len, reading, sg_index, sg_ptr, sg_len, &scsi_stat)
+	                               : scsi_send_cmd(sg_total_length, reading, sg_index, sg_ptr, sg_len, &scsi_stat, timeout);
+#else
 	bool success = scsi_send_cmd(sg_total_length, reading, sg_index, sg_ptr, sg_len, &scsi_stat, timeout);
+#endif
 	WriteMacInt16(stat, scsi_stat);
 
 	// Complete command

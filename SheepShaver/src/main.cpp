@@ -34,6 +34,7 @@
 #include "disk.h"
 #include "cdrom.h"
 #include "scsi.h"
+#include "scsi_sim.h"
 #include "video.h"
 #include "audio.h"
 #include "ether.h"
@@ -117,6 +118,17 @@ bool InitAll(const char *vmdir)
 	XPRAM[0x137a] = i16 >> 8;
 	XPRAM[0x137b] = i16 & 0xff;
 
+	// Or a device on the emulated SCSI bus: the default startup record of
+	// the SCSI Manager 4.3 (sdExtDevID = target << 3 | LUN, partition,
+	// slot and sRsrc ID of the bus, all 0 for ours), as Startup Disk writes it
+	int boot_scsi = ScsiSimBootID();
+	if (boot_scsi >= 0) {
+		XPRAM[0x1378] = boot_scsi << 3;
+		XPRAM[0x1379] = 0;
+		XPRAM[0x137a] = 0;
+		XPRAM[0x137b] = 0;
+	}
+
 	// Create BootGlobs at top of Mac memory
 	memset(RAMBaseHost + RAMSize - 4096, 0, 4096);
 	BootGlobsAddr = RAMBase + RAMSize - 0x1c;
@@ -134,6 +146,7 @@ bool InitAll(const char *vmdir)
 	DiskInit();
 	CDROMInit();
 	SCSIInit();
+	ScsiSimInit();
 
 	// Init external file system
 	ExtFSInit(); 
@@ -321,6 +334,7 @@ void ExitAll(void)
 	ExtFSExit();
 
 	// Exit drivers
+	ScsiSimExit();
 	SCSIExit();
 	CDROMExit();
 	DiskExit();

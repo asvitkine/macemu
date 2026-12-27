@@ -187,6 +187,25 @@ void PopulateVmSandboxConfigFromPrefs(VmSandboxConfig &cfg,
 		}
 	}
 
+	// Emulated SCSI bus images: optional "<id>:" prefix, then '*' for read-only
+	for (const char *key : {"scsidisk", "scsicdrom"}) {
+		const bool cdrom = (std::strcmp(key, "scsicdrom") == 0);
+		for (const auto &entry : prefs.get_strings(key)) {
+			std::string path = entry;
+			if (path.size() >= 2 && path[0] >= '0' && path[0] <= '6' && path[1] == ':') {
+				path.erase(0, 2);
+			}
+			bool read_only = cdrom;
+			if (!path.empty() && path[0] == '*') {
+				read_only = true;
+				path.erase(0, 1);
+			}
+			if (!path.empty()) {
+				add_resolved(path, read_only ? cfg.ro_paths : cfg.rw_paths);
+			}
+		}
+	}
+
 	for (const char *pkey : {"portfile0", "portfile1", "seriala", "serialb"}) {
 		std::string raw = prefs.get_string(pkey);
 		if (!raw.empty() && (raw.find('/') != std::string::npos || raw.find('\\') != std::string::npos)) {
