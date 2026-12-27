@@ -38,7 +38,7 @@ if [[ "x$WANT_IMGUI" = "xyes" ]]; then
   if [[ "$WANT_SDL_VERSION_MAJOR" != "3" -a "$WANT_SDL_VERSION_MAJOR" != "2" ]]; then
     AC_MSG_ERROR([--enable-imgui requires SDL2 or SDL3.])
   fi
-  CXXFLAGS="$CXXFLAGS -std=gnu++17 -DNOMINMAX"
+  CXXFLAGS="$CXXFLAGS -std=gnu++17"
   AC_DEFINE(ENABLE_IMGUI, 1, [Define if using Dear ImGui preferences editor.])
   PREFS_EDITOR_SRCS="../SDL/prefs_editor_imgui.cpp ../SDL/imgui_prefs_ui.cpp ../SDL/vm_process.cpp ../third_party/imgui/imgui.cpp ../third_party/imgui/imgui_draw.cpp ../third_party/imgui/imgui_tables.cpp ../third_party/imgui/imgui_widgets.cpp ../third_party/imgui/misc/cpp/imgui_stdlib.cpp"
   if [[ "x$WANT_SANDBOX" = "xyes" ]]; then
@@ -72,7 +72,7 @@ elif [[ "x$WANT_GFXACCEL" = "xyes" ]]; then
 fi
 if [[ "x$WANT_GFXACCEL" = "xyes" ]]; then
   if [[ "x$WANT_IMGUI" != "xyes" ]]; then
-    CXXFLAGS="$CXXFLAGS -std=gnu++14 -DNOMINMAX"
+    CXXFLAGS="$CXXFLAGS -std=gnu++14"
   fi
   AC_DEFINE(ENABLE_GFXACCEL, 1, [Define to enable OpenGL gfxaccel compositor and RAVE 3D.])
   AC_DEFINE(GFXACCEL_USE_OPENGL, 1, [Define to use OpenGL for gfxaccel.])

@@ -28,7 +28,6 @@
 #endif
 
 #ifdef HAVE_WIN32_VM
-#define WIN32_LEAN_AND_MEAN /* avoid including junk */
 #include <windows.h>
 #endif
 
