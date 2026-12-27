@@ -1084,14 +1084,27 @@ bool LauncherApp::HasUnsavedChanges() const
 	return false;
 }
 
-void LauncherApp::HandleDroppedPath(const std::string &path)
+void LauncherApp::HandleDroppedPath(const std::string &path, bool allow_auto_launch)
 {
 	std::error_code ec;
 	fs::path p = Utf8ToPath(path);
 
 	// Directories (VM bundles, downloaded setups with BasiliskII_prefs, or raw ROM+disk folders)
 	if (fs::is_directory(p, ec)) {
+		const bool can_auto_launch = allow_auto_launch &&
+		                             IsVmBundleDir(path.c_str()) &&
+		                             GetBundleAccessDeniedMessage(path).empty();
 		ImportVmBundle(path);
+		if (can_auto_launch &&
+		    selected_idx_ >= 0 && selected_idx_ < static_cast<int>(vms_.size())) {
+			auto &vm = vms_[selected_idx_];
+			std::error_code eq_ec;
+			if (!vm.missing && !vm.process.IsRunning() &&
+			    fs::equivalent(Utf8ToPath(vm.bundle_path), p, eq_ec) &&
+			    vm.prefs->GetBool("nogui", false)) {
+				LaunchVm(vm);
+			}
+		}
 		return;
 	}
 
@@ -1211,7 +1224,7 @@ private:
 };
 #endif
 
-int LauncherApp::Run(int argc, char **argv)
+int LauncherApp::Run(int argc, char **argv, const std::string &initial_error)
 {
 #ifdef _WIN32
 	Win32SingleInstanceGuard single_instance;
@@ -1241,12 +1254,13 @@ int LauncherApp::Run(int argc, char **argv)
 	LoadConfig();
 
 	for (int i = 1; i < argc; ++i) {
-		if (!argv[i] || std::strcmp(argv[i], "--launcher") == 0) {
+		if (!argv[i] || argv[i][0] == '-') {
 			continue;
 		}
-		if (IsVmBundleDir(argv[i])) {
-			AddVmBundle(argv[i], true);
-		}
+		HandleDroppedPath(argv[i]);
+	}
+	if (!initial_error.empty()) {
+		SetStatus(initial_error, true);
 	}
 	if (selected_idx_ < 0 && !vms_.empty()) {
 		SelectVm(0);
@@ -1264,7 +1278,10 @@ int LauncherApp::Run(int argc, char **argv)
 		}
 
 		for (const auto &dropped : backend_.TakeDroppedPaths()) {
-			HandleDroppedPath(dropped);
+			HandleDroppedPath(dropped, /*allow_auto_launch=*/false);
+		}
+		for (const auto &opened : backend_.TakeOpenedPaths()) {
+			HandleDroppedPath(opened, /*allow_auto_launch=*/true);
 		}
 
 		dialogs_.PumpCallbacks();
@@ -2147,8 +2164,8 @@ void LauncherApp::DrawDropConfirmModal()
 	ImGui::EndPopup();
 }
 
-int RunMacEmuLauncher(int argc, char **argv)
+int RunMacEmuLauncher(int argc, char **argv, const std::string &initial_error)
 {
 	LauncherApp app;
-	return app.Run(argc, argv);
+	return app.Run(argc, argv, initial_error);
 }

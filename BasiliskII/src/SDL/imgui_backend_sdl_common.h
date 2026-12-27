@@ -19,20 +19,11 @@ extern void activate_app_osx(void);
 #endif
 
 #include "imgui.h"
+#include "my_sdl.h"
 #if MACEMU_IMGUI_SDL3
-#include <SDL3/SDL.h>
 #include "imgui_impl_sdl3.h"
 #include "imgui_impl_sdlrenderer3.h"
 #else
-#if defined(__has_include)
-#  if __has_include(<SDL2/SDL.h>)
-#    include <SDL2/SDL.h>
-#  else
-#    include <SDL.h>
-#  endif
-#else
-#  include <SDL2/SDL.h>
-#endif
 #include "imgui_impl_sdl2.h"
 #include "imgui_impl_sdlrenderer2.h"
 #endif
@@ -61,6 +52,7 @@ struct ImGuiBackend::Impl {
 	int active_frames = 4;
 	std::string ini_filename;
 	std::vector<std::string> dropped_paths;
+	std::vector<std::string> opened_paths;
 
 #if MACEMU_IMGUI_SDL3
 	float ComputeUiScale() const;
@@ -310,6 +302,7 @@ void ImGuiBackend::Shutdown()
 #endif
 	impl_->active_frames = 4;
 	impl_->dropped_paths.clear();
+	impl_->opened_paths.clear();
 }
 
 bool ImGuiBackend::PollEvents()
@@ -349,7 +342,11 @@ bool ImGuiBackend::PollEvents()
 			break;
 		case SDL_EVENT_DROP_FILE:
 			if (ev.drop.data) {
-				impl_->dropped_paths.emplace_back(ev.drop.data);
+				if (ev.drop.windowID == 0) {
+					impl_->opened_paths.emplace_back(ev.drop.data);
+				} else {
+					impl_->dropped_paths.emplace_back(ev.drop.data);
+				}
 			}
 			break;
 		default:
@@ -367,7 +364,11 @@ bool ImGuiBackend::PollEvents()
 			break;
 		case SDL_DROPFILE:
 			if (ev.drop.file) {
-				impl_->dropped_paths.emplace_back(ev.drop.file);
+				if (ev.drop.windowID == 0) {
+					impl_->opened_paths.emplace_back(ev.drop.file);
+				} else {
+					impl_->dropped_paths.emplace_back(ev.drop.file);
+				}
 				SDL_free(ev.drop.file);
 			}
 			break;
@@ -427,6 +428,41 @@ std::vector<std::string> ImGuiBackend::TakeDroppedPaths()
 	std::vector<std::string> out;
 	out.swap(impl_->dropped_paths);
 	return out;
+}
+
+std::vector<std::string> ImGuiBackend::TakeOpenedPaths()
+{
+	std::vector<std::string> out;
+	out.swap(impl_->opened_paths);
+	return out;
+}
+
+std::vector<std::string> ImGuiBackend::ProbeStartupOpenedPaths()
+{
+#ifdef __APPLE__
+	std::vector<std::string> opened;
+	if (!sdl_init_subsystems(SDL_INIT_VIDEO)) {
+		return opened;
+	}
+	SDL_PumpEvents();
+	SDL_Event ev;
+	while (SDL_PollEvent(&ev)) {
+#if MACEMU_IMGUI_SDL3
+		if (ev.type == SDL_EVENT_DROP_FILE && ev.drop.data) {
+			opened.emplace_back(ev.drop.data);
+		}
+#else
+		if (ev.type == SDL_DROPFILE && ev.drop.file) {
+			opened.emplace_back(ev.drop.file);
+			SDL_free(ev.drop.file);
+		}
+#endif
+	}
+	SDL_Quit();
+	return opened;
+#else
+	return {};
+#endif
 }
 
 void *ImGuiBackend::GetNativeWindowHandle() const

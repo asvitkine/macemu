@@ -206,7 +206,6 @@ elif test "$WANT_SDL_VERSION_MAJOR" = "1"; then
       *)        LIBS="$LIBS -F$SDL_FRAMEWORK -framework SDL -Wl,-rpath,$SDL_FRAMEWORK" ;;
     esac
     AC_DEFINE(HAVE_FRAMEWORK_SDL, 1, [Define if SDL framework is available.])
-    SDL1_EXTRA_SRCS="SDLMain.m"
   else
     PKG_CHECK_MODULES([sdl], [sdl >= 1.2], [
       CFLAGS="$CFLAGS $sdl_CFLAGS"
@@ -224,6 +223,8 @@ elif test "$WANT_SDL_VERSION_MAJOR" = "1"; then
     ])
   fi
   if test "$OS_TYPE" = "darwin"; then
+    LIBS=`echo "$LIBS" | sed 's/-lSDLmain//g'`
+    SDL1_EXTRA_SRCS="SDLMain.m"
     LIBS="$LIBS -framework OpenGL"
   elif test "$OS_TYPE" = "windows"; then
     LIBS="$LIBS -lopengl32"
@@ -273,6 +274,8 @@ dnl OpenGL + gfxaccel (SDL2 PPC mode)
 USE_GFXACCEL=no
 if test "$WANT_SDL_VERSION_MAJOR" = "2" -a "$WANT_GFXACCEL" != "no"; then
   if test "$OS_TYPE" = "darwin"; then
+    LIBS=`echo "$LIBS" | sed 's/-lSDLmain//g'`
+    SDL1_EXTRA_SRCS="SDLMain.m"
     LIBS="$LIBS -framework OpenGL"
     USE_GFXACCEL=yes
   elif test "$OS_TYPE" = "windows"; then
