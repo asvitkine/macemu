@@ -23,6 +23,9 @@
 #include <string.h>
 
 #include "sysdeps.h"
+
+#include <algorithm>
+
 #include "rsrc_patches.h"
 #include "cpu_emulation.h"
 #include "emul_op.h"
@@ -92,43 +95,38 @@ static const uint8 sound_input_driver[] = {	// .AppleSoundInput driver header
 };
 
 
-/*
- *  Change the value of a Gestalt selector that was registered as a plain value.
- *  The table is at [[[ExpandMem + $5c]]], entries of 10 bytes: selector.l,
- *  value.l, flags.w (bit 0 set = value, not a function). Returns false if the
- *  selector isn't there as a value.
- */
-
-static bool set_gestalt_value(uint32 selector, uint32 value)
+// Change the value of a Gestalt selector that was registered as a plain value.
+// The table is at [[[ExpandMem + $5c]]], entries of 10 bytes: selector.l,
+// value.l, flags.w (bit 0 set = value, not a function).
+static void set_gestalt_value(uint32 selector, uint32 value)
 {
 	uint32 em = ReadMacInt32(0x2b6);				// ExpandMem
 	if (em == 0) {
-		return false;
+		return;
 	}
 	uint32 hdr = ReadMacInt32(em + 0x5c);
-	if (hdr == 0 || ReadMacInt32(hdr) == 0) {
-		return false;
+	if (hdr == 0) {
+		return;
 	}
-	uint32 table = ReadMacInt32(ReadMacInt32(hdr));
-	uint32 count = ReadMacInt32(hdr + 4);
+	uint32 table_handle = ReadMacInt32(hdr);
+	if (table_handle == 0) {
+		return;
+	}
+	uint32 table = ReadMacInt32(table_handle);
 	if (table == 0) {
-		return false;
+		return;
 	}
-	if (count > 1024) {
-		count = 1024;
-	}
+	uint32 count = std::min<uint32>(ReadMacInt32(hdr + 4), 1024);
 	for (uint32 i = 0; i < count; i++) {
 		uint32 e = table + i * 10;
 		if (ReadMacInt32(e) == selector) {
-			if ((ReadMacInt16(e + 8) & 1) == 0) {
-				return false;
+			if ((ReadMacInt16(e + 8) & 1) != 0) {
+				WriteMacInt32(e + 4, value);
+				D(bug("Gestalt %08x set to %d\n", selector, value));
 			}
-			WriteMacInt32(e + 4, value);
-			D(bug("Gestalt %08x set to %d\n", selector, value));
-			return true;
+			return;
 		}
 	}
-	return false;
 }
 
 
@@ -224,11 +222,13 @@ void CheckLoad(uint32 type, int16 id, uint16 *p, uint32 size)
 				p[11] = htons(0x4a81);	// tst.l	d1
 				p[12] = htons(0x670e);	// beq.s	<SysError #dsOldSystem>
 				D(bug(" patch 9 applied\n"));
-			} else if (PM(0,0x3d7c) && PM(1,0x4000) && PM(3,0x3d7c) && PM(4,0x0002) && PM(6,0x2d7c) && PM(7,0x6e6c) && PM(8,0x6962)) {
+#if EMULATED_PPC
+			} else if (size >= 8 && PM(0,0x3d7c) && PM(1,0x4000) && PM(3,0x3d7c) && PM(4,0x0002) && PM(6,0x2d7c) && PM(7,0x6e6c) && PM(8,0x6962)) {
 				// Table of required boot fragments with MPLibrary ('nlib' 2) (9.1 and later):
 				// this System needs NanoKernel 2 services
 				NK2Activate();
 				D(bug(" patch 10 applied\n"));
+#endif
 			}
 			p++;
 		}
@@ -245,29 +245,30 @@ void CheckLoad(uint32 type, int16 id, uint16 *p, uint32 size)
 			D(bug(" patch 1 applied\n"));
 		}
 
-	} else if (type == FOURCC('g','u','s','d') && id == 1) {
+	} else if (type == FOURCC('g','u','s','d') && id == 1 && NK2Active()) {
 		D(bug("gusd 1 found\n"));
 		// Machine types this System supports: version.w, date.l, count-1.w, then
 		// (type.w, patch set.w) pairs. Mac OS 9.2 dropped the PowerMac 9500 that
 		// SheepShaver presents itself as. If the System doesn't list the current
 		// type but lists the Power Mac G4 (510), whose patches suit SheepShaver,
 		// become that.
+		const int kPowerMacG4 = 510;
 		int mach = ROMMachineType();
 		if (mach > 0 && size >= 8) {
-			int n = ntohs(p[3]) + 1;
-			bool have_current = false, have_g4 = false;
-			for (int i = 0; i < n && 8 + 4 * i + 4 <= (int)size; i++) {
+			uint32 count = std::min<uint32>(ntohs(p[3]) + 1, (size - 8) / 4);
+			bool switch_to_g4 = false;
+			for (uint32 i = 0; i < count; i++) {
 				int m = ntohs(p[4 + 2 * i]);
 				if (m == mach) {
-					have_current = true;
+					switch_to_g4 = false;
+					break;
 				}
-				if (m == 510) {
-					have_g4 = true;
+				if (m == kPowerMacG4) {
+					switch_to_g4 = true;
 				}
 			}
-			if (!have_current && have_g4) {
-				ROMSetMachineType(510);
-				set_gestalt_value(FOURCC('m','a','c','h'), 510);
+			if (switch_to_g4 && ROMSetMachineType(kPowerMacG4)) {
+				set_gestalt_value(FOURCC('m','a','c','h'), kPowerMacG4);
 				D(bug(" patch 1 applied\n"));
 			}
 		}

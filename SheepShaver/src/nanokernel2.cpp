@@ -1,42 +1,23 @@
-/*
- *  nanokernel2.cpp - Host-side NanoKernel 2 services for Mac OS 9.1 and later
- *
- *  SheepShaver (C) Christian Bauer and Marc Hellwig
- *
- *  This program is free software; you can redistribute it and/or modify
- *  it under the terms of the GNU General Public License as published by
- *  the Free Software Foundation; either version 2 of the License, or
- *  (at your option) any later version.
- *
- *  This program is distributed in the hope that it will be useful,
- *  but WITHOUT ANY WARRANTY; without even the implied warranty of
- *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *  GNU General Public License for more details.
- *
- *  You should have received a copy of the GNU General Public License
- *  along with this program; if not, write to the Free Software
- *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
- */
+// nanokernel2.cpp - Host-side NanoKernel 2 services for Mac OS 9.1 and later
+// SPDX-License-Identifier: GPL-2.0-or-later
 
-/*
- *  SheepShaver runs the ROM's own (old style) nanokernel, patched, and stops
- *  the System file from replacing it. Up to Mac OS 9.0.4 that is enough. From
- *  9.1 on, the System loads MPLibrary during boot and requires it to start,
- *  and MPLibrary needs a version 2 kernel: version 2 info records in Kernel
- *  Data and kernel calls made with the PowerPC `sc` instruction.
- *
- *  This file provides those services on the host, enough for the Mac OS
- *  ("blue") task: there is one processor and one task. Multiprocessing tasks
- *  can be created but are never run, and waits from the blue task return at
- *  once (blue may not block on a real kernel either).
- *
- *  Register conventions follow the reverse-engineered NanoKernel sources
- *  (Elliot Nunn, powermac-rom/NanoKernel): call number in r0, status in r3,
- *  results in r4.. (per call).
- *
- *  Only active when the booting System needs it (see NK2Activate), so
- *  Mac OS 8.6 to 9.0.4 run exactly as before.
- */
+// SheepShaver runs the ROM's own (old style) nanokernel, patched, and stops
+// the System file from replacing it. Up to Mac OS 9.0.4 that is enough. From
+// 9.1 on, the System loads MPLibrary during boot and requires it to start,
+// and MPLibrary needs a version 2 kernel: version 2 info records in Kernel
+// Data and kernel calls made with the PowerPC `sc` instruction.
+//
+// This file provides those services on the host, enough for the Mac OS
+// ("blue") task: there is one processor and one task. Multiprocessing tasks
+// can be created but are never run, and waits from the blue task return at
+// once (blue may not block on a real kernel either).
+//
+// Register conventions follow the reverse-engineered NanoKernel sources
+// (Elliot Nunn, powermac-rom/NanoKernel): call number in r0, status in r3,
+// results in r4.. (per call).
+//
+// Only active when the booting System needs it (see NK2Activate), so
+// Mac OS 8.6 to 9.0.4 run exactly as before.
 
 #include "sysdeps.h"
 
@@ -92,12 +73,13 @@ struct Message {
 
 struct Object {
 	ObjClass cls;
-	uint32 label;					// tasks: SomeLabelField (MPCall 63)
-	int32 value, max;				// semaphores
-	uint32 flags;					// events
-	uint32 owner;					// critical regions: entry count
+	uint32 label = 0;				// tasks: SomeLabelField (MPCall 63)
+	uint32 value = 0;				// semaphores (MPSemaphoreCount is UInt32)
+	uint32 max = 0;
+	uint32 flags = 0;				// events
+	uint32 owner = 0;				// critical regions: entry count
 	std::deque<Message> messages;	// queues
-	Object(ObjClass c = OBJ_OTHER) : cls(c), label(0), value(0), max(0), flags(0), owner(0) {}
+	Object(ObjClass c = OBJ_OTHER) : cls(c) {}
 };
 
 static bool active = false;
@@ -105,11 +87,14 @@ static uint32 info_v2 = 0;			// v2 NanoKernelInfo record (SheepMem)
 static uint32 fe13_thunk = 0;		// PowerPC code for the FE13 slot (SheepMem), 0 if unusable
 static uint32 next_id = FIRST_ID;
 static std::map<uint32, Object> objects;
+#if DEBUG
 static bool warned[256];
+#endif
 static uint32 saved_info[2];		// v1 NanoKernelInfo pointer, version and length
 static uint32 saved_fe13;			// and the FE13 slot, put back by NK2Reset
 
 
+#if EMULATED_PPC
 // FE13 is the 68k "return to PowerPC" opcode of the 9.1+ MixedMode. Its switch
 // frames are the same as the older FE02 ones, so the FE13 slot gets a thunk
 // that does what the emulator's FE02 opcode entry does.
@@ -123,9 +108,13 @@ static uint32 make_fe13_thunk(void)
 		return 0;
 	}
 	int32 disp = w1 & 0x03fffffc;
-	if (disp & 0x02000000)
+	if (disp & 0x02000000) {
 		disp -= 0x04000000;
+	}
 	uint32 target = tbl + 4 + disp;				// ROM offset of the FE02 handler
+	if (target < ROM_SIZE - 0x100000 || target >= ROM_SIZE) {
+		return 0;
+	}
 	// The emulator runs from the copy of the ROM's last MB placed after the ROM
 	uint32 run = ROMBase + ROM_SIZE + (target - (ROM_SIZE - 0x100000));
 
@@ -137,12 +126,15 @@ static uint32 make_fe13_thunk(void)
 	WriteMacInt32(th + 16, 0x4e800420);				// bctr
 	return th;
 }
+#endif  // EMULATED_PPC
 
 void NK2Init(void)
 {
+#if EMULATED_PPC
 	info_v2 = SheepMem::Reserve(NKI_V2_SIZE);
 	fe13_thunk = make_fe13_thunk();
 	NK2Reset();
+#endif
 }
 
 void NK2Reset(void)
@@ -153,13 +145,16 @@ void NK2Reset(void)
 	if (active) {
 		WriteMacInt32(NK_INFO_NANOKERNEL, saved_info[0]);
 		WriteMacInt32(NK_INFO_NANOKERNEL + 4, saved_info[1]);
-		if (fe13_thunk)
+		if (fe13_thunk) {
 			WriteMacInt32(EDP_FE13_SLOT, saved_fe13);
+		}
 	}
 	active = false;
 	objects.clear();
 	next_id = FIRST_ID;
+#if DEBUG
 	memset(warned, 0, sizeof(warned));
+#endif
 }
 
 bool NK2Active(void)
@@ -169,18 +164,24 @@ bool NK2Active(void)
 
 void NK2Activate(void)
 {
-	NK2Reset();
+	// CheckLoad remains hooked for the whole session; ignore later 'boot' 3
+	// loads (e.g. installers or ResEdit) so we don't wipe live MP objects.
+	if (active) {
+		return;
+	}
 
 	saved_info[0] = ReadMacInt32(NK_INFO_NANOKERNEL);
 	saved_info[1] = ReadMacInt32(NK_INFO_NANOKERNEL + 4);
 	saved_fe13 = ReadMacInt32(EDP_FE13_SLOT);
 
 	// v2 NanoKernelInfo: the v1 counters plus the new fields
-	uint32 old = ReadMacInt32(NK_INFO_NANOKERNEL);
+	uint32 old = saved_info[0];
 	Mac_memset(info_v2, 0, NKI_V2_SIZE);
-	if (old)
-		for (uint32 i = 0; i < NKI_V1_SIZE; i += 4)
+	if (old) {
+		for (uint32 i = 0; i < NKI_V1_SIZE; i += 4) {
 			WriteMacInt32(info_v2 + i, ReadMacInt32(old + i));
+		}
+	}
 	WriteMacInt32(info_v2 + NKI_BLUE_PROCESS, BLUE_PROCESS_ID);
 	WriteMacInt32(info_v2 + NKI_BLUE_TASK, BLUE_TASK_ID);
 	WriteMacInt32(info_v2 + NKI_PAGE_QUEUE, PAGE_QUEUE_ID);
@@ -193,8 +194,9 @@ void NK2Activate(void)
 	objects[BLUE_TASK_ID] = Object(OBJ_TASK);
 	objects[PAGE_QUEUE_ID] = Object(OBJ_QUEUE);
 
-	if (fe13_thunk)
+	if (fe13_thunk) {
 		WriteMacInt32(EDP_FE13_SLOT, fe13_thunk);
+	}
 
 	active = true;
 	D(bug("NK2: active, NanoKernelInfo v2 at %08x, FE13 thunk %08x\n", info_v2, fe13_thunk));
@@ -211,15 +213,17 @@ static uint32 new_id(ObjClass cls)
 static Object *lookup(uint32 id, ObjClass cls)
 {
 	std::map<uint32, Object>::iterator it = objects.find(id);
-	if (it == objects.end() || it->second.cls != cls)
+	if (it == objects.end() || it->second.cls != cls) {
 		return NULL;
+	}
 	return &it->second;
 }
 
 static int32 delete_obj(uint32 id, ObjClass cls)
 {
-	if (!lookup(id, cls) || id < FIRST_ID)
+	if (!lookup(id, cls) || id < FIRST_ID) {
 		return kMPInvalidIDErr;
+	}
 	objects.erase(id);
 	return noErr;
 }
@@ -233,8 +237,9 @@ static int32 no_wait(uint32 timeout)
 
 int NK2Syscall(uint32 *gpr)
 {
-	if (!active)
+	if (!active) {
 		return -1;
+	}
 
 	uint32 call = gpr[0];
 
@@ -275,10 +280,11 @@ int NK2Syscall(uint32 *gpr)
 
 	// Tasks (created but never run)
 	case 7:				// create task -> r10
-		if (!lookup(gpr[3], OBJ_PROCESS))
+		if (!lookup(gpr[3], OBJ_PROCESS)) {
 			status = kMPInvalidIDErr;
-		else
+		} else {
 			gpr[10] = new_id(OBJ_TASK);
+		}
 		break;
 	case 8:				// task setup
 		break;
@@ -297,10 +303,11 @@ int NK2Syscall(uint32 *gpr)
 	case 14:			// MPSetTaskWeight
 		break;
 	case 63:			// set task label
-		if ((o = lookup(gpr[3], OBJ_TASK)) != NULL)
+		if ((o = lookup(gpr[3], OBJ_TASK)) != NULL) {
 			o->label = gpr[4];
-		else
+		} else {
 			status = kMPInvalidIDErr;
+		}
 		break;
 	case 99:			// MPSetBlueProcessID
 	case 114:			// MPSetTaskCPU
@@ -320,17 +327,17 @@ int NK2Syscall(uint32 *gpr)
 		break;
 	case 17:			// MPNotifyQueue(id, w1, w2, w3)
 		if ((o = lookup(gpr[3], OBJ_QUEUE)) != NULL) {
-			Message m = {gpr[4], gpr[5], gpr[6]};
-			o->messages.push_back(m);
-		} else
+			o->messages.push_back({gpr[4], gpr[5], gpr[6]});
+		} else {
 			status = kMPInvalidIDErr;
+		}
 		break;
 	case 18:			// MPWaitOnQueue(id, ..., timeout r7) -> r4..r6
-		if ((o = lookup(gpr[3], OBJ_QUEUE)) == NULL)
+		if ((o = lookup(gpr[3], OBJ_QUEUE)) == NULL) {
 			status = kMPInvalidIDErr;
-		else if (o->messages.empty())
+		} else if (o->messages.empty()) {
 			status = no_wait(gpr[7]);
-		else {
+		} else {
 			gpr[4] = o->messages.front().w1;
 			gpr[5] = o->messages.front().w2;
 			gpr[6] = o->messages.front().w3;
@@ -338,10 +345,11 @@ int NK2Syscall(uint32 *gpr)
 		}
 		break;
 	case 19:			// MPQueryQueue -> r4 message count
-		if ((o = lookup(gpr[3], OBJ_QUEUE)) != NULL)
-			gpr[4] = o->messages.size();
-		else
+		if ((o = lookup(gpr[3], OBJ_QUEUE)) != NULL) {
+			gpr[4] = (uint32)o->messages.size();
+		} else {
 			status = kMPInvalidIDErr;
+		}
 		break;
 	case 39:			// MPSetQueueReserve
 		status = lookup(gpr[3], OBJ_QUEUE) ? noErr : kMPInvalidIDErr;
@@ -349,39 +357,44 @@ int NK2Syscall(uint32 *gpr)
 
 	// Semaphores
 	case 20:			// MPCreateSemaphore(max, initial) -> r5
-		if ((int32)gpr[4] > (int32)gpr[3])
+		if (gpr[4] > gpr[3]) {
 			status = kMPInsufficientResourcesErr;
-		else {
-			gpr[5] = new_id(OBJ_SEMAPHORE);
-			o = lookup(gpr[5], OBJ_SEMAPHORE);
-			o->max = gpr[3];
-			o->value = gpr[4];
+		} else {
+			uint32 id = next_id++;
+			Object &sem = objects[id];
+			sem.cls = OBJ_SEMAPHORE;
+			sem.max = gpr[3];
+			sem.value = gpr[4];
+			gpr[5] = id;
 		}
 		break;
 	case 21:			// MPDeleteSemaphore
 		status = delete_obj(gpr[3], OBJ_SEMAPHORE);
 		break;
 	case 22:			// MPSignalSemaphore
-		if ((o = lookup(gpr[3], OBJ_SEMAPHORE)) == NULL)
+		if ((o = lookup(gpr[3], OBJ_SEMAPHORE)) == NULL) {
 			status = kMPInvalidIDErr;
-		else if (o->value >= o->max)
+		} else if (o->value >= o->max) {
 			status = kMPInsufficientResourcesErr;
-		else
+		} else {
 			o->value++;
+		}
 		break;
 	case 23:			// MPWaitOnSemaphore(id, timeout)
-		if ((o = lookup(gpr[3], OBJ_SEMAPHORE)) == NULL)
+		if ((o = lookup(gpr[3], OBJ_SEMAPHORE)) == NULL) {
 			status = kMPInvalidIDErr;
-		else if (o->value > 0)
+		} else if (o->value > 0) {
 			o->value--;
-		else
+		} else {
 			status = no_wait(gpr[4]);
+		}
 		break;
 	case 24:			// MPQuerySemaphore -> r4
-		if ((o = lookup(gpr[3], OBJ_SEMAPHORE)) != NULL)
+		if ((o = lookup(gpr[3], OBJ_SEMAPHORE)) != NULL) {
 			gpr[4] = o->value;
-		else
+		} else {
 			status = kMPInvalidIDErr;
+		}
 		break;
 
 	// Critical regions: one task, so entering always succeeds
@@ -392,19 +405,26 @@ int NK2Syscall(uint32 *gpr)
 		status = delete_obj(gpr[3], OBJ_CRITREGION);
 		break;
 	case 27:			// MPEnterCriticalRegion
-		if ((o = lookup(gpr[3], OBJ_CRITREGION)) != NULL)
+		if ((o = lookup(gpr[3], OBJ_CRITREGION)) != NULL) {
 			o->owner++;
-		else
+		} else {
 			status = kMPInvalidIDErr;
+		}
 		break;
 	case 28:			// MPExitCriticalRegion
-		if ((o = lookup(gpr[3], OBJ_CRITREGION)) != NULL && o->owner > 0)
+		if ((o = lookup(gpr[3], OBJ_CRITREGION)) != NULL && o->owner > 0) {
 			o->owner--;
-		else
+		} else {
 			status = kMPInvalidIDErr;
+		}
 		break;
-	case 29:			// MPQueryCriticalRegion
-		status = lookup(gpr[3], OBJ_CRITREGION) ? noErr : kMPInvalidIDErr;
+	case 29:			// MPQueryCriticalRegion -> r4 owner task, r5 count
+		if ((o = lookup(gpr[3], OBJ_CRITREGION)) != NULL) {
+			gpr[4] = o->owner ? BLUE_TASK_ID : 0;
+			gpr[5] = o->owner;
+		} else {
+			status = kMPInvalidIDErr;
+		}
 		break;
 
 	// Timers and delays (no time passes for the blue task here)
@@ -429,23 +449,28 @@ int NK2Syscall(uint32 *gpr)
 		status = delete_obj(gpr[3], OBJ_EVENT);
 		break;
 	case 51:			// MPSetEvent(id, flags)
-		if ((o = lookup(gpr[3], OBJ_EVENT)) != NULL)
+		if ((o = lookup(gpr[3], OBJ_EVENT)) != NULL) {
 			o->flags |= gpr[4];
-		else
+		} else {
 			status = kMPInvalidIDErr;
+		}
 		break;
 	case 52:			// MPWaitForEvent(id, ..., timeout) -> r4 flags
-		if ((o = lookup(gpr[3], OBJ_EVENT)) == NULL)
+		if ((o = lookup(gpr[3], OBJ_EVENT)) == NULL) {
 			status = kMPInvalidIDErr;
-		else if (o->flags == 0)
+		} else if (o->flags == 0) {
 			status = no_wait(gpr[5]);
-		else {
+		} else {
 			gpr[4] = o->flags;
 			o->flags = 0;
 		}
 		break;
-	case 53:			// MPQueryEvent
-		status = lookup(gpr[3], OBJ_EVENT) ? noErr : kMPInvalidIDErr;
+	case 53:			// MPQueryEvent -> r4 flags
+		if ((o = lookup(gpr[3], OBJ_EVENT)) != NULL) {
+			gpr[4] = o->flags;
+		} else {
+			status = kMPInvalidIDErr;
+		}
 		break;
 	case 54:			// MPSetSWIEvent
 		break;
@@ -483,16 +508,19 @@ int NK2Syscall(uint32 *gpr)
 			gpr[4] = ReadMacInt32(slot);
 			gpr[5] = ReadMacInt16(slot + 4);
 			gpr[6] = ReadMacInt16(slot + 6);
-		} else
+		} else {
 			status = paramErr;
+		}
 		break;
 	}
 
 	default:
+#if DEBUG
 		if (call < 256 && !warned[call]) {
 			warned[call] = true;
-			D(bug("NK2: unimplemented MP call %d (r3=%08x r4=%08x)\n", call, gpr[3], gpr[4]));
+			D(bug("NK2: unimplemented MP call %u (r3=%08x r4=%08x)\n", call, gpr[3], gpr[4]));
 		}
+#endif
 		status = kMPCallBad;
 		break;
 	}
