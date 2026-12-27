@@ -59,7 +59,8 @@ enum {
 	INTFLAG_AUDIO = 16,
 	INTFLAG_TIMER = 32,
 	INTFLAG_ADB = 64,
-	INTFLAG_NMI = 128
+	INTFLAG_NMI = 128,
+	INTFLAG_USB = 256	// SheepShaver: USB transfers finished (passthrough)
 };
 
 static inline void SetInterruptFlag(uint32 flag) { g_emu.set_interrupt_flag(flag); }

@@ -80,7 +80,8 @@ enum {
 	INTFLAG_ETHER = 8,	// Ethernet driver
 	INTFLAG_AUDIO = 16,	// Audio block read
 	INTFLAG_TIMER = 32,	// Time Manager
-	INTFLAG_ADB = 64	// ADB
+	INTFLAG_ADB = 64,	// ADB
+	INTFLAG_USB = 256	// USB transfers finished (passthrough)
 };
 
 SS_NS_BEGIN

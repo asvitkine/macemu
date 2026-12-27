@@ -54,6 +54,8 @@ prefs_desc common_prefs_items[] = {
 	{"nocdrom", TYPE_BOOLEAN, false,    "don't install CD-ROM driver"},
 	{"nonet", TYPE_BOOLEAN, false,      "don't use Ethernet"},
 	{"nosound", TYPE_BOOLEAN, false,    "don't enable sound output"},
+	{"usbuim", TYPE_BOOLEAN, false,     "install the experimental USB UIM"},
+	{"usbdevice", TYPE_STRING, true,    "host USB device to pass through, VVVV:PPPP (needs usbuim)"},
 	{"nogui", TYPE_BOOLEAN, false,      "disable GUI"},
 	{"sandbox", TYPE_BOOLEAN, false,    "enable OS sandboxing for the emulator process"},
 	{"noclipconversion", TYPE_BOOLEAN, false, "don't convert clipboard contents"},
@@ -101,6 +103,7 @@ void AddPrefsDefaults(void)
 	PrefsAddBool("nocdrom", false);
 	PrefsAddBool("nonet", false);
 	PrefsAddBool("nosound", false);
+	PrefsAddBool("usbuim", false);
 	PrefsAddBool("nogui", false);
 	PrefsAddBool("sandbox", true);
 	PrefsAddBool("noclipconversion", false);
