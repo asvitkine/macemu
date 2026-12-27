@@ -33,6 +33,8 @@ prefs_desc common_prefs_items[] = {
 	{"floppy", TYPE_STRING, true,     "device/file name of Mac floppy drive"},
 	{"cdrom", TYPE_STRING, true,      "device/file names of Mac CD-ROM drive"},
 	{"extfs", TYPE_STRING, false,     "root path of ExtFS"},
+	{"scsidisk", TYPE_STRING, true,   "disk image with a partition map as a SCSI disk; \"<id>:path\" sets the SCSI ID"},
+	{"scsicdrom", TYPE_STRING, true,  "CD image in a SCSI CD-ROM drive; \"<id>:path\" sets the SCSI ID"},
 	{"scsi0", TYPE_STRING, false,     "SCSI target for Mac SCSI ID 0"},
 	{"scsi1", TYPE_STRING, false,     "SCSI target for Mac SCSI ID 1"},
 	{"scsi2", TYPE_STRING, false,     "SCSI target for Mac SCSI ID 2"},
@@ -52,6 +54,7 @@ prefs_desc common_prefs_items[] = {
 	{"rom", TYPE_STRING, false,       "path of ROM file"},
 	{"bootdrive", TYPE_INT32, false,  "boot drive number"},
 	{"bootdriver", TYPE_INT32, false, "boot driver number"},
+	{"bootscsi", TYPE_INT32, false,   "SCSI ID (0-6) of the \"scsidisk\"/\"scsicdrom\" to start up from, -1 = none"},
 	{"ramsize", TYPE_INT32, false,    "size of Mac RAM in bytes"},
 	{"frameskip", TYPE_INT32, false,  "number of frames to skip in refreshed video modes"},
 	{"modelid", TYPE_INT32, false,    "Mac Model ID (Gestalt Model ID minus 6)"},
@@ -107,6 +110,7 @@ void AddPrefsDefaults(void)
 	PrefsAddBool("udpappletalkonly", false);
 	PrefsAddInt32("bootdriver", 0);
 	PrefsAddInt32("bootdrive", 0);
+	PrefsAddInt32("bootscsi", -1);
 	PrefsAddInt32("ramsize", 8 * 1024 * 1024);
 	PrefsAddInt32("frameskip", 6);
 	PrefsAddInt32("modelid", 5);	// Mac IIci

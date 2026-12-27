@@ -36,6 +36,7 @@
 #include "disk.h"
 #include "cdrom.h"
 #include "scsi.h"
+#include "scsi_target.h"
 #include "video.h"
 #include "audio.h"
 #include "ether.h"
@@ -95,6 +96,7 @@ void EmulOp(uint16 opcode, M68kRegisters *r)
 			D(bug("*** RESET ***\n"));
 			tick_inhibit = true;
 			CDROMRemount(); // for System 7.x
+			SCSISetSystemOpen(false);
 			TimerReset();
 			EtherReset();
 			AudioReset();
@@ -398,6 +400,7 @@ void EmulOp(uint16 opcode, M68kRegisters *r)
 		case M68K_EMUL_OP_SCSI_DISPATCH: {	// SCSIDispatch() replacement
 			uint32 ret = ReadMacInt32(r->a[7]);		// Get return address
 			uint16 sel = ReadMacInt16(r->a[7] + 4);	// Get selector
+			SCSISetCaller(ret >= ROMBaseMac && ret < ROMBaseMac + ROMSize, ScsiTargetBootID());
 			r->a[7] += 6;
 			int stack = 0;
 			switch (sel) {

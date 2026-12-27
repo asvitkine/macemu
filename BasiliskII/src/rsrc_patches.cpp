@@ -29,6 +29,7 @@
 #include "audio.h"
 #include "audio_defs.h"
 #include "rsrc_patches.h"
+#include "scsi.h"
 
 #if ENABLE_MON
 #include "mon.h"
@@ -91,6 +92,7 @@ void CheckLoad(uint32 type, int16 id, uint8 *p, uint32 size)
 	
 	if (type == FOURCC('b','o','o','t') && id == 3) {
 		D(bug(" boot 3 found\n"));
+		SCSISetSystemOpen(true);	// the startup volume is mounted
 
 		// Set boot stack pointer (7.5, 7.6, 7.6.1, 8.0)
 		static const uint8 dat[] = {0x22, 0x00, 0xe4, 0x89, 0x90, 0x81, 0x22, 0x40};

@@ -27,6 +27,7 @@
 #include "disk.h"
 #include "cdrom.h"
 #include "scsi.h"
+#include "scsi_target.h"
 #include "extfs.h"
 #include "audio.h"
 #include "video.h"
@@ -55,6 +56,10 @@ static void mon_write_byte_b2(uintptr adr, uint32 b)
 	WriteMacInt8(adr, b);
 }
 #endif
+
+
+// Default startup device in PRAM as set at startup
+static uint8 boot_xpram[4];
 
 
 /*
@@ -140,6 +145,19 @@ bool InitAll(const char *vmdir)
 	XPRAM[0x7a] = i16 >> 8;
 	XPRAM[0x7b] = i16 & 0xff;
 
+	// Start up from a "scsidisk"/"scsicdrom" device: the ROM tries the SCSI
+	// driver given by its reference number (-33 - SCSI ID) first
+	ScsiTargetInit();
+	int boot_scsi = ScsiTargetBootID();
+	if (boot_scsi >= 0) {
+		i16 = -33 - boot_scsi;
+		XPRAM[0x78] = 0;
+		XPRAM[0x79] = 0;
+		XPRAM[0x7a] = i16 >> 8;
+		XPRAM[0x7b] = i16 & 0xff;
+	}
+	memcpy(boot_xpram, XPRAM + 0x78, 4);
+
 	// Init drivers
 	SonyInit();
 	DiskInit();
@@ -209,6 +227,25 @@ void CDROMOpenDone() {
  *  Deinitialize everything
  */
 
+// Keep a SCSI startup device picked in the Startup Disk control panel: the
+// prefs overwrite the PRAM's default startup device at every start, so put
+// that choice into "bootscsi" (and clear it when something else was picked)
+static void save_boot_choice(void)
+{
+	if (ScsiTargetCount() == 0 || memcmp(boot_xpram, XPRAM + 0x78, 4) == 0)
+		return;
+	int16 ref = (XPRAM[0x7a] << 8) | XPRAM[0x7b];
+	int id = -33 - ref;
+	int new_id = -1;
+	if (XPRAM[0x78] == 0 && XPRAM[0x79] == 0 && ScsiTargetPresent(id))
+		new_id = id;
+	if (new_id == ScsiTargetBootID())
+		return;
+	printf("Startup disk changed in Mac OS: \"bootscsi %d\" saved\n", new_id);
+	PrefsReplaceInt32("bootscsi", new_id);
+	SavePrefsItem("bootscsi");
+}
+
 void ExitAll(void)
 {
 #if ENABLE_MON
@@ -217,6 +254,7 @@ void ExitAll(void)
 #endif
 
 	// Save XPRAM
+	save_boot_choice();
 	XPRAMExit();
 
 	// Exit video
@@ -247,6 +285,7 @@ void ExitAll(void)
 
 	// Exit drivers
 	SCSIExit();
+	ScsiTargetExit();
 	CDROMExit();
 	DiskExit();
 	SonyExit();
