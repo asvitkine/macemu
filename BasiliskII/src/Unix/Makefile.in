@@ -45,8 +45,8 @@ SRCS = ../main.cpp ../prefs.cpp ../prefs_items.cpp ../vm_bundle.cpp \
     ../emul_op.cpp ../macos_util.cpp ../xpram.cpp xpram_unix.cpp ../timer.cpp \
     timer_unix.cpp ../adb.cpp ../serial.cpp ../imagewriter.cpp ../ether.cpp \
     ../sony.cpp ../disk.cpp ../cdrom.cpp ../scsi.cpp ../video.cpp \
-    ../audio.cpp ../extfs.cpp disk_sparsebundle.cpp \
-	tinyxml2.cpp \
+    ../audio.cpp ../extfs.cpp ../disk_sparsebundle.cpp \
+    ../third_party/tinyxml2/tinyxml2.cpp \
     ../user_strings.cpp user_strings_unix.cpp sshpty.c strlcpy.c \
     $(XPLAT_SRCS) $(SYSSRCS) $(CPUSRCS) $(SLIRP_SRCS)
 APP_FLAVOR ?=
