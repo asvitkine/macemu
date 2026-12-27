@@ -64,9 +64,9 @@ OBJ_SS     = obj_ss
 # -------------------------------------------------------------------------
 COMMON_SRCS = \
 	main_chameleon.cpp emu_runtime.cpp chameleon_icon.cpp prefs_items_unified.cpp user_strings_unified.cpp launcher_app.cpp @DISK_BROKER_SRC@ launcher_print_spool.cpp \
-	prefs.cpp vm_bundle.cpp timer.cpp adb.cpp imagewriter.cpp sony.cpp disk.cpp cdrom.cpp scsi.cpp audio.cpp extfs.cpp @BINCUE_SRCS@ \
+	prefs.cpp vm_bundle.cpp timer.cpp adb.cpp imagewriter.cpp sony.cpp disk.cpp disk_sparsebundle.cpp cdrom.cpp scsi.cpp audio.cpp extfs.cpp @BINCUE_SRCS@ \
 	vm_alloc.cpp sigsegv.cpp video_blit.cpp \
-	sys_unix.cpp prefs_unix.cpp timer_unix.cpp serial_unix.cpp disk_sparsebundle.cpp tinyxml2.cpp sshpty.c strlcpy.c \
+	sys_unix.cpp prefs_unix.cpp timer_unix.cpp serial_unix.cpp tinyxml2.cpp sshpty.c strlcpy.c \
 	scsi_dummy.cpp \
 	audio_sdl.cpp audio_sdl3.cpp sdl_hot_insert.cpp vm_process.cpp prefs_editor_imgui.cpp imgui_prefs_ui.cpp \
 	imgui.cpp imgui_draw.cpp imgui_tables.cpp imgui_widgets.cpp imgui_stdlib.cpp \
@@ -199,6 +199,7 @@ $(OBJ_COMMON)/%.o: $(B2_SRC)/MacOSX/%.mm | $(OBJ_COMMON) ; $(COMPILE_COMMON_CXX)
 $(OBJ_COMMON)/%.o: $(B2_SRC)/third_party/imgui/%.cpp | $(OBJ_COMMON) ; $(COMPILE_COMMON_CXX)
 $(OBJ_COMMON)/%.o: $(B2_SRC)/third_party/imgui/misc/cpp/%.cpp | $(OBJ_COMMON) ; $(COMPILE_COMMON_CXX)
 $(OBJ_COMMON)/%.o: $(B2_SRC)/third_party/imgui/backends/%.cpp | $(OBJ_COMMON) ; $(COMPILE_COMMON_CXX)
+$(OBJ_COMMON)/%.o: $(B2_SRC)/third_party/tinyxml2/%.cpp | $(OBJ_COMMON) ; $(COMPILE_COMMON_CXX)
 $(OBJ_COMMON)/slirp_%.o: $(B2_SRC)/slirp/%.c | $(OBJ_COMMON) ; $(COMPILE_COMMON_CC)
 
 # -------------------------------------------------------------------------

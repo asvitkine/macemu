@@ -47,7 +47,7 @@ SRCS = ../main.cpp main_unix.cpp ../prefs.cpp ../prefs_items.cpp ../vm_bundle.cp
     ../macos_util.cpp ../timer.cpp timer_unix.cpp ../xpram.cpp xpram_unix.cpp \
     ../adb.cpp ../imagewriter.cpp ../sony.cpp ../disk.cpp ../cdrom.cpp ../scsi.cpp \
     ../gfxaccel.cpp ../video.cpp ../audio.cpp ../ether.cpp ../thunks.cpp \
-    ../serial.cpp ../extfs.cpp disk_sparsebundle.cpp tinyxml2.cpp \
+    ../serial.cpp ../extfs.cpp ../disk_sparsebundle.cpp ../third_party/tinyxml2/tinyxml2.cpp \
     ../user_strings.cpp user_strings_unix.cpp \
     sshpty.c strlcpy.c $(XPLAT_SRCS) $(SYSSRCS) $(GFXACCEL_SRCS) $(CPUSRCS) $(MONSRCS) $(SLIRP_SRCS)
 APP = SheepShaver

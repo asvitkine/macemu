@@ -150,11 +150,12 @@ protected:
 };
 
 disk_generic::status disk_vhd_factory(const char *path,
-		bool read_only, disk_generic **disk) {
+		bool read_only, std::unique_ptr<disk_generic> *disk) {
 	int size;
 	vhd_context_t *ctx = NULL;
 	disk_generic::status st = vhd_unix_open(path, &size, read_only, &ctx);
-	if (st == disk_generic::DISK_VALID)
-		*disk = new disk_vhd(ctx, read_only, size);
+	if (st == disk_generic::DISK_VALID) {
+		disk->reset(new disk_vhd(ctx, read_only, size));
+	}
 	return st;
 }

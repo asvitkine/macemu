@@ -50,11 +50,11 @@ $(SRCARCHIVE): $(SRCS) $(DOCS)
 #
 links:
 	(cd src/Windows; if [ ! -e m4 ]; then ln -s ../../../BasiliskII/src/Unix/m4 2>/dev/null || cp -fpR ../../../BasiliskII/src/Unix/m4 .; fi)
-	@list='adb.cpp audio.cpp cdrom.cpp disk.cpp extfs.cpp imagewriter.cpp pict.c \
+	@list='adb.cpp audio.cpp cdrom.cpp disk.cpp disk_sparsebundle.cpp extfs.cpp imagewriter.cpp pict.c \
 	       prefs.cpp scsi.cpp sony.cpp timer.cpp xpram.cpp \
 	       bincue.cpp include/bincue.h \
 	       include/adb.h include/audio.h include/audio_defs.h \
-	       include/cdrom.h include/clip.h include/debug.h include/disk.h \
+	       include/cdrom.h include/clip.h include/debug.h include/disk.h include/disk_generic.h \
 	       include/emu_mode.h \
 	       include/extfs.h include/extfs_defs.h include/imagewriter.h include/pict.h \
 	       include/prefs.h include/scsi.h include/serial.h include/prefs_editor.h \
@@ -72,11 +72,10 @@ links:
 	       Unix/keycodes Unix/tunconfig Unix/clip_unix.cpp \
 	       Unix/Linux/scsi_linux.cpp Unix/Linux/NetDriver Unix/ether_unix.cpp \
 	       Unix/ldscripts \
-	       Unix/tinyxml2.h Unix/tinyxml2.cpp Unix/disk_unix.h \
-	       Unix/disk_sparsebundle.cpp \
+	       Unix/disk_unix.h \
 	       Unix/Darwin/lowmem.c Unix/Darwin/pagezero.c Unix/Darwin/testlmem.sh \
 	       dummy/audio_dummy.cpp dummy/clip_dummy.cpp \
-	       dummy/prefs_editor_dummy.cpp dummy/scsi_dummy.cpp SDL slirp \
+	       dummy/prefs_editor_dummy.cpp dummy/scsi_dummy.cpp SDL slirp third_party \
 	       MacOSX/sys_darwin.cpp MacOSX/clip_macosx.cpp MacOSX/clip_macosx64.mm \
 	       Unix/cpr.sh \
 	       MacOSX/extfs_macosx.cpp Windows/clip_windows.cpp \

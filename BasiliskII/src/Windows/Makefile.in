@@ -61,12 +61,13 @@ SRCS = ../main.cpp main_windows.cpp ../prefs.cpp ../prefs_items.cpp ../vm_bundle
     sys_windows.cpp ../rom_patches.cpp ../slot_rom.cpp ../rsrc_patches.cpp \
     ../emul_op.cpp ../macos_util.cpp ../xpram.cpp xpram_windows.cpp ../timer.cpp \
     timer_windows.cpp ../adb.cpp ../serial.cpp ../imagewriter.cpp serial_windows.cpp \
-    ../ether.cpp ether_windows.cpp ../sony.cpp ../disk.cpp ../cdrom.cpp \
+    ../ether.cpp ether_windows.cpp ../sony.cpp ../disk.cpp ../disk_sparsebundle.cpp ../cdrom.cpp \
     ../scsi.cpp ../dummy/scsi_dummy.cpp ../video.cpp \
     ../SDL/video_sdl.cpp ../SDL/video_sdl2.cpp ../SDL/video_sdl3.cpp ../SDL/sdl_hot_insert.cpp \
     video_blit.cpp ../audio.cpp ../SDL/audio_sdl.cpp ../SDL/audio_sdl3.cpp clip_windows.cpp \
 	../extfs.cpp extfs_windows.cpp ../user_strings.cpp user_strings_windows.cpp \
     vm_alloc.cpp sigsegv.cpp posix_emu.cpp util_windows.cpp \
+    ../third_party/tinyxml2/tinyxml2.cpp \
     $(PREFS_EDITOR_SRCS) BasiliskII.rc \
     $(CDENABLESRCS) $(ROUTERSRCS) $(CPUSRCS) $(EXTRASRCS) $(SLIRP_OBJS)
 

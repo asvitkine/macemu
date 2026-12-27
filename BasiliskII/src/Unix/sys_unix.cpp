@@ -676,15 +676,16 @@ void *Sys_open(const char *name, bool read_only, bool is_cdrom)
 
 	for (int i = 0; disk_factories[i]; ++i) {
 		disk_factory *f = disk_factories[i];
-		disk_generic *generic;
+		std::unique_ptr<disk_generic> generic;
 		disk_generic::status st = f(name, read_only, &generic);
-		if (st == disk_generic::DISK_INVALID)
+		if (st == disk_generic::DISK_INVALID) {
 			return NULL;
+		}
 		if (st == disk_generic::DISK_VALID) {
 			mac_file_handle *fh = open_filehandle(name);
-			fh->generic_disk = generic;
 			fh->file_size = generic->size();
 			fh->read_only = generic->is_read_only();
+			fh->generic_disk = generic.release();
 			fh->is_media_present = true;
 			sys_add_mac_file_handle(fh);
 			return fh;

@@ -34,6 +34,7 @@ using std::min;
 #include "prefs.h"
 #include "user_strings.h"
 #include "sys.h"
+#include "disk_generic.h"
 
 #include "cd_defs.h"
 #include "cdenable/ntcd.h"
@@ -62,6 +63,7 @@ struct file_handle {
 	bool is_media_present;
 	bool is_tray_locked;
 	HANDLE storage_ejection_handle;  // Handle used for storage ejection prevention
+	std::unique_ptr<disk_generic> generic_disk;
 
 #if defined(BINCUE)
 	bool is_bincue;		// Flag: BIN CUE file
@@ -461,6 +463,30 @@ void *Sys_open(const char *path_name, bool read_only, bool is_cdrom)
 {
 	file_handle * fh = NULL;
 
+	// Check for sparsebundle directory images before raw file handling
+	if (!is_cdrom) {
+		std::unique_ptr<disk_generic> generic;
+		disk_generic::status st = disk_sparsebundle_factory(path_name, read_only, &generic);
+		if (st == disk_generic::DISK_INVALID) {
+			return NULL;
+		}
+		if (st == disk_generic::DISK_VALID) {
+			fh = new file_handle;
+			fh->name = _tcsdup(path_name);
+			fh->fh = INVALID_HANDLE_VALUE;
+			fh->is_file = true;
+			fh->is_floppy = false;
+			fh->is_cdrom = false;
+			fh->start_byte = 0;
+			fh->file_size = generic->size();
+			fh->read_only = generic->is_read_only();
+			fh->generic_disk = std::move(generic);
+			fh->is_media_present = true;
+			sys_add_file_handle(fh);
+			return fh;
+		}
+	}
+
 	// Parse path name and options
 	TCHAR name[MAX_PATH];
 	tcslcpy(name, path_name, lengthof(name));
@@ -601,7 +627,7 @@ void Sys_close(void *arg)
 		CloseHandle(fh->storage_ejection_handle);
 		fh->storage_ejection_handle = NULL;
 	}
-	if (fh->fh != NULL) {
+	if (fh->fh != NULL && fh->fh != INVALID_HANDLE_VALUE) {
 		CloseHandle(fh->fh);
 		fh->fh = NULL;
 	}
@@ -627,6 +653,10 @@ size_t Sys_read(void *arg, void *buffer, loff_t offset, size_t length)
 	if (fh->is_bincue)
 		return read_bincue(fh->bincue_fd, buffer, offset, length);
 #endif
+
+	if (fh->generic_disk) {
+		return fh->generic_disk->read(buffer, offset, length);
+	}
 
 	DWORD bytes_read = 0;
 
@@ -668,6 +698,10 @@ size_t Sys_write(void *arg, void *buffer, loff_t offset, size_t length)
 	file_handle *fh = (file_handle *)arg;
 	if (!fh)
 		return 0;
+
+	if (fh->generic_disk) {
+		return fh->generic_disk->write(buffer, offset, length);
+	}
 
 	DWORD bytes_written = 0;
 
