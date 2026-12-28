@@ -272,6 +272,7 @@ void LauncherApp::LoadConfig()
 		return;
 	}
 
+	std::string saved_selected_vm;
 	std::string line;
 	while (std::getline(f, line)) {
 		while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) {
@@ -292,6 +293,18 @@ void LauncherApp::LoadConfig()
 			backend_.ApplyTheme(val == "light" ? ImGuiTheme::Light : ImGuiTheme::Dark);
 		} else if (key == "vm" && !val.empty()) {
 			AddVmBundle(val, false);
+		} else if (key == "selected_vm" && !val.empty()) {
+			saved_selected_vm = val;
+		}
+	}
+
+	if (!saved_selected_vm.empty()) {
+		std::string canon = CanonicalizeVmDir(saved_selected_vm.c_str());
+		for (int i = 0; i < static_cast<int>(vms_.size()); ++i) {
+			if (vms_[i].bundle_path == canon || vms_[i].bundle_path == saved_selected_vm) {
+				SelectVm(i);
+				break;
+			}
 		}
 	}
 }
@@ -316,6 +329,9 @@ void LauncherApp::SaveConfig() const
 		f << "theme " << (backend_.GetTheme() == ImGuiTheme::Light ? "light" : "dark") << "\n";
 		for (const auto &vm : vms_) {
 			f << "vm " << SanitizeConfigField(vm.bundle_path) << "\n";
+		}
+		if (selected_idx_ >= 0 && selected_idx_ < static_cast<int>(vms_.size())) {
+			f << "selected_vm " << SanitizeConfigField(vms_[selected_idx_].bundle_path) << "\n";
 		}
 		f.flush();
 		if (!f) {
@@ -1356,14 +1372,6 @@ void LauncherApp::DrawUi()
 				SaveVmPrefs(vm);
 			}
 		}
-		if (!io.WantTextInput &&
-		    (ImGui::IsKeyPressed(ImGuiKey_Delete, false) || ImGui::IsKeyPressed(ImGuiKey_Backspace, false)) &&
-		    selected_idx_ >= 0 && selected_idx_ < static_cast<int>(vms_.size())) {
-			if (!vms_[selected_idx_].process.IsRunning()) {
-				remove_vm_idx_ = selected_idx_;
-				open_remove_modal_ = true;
-			}
-		}
 	}
 
 	DrawNewVmModal();
@@ -1389,7 +1397,8 @@ void LauncherApp::DrawVmLibraryPane()
 	ImGui::BeginChild("##VmListScroll", ImVec2(0.0f, -footer_h), ImGuiChildFlags_None);
 
 	const std::string filter_lc = ToLowerStr(search_filter_);
-	int swap_a = -1, swap_b = -1;
+	int move_src = -1, move_dst = -1;
+	float last_row_max_y = -1.0f;
 
 	ImDrawList *dl = ImGui::GetWindowDrawList();
 	const float line_h = ImGui::GetTextLineHeight();
@@ -1413,11 +1422,24 @@ void LauncherApp::DrawVmLibraryPane()
 		}
 
 		if (ImGui::Selectable("##vm_row", selected, 0, ImVec2(avail_w, row_h))) {
-			SelectVm(i);
+			if (selected_idx_ != i) {
+				SelectVm(i);
+				SaveConfig();
+			}
 		}
 
 		if (selected) {
 			ImGui::PopStyleColor(2);
+		}
+		last_row_max_y = ImGui::GetItemRectMax().y;
+
+		if (filter_lc.empty()) {
+			if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_None)) {
+				ImGui::SetDragDropPayload("MACEMU_VM_IDX", &i, sizeof(int));
+				ImGui::TextUnformatted(vm.display_name.c_str());
+				ImGui::EndDragDropSource();
+			}
+			HandleDragDropReorderTarget("MACEMU_VM_IDX", i, ui_s, move_src, move_dst);
 		}
 
 		if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0) && !vm.missing) {
@@ -1457,12 +1479,12 @@ void LauncherApp::DrawVmLibraryPane()
 			}
 			ImGui::Separator();
 			if (ImGui::MenuItem("Move Up", nullptr, false, i > 0)) {
-				swap_a = i;
-				swap_b = i - 1;
+				move_src = i;
+				move_dst = i - 1;
 			}
 			if (ImGui::MenuItem("Move Down", nullptr, false, i + 1 < static_cast<int>(vms_.size()))) {
-				swap_a = i;
-				swap_b = i + 1;
+				move_src = i;
+				move_dst = i + 1;
 			}
 			ImGui::Separator();
 			if (ImGui::MenuItem("Remove from List...", nullptr, false, !is_running)) {
@@ -1522,14 +1544,28 @@ void LauncherApp::DrawVmLibraryPane()
 		ImGui::PopID();
 	}
 
-	if (swap_a >= 0 && swap_b >= 0 &&
-	    swap_a < static_cast<int>(vms_.size()) && swap_b < static_cast<int>(vms_.size())) {
-		std::swap(vms_[swap_a], vms_[swap_b]);
+	if (filter_lc.empty() && !vms_.empty()) {
+		ImVec2 rem = ImGui::GetContentRegionAvail();
+		if (rem.y > 0.0f) {
+			ImGui::Dummy(ImVec2(rem.x, rem.y));
+			HandleDragDropReorderTarget("MACEMU_VM_IDX", static_cast<int>(vms_.size()) - 1,
+			                            ui_s, move_src, move_dst,
+			                            (last_row_max_y >= 0.0f) ? last_row_max_y : ImGui::GetItemRectMin().y);
+		}
+	}
+
+	if (move_src >= 0 && move_dst >= 0 && move_src != move_dst &&
+	    move_src < static_cast<int>(vms_.size()) && move_dst < static_cast<int>(vms_.size())) {
+		const int lo = std::min(move_src, move_dst);
+		const int hi = std::max(move_src, move_dst);
+		const int mid = (move_src < move_dst) ? (move_src + 1) : move_src;
+		std::rotate(vms_.begin() + lo, vms_.begin() + mid, vms_.begin() + hi + 1);
+		const int step = (move_src < move_dst) ? -1 : 1;
 		for (int *idx : {&selected_idx_, &rename_vm_idx_, &remove_vm_idx_, &log_vm_idx_}) {
-			if (*idx == swap_a) {
-				*idx = swap_b;
-			} else if (*idx == swap_b) {
-				*idx = swap_a;
+			if (*idx == move_src) {
+				*idx = move_dst;
+			} else if (*idx >= lo && *idx <= hi) {
+				*idx += step;
 			}
 		}
 		SaveConfig();
@@ -1806,15 +1842,18 @@ void LauncherApp::DrawNewVmModal()
 	}
 
 	ImGui::Separator();
-	ImGui::TextUnformatted("ROM File (Optional)");
+	ImGui::TextUnformatted("ROM File");
 	ImGui::SetNextItemWidth(-104.0f * ui_s);
-	ImGui::InputText("##new_vm_rom", &new_vm_rom_path_);
+	if (ImGui::InputText("##new_vm_rom", &new_vm_rom_path_)) {
+		new_vm_error_.clear();
+	}
 	ImGui::SameLine();
 	if (ImGui::Button("Browse...##newrom", ImVec2(-1.0f, 0.0f))) {
 		dialogs_.OpenFile(backend_.GetNativeWindowHandle(), new_vm_parent_dir_,
 		                  {{"Mac ROM Files", "rom;ROM;bin"}, {"All Files", "*"}},
 		                  [this](const std::string &p) {
 			                  new_vm_rom_path_ = p;
+			                  new_vm_error_.clear();
 			                  RomInspection info = InspectRomFile(p);
 			                  if (info.readable && info.detected_arch == VmArch::M68k) {
 				                  new_vm_arch_idx_ = 0;
@@ -1823,23 +1862,22 @@ void LauncherApp::DrawNewVmModal()
 			                  }
 		                  });
 	}
-	if (!new_vm_rom_path_.empty()) {
-		ImGui::Checkbox("Copy ROM into VM bundle", &new_vm_copy_rom_);
-	}
+	ImGui::Checkbox("Copy ROM into VM bundle", &new_vm_copy_rom_);
 
 	ImGui::Checkbox("Create initial blank disk image", &new_vm_create_disk_);
 	if (new_vm_create_disk_) {
 		ImGui::SetNextItemWidth(140.0f * ui_s);
 		ImGui::InputInt("Disk Size (MB)", &new_vm_disk_mb_, 64, 256);
 		new_vm_disk_mb_ = std::clamp(new_vm_disk_mb_, 8, 32768);
+		ImGui::AlignTextToFramePadding();
 		ImGui::TextUnformatted("Disk Format:");
-		ImGui::SameLine();
-		if (ImGui::RadioButton("Fixed Size (.dsk)", !new_vm_disk_sparse_)) {
-			new_vm_disk_sparse_ = false;
-		}
 		ImGui::SameLine();
 		if (ImGui::RadioButton("Sparse Bundle (.sparsebundle)", new_vm_disk_sparse_)) {
 			new_vm_disk_sparse_ = true;
+		}
+		ImGui::SameLine();
+		if (ImGui::RadioButton("Fixed Size (.dsk)", !new_vm_disk_sparse_)) {
+			new_vm_disk_sparse_ = false;
 		}
 	}
 
@@ -1857,6 +1895,10 @@ void LauncherApp::DrawNewVmModal()
 			new_vm_error_ = "Please enter a valid VM name (no slashes or '..').";
 		} else if (trimmed_loc.empty()) {
 			new_vm_error_ = "Please provide a location folder.";
+		} else if (trimmed_rom.empty()) {
+			new_vm_error_ = "Please select a Macintosh ROM file.";
+		} else if (!InspectRomFile(trimmed_rom).readable) {
+			new_vm_error_ = "Selected ROM file was not found or is unreadable.";
 		} else {
 			std::string ext = (new_vm_arch_idx_ == 0) ? ".b2vm" : ".sheepvm";
 			fs::path bundle = Utf8ToPath(trimmed_loc) / Utf8ToPath(trimmed_name + ext);
@@ -1872,20 +1914,18 @@ void LauncherApp::DrawNewVmModal()
 				doc.PopulateDefaults(arch);
 
 				bool ok = true;
-				if (!trimmed_rom.empty()) {
-					fs::path src_rom = Utf8ToPath(trimmed_rom);
-					if (new_vm_copy_rom_) {
-						fs::path dst_rom = bundle / src_rom.filename();
-						fs::copy_file(src_rom, dst_rom, fs::copy_options::overwrite_existing, ec);
-						if (ec) {
-							new_vm_error_ = "Failed to copy ROM file: " + ec.message();
-							ok = false;
-						} else {
-							doc.SetString("rom", PathToUtf8(dst_rom.filename()));
-						}
+				fs::path src_rom = Utf8ToPath(trimmed_rom);
+				if (new_vm_copy_rom_) {
+					fs::path dst_rom = bundle / src_rom.filename();
+					fs::copy_file(src_rom, dst_rom, fs::copy_options::overwrite_existing, ec);
+					if (ec) {
+						new_vm_error_ = "Failed to copy ROM file: " + ec.message();
+						ok = false;
 					} else {
-						doc.SetString("rom", trimmed_rom);
+						doc.SetString("rom", PathToUtf8(dst_rom.filename()));
 					}
+				} else {
+					doc.SetString("rom", trimmed_rom);
 				}
 
 				if (ok && new_vm_create_disk_) {
