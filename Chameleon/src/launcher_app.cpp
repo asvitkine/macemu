@@ -1518,7 +1518,8 @@ void LauncherApp::DrawVmLibraryPane()
 		ImVec2 pill_min(pos.x + pad_x, sub_y);
 		ImVec2 pill_max(pill_min.x + pill_w, pill_min.y + pill_h);
 		ImU32 pill_bg = selected
-			? IM_COL32(255, 255, 255, 48)
+			? (is_68k ? IM_COL32(255, 255, 255, 48)
+			          : (is_dark ? IM_COL32(132, 74, 184, 255) : IM_COL32(120, 56, 176, 255)))
 			: (is_dark
 				? (is_68k ? IM_COL32(48, 118, 200, 220) : IM_COL32(132, 74, 184, 220))
 				: (is_68k ? IM_COL32(36, 108, 196, 255) : IM_COL32(120, 56, 176, 255)));
