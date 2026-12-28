@@ -52,6 +52,8 @@ const char *VmArchToPrefString(VmArch arch);
 const char *VmArchDisplayName(VmArch arch);
 std::string MakeRelativeToBundle(const std::string &vmdir, const std::string &abs_path);
 bool CreateDiskImage(const std::string &path, uint64_t size_mb, bool sparse = false, std::string *error_out = nullptr);
+void HandleDragDropReorderTarget(const char *payload_type, int row_idx, float ui_s, int &drag_src, int &drag_dst,
+                                 float override_line_y = -1.0f);
 
 class PrefsDocument;
 
@@ -181,7 +183,7 @@ private:
 	std::string new_disk_path_;
 	int new_disk_size_mb_ = 500;
 	bool new_disk_overwrite_ = false;
-	bool new_disk_sparse_ = false;
+	bool new_disk_sparse_ = true;
 	std::string create_disk_error_;
 
 	struct ConvertSession;

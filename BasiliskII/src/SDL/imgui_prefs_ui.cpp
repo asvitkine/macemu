@@ -32,6 +32,7 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -1317,7 +1318,7 @@ void ImGuiPrefsPanel::ResetTransientState()
 	open_create_disk_modal_ = false;
 	new_disk_path_.clear();
 	new_disk_overwrite_ = false;
-	new_disk_sparse_ = false;
+	new_disk_sparse_ = true;
 	create_disk_error_.clear();
 	convert_.reset();
 	copy_feedback_.clear();
@@ -1464,32 +1465,66 @@ void ImGuiPrefsPanel::DrawSidebar(const DrawContext &ctx)
 	}
 }
 
-static void HandleDragDropReorderTarget(const char *payload_type, int row_idx,
-                                        float ui_s, int &drag_src, int &drag_dst)
+static void DrawDragDropInsertBar(ImDrawList *window_dl, const ImVec2 &rmin, const ImVec2 &rmax,
+                                  float line_y, float ui_s)
 {
+	const float dot_r = 3.5f * ui_s;
+	const ImVec2 clip_min = window_dl->GetClipRectMin();
+	const ImVec2 clip_max = window_dl->GetClipRectMax();
+	const float x_min = std::max(rmin.x, clip_min.x);
+	const float x_max = std::min(rmax.x, clip_max.x);
+	if (clip_min.y + dot_r <= clip_max.y - dot_r) {
+		line_y = std::clamp(line_y, clip_min.y + dot_r, clip_max.y - dot_r);
+	}
+	ImDrawList *fg = ImGui::GetForegroundDrawList();
+	fg->PushClipRect(clip_min, clip_max, true);
+	const ImU32 col = ImGui::GetColorU32(ImGuiCol_DragDropTarget);
+	fg->AddLine(ImVec2(x_min, line_y), ImVec2(x_max, line_y), col, 2.5f * ui_s);
+	fg->AddCircleFilled(ImVec2(x_min + dot_r, line_y), dot_r, col);
+	fg->PopClipRect();
+}
+
+void HandleDragDropReorderTarget(const char *payload_type, int row_idx,
+                                 float ui_s, int &drag_src, int &drag_dst,
+                                 float override_line_y)
+{
+	const ImVec2 rmin = ImGui::GetItemRectMin();
+	const ImVec2 rmax = ImGui::GetItemRectMax();
+	ImDrawList *window_dl = ImGui::GetWindowDrawList();
+
 	if (ImGui::BeginDragDropTarget()) {
 		const ImGuiDragDropFlags accept_flags =
 			ImGuiDragDropFlags_AcceptBeforeDelivery | ImGuiDragDropFlags_AcceptNoDrawDefaultRect;
 		if (const ImGuiPayload *payload = ImGui::AcceptDragDropPayload(payload_type, accept_flags)) {
 			if (payload->Data && payload->DataSize == sizeof(int)) {
 				int from = *static_cast<const int *>(payload->Data);
-				if (from != row_idx) {
-					ImVec2 rmin = ImGui::GetItemRectMin();
-					ImVec2 rmax = ImGui::GetItemRectMax();
-					// Moving upward inserts above this row; moving downward inserts below it.
-					float line_y = (from > row_idx) ? rmin.y : rmax.y;
-					ImU32 col = ImGui::GetColorU32(ImGuiCol_DragDropTarget);
-					ImDrawList *dl = ImGui::GetWindowDrawList();
-					dl->AddLine(ImVec2(rmin.x, line_y), ImVec2(rmax.x, line_y), col, 2.5f * ui_s);
-					dl->AddCircleFilled(ImVec2(rmin.x + 3.0f * ui_s, line_y), 3.5f * ui_s, col);
-					if (payload->IsDelivery()) {
-						drag_src = from;
-						drag_dst = row_idx;
-					}
+				float line_y = (override_line_y >= 0.0f)
+					? override_line_y
+					: ((from == row_idx)
+						? ((ImGui::GetMousePos().y < (rmin.y + rmax.y) * 0.5f) ? rmin.y : rmax.y)
+						: ((from > row_idx) ? rmin.y : rmax.y));
+				DrawDragDropInsertBar(window_dl, rmin, rmax, line_y, ui_s);
+				if (payload->IsDelivery() && from != row_idx) {
+					drag_src = from;
+					drag_dst = row_idx;
 				}
 			}
 		}
 		ImGui::EndDragDropTarget();
+		return;
+	}
+
+	// BeginDragDropTarget() skips the drag source item itself; still draw the bar when hovering it.
+	if (const ImGuiPayload *active = ImGui::GetDragDropPayload()) {
+		if (active->IsDataType(payload_type) && active->Data && active->DataSize == sizeof(int)) {
+			int from = *static_cast<const int *>(active->Data);
+			if (from == row_idx && ImGui::IsMouseHoveringRect(rmin, rmax)) {
+				float line_y = (override_line_y >= 0.0f)
+					? override_line_y
+					: ((ImGui::GetMousePos().y < (rmin.y + rmax.y) * 0.5f) ? rmin.y : rmax.y);
+				DrawDragDropInsertBar(window_dl, rmin, rmax, line_y, ui_s);
+			}
+		}
 	}
 }
 
@@ -1523,7 +1558,11 @@ void ImGuiPrefsPanel::DrawVolumesTab(const DrawContext &ctx)
 		ImGui::TableHeadersRow();
 
 		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 2.0f));
+		ImGui::PushStyleVar(ImGuiStyleVar_SelectableTextAlign, ImVec2(0.0f, 0.5f));
 		const float row_h = ImGui::GetFrameHeight();
+		const ImU32 col_hdr = ImGui::GetColorU32(ImGuiCol_Header);
+		const ImU32 col_hdr_hov = ImGui::GetColorU32(ImGuiCol_HeaderHovered);
+		const ImU32 col_hdr_act = ImGui::GetColorU32(ImGuiCol_HeaderActive);
 
 		for (int i = 0; i < static_cast<int>(disks.size()); ++i) {
 			ImGui::TableNextRow(0, row_h);
@@ -1553,12 +1592,23 @@ void ImGuiPrefsPanel::DrawVolumesTab(const DrawContext &ctx)
 			ImGui::Text("%d", i + 1);
 
 			ImGui::TableSetColumnIndex(1);
-			ImGui::AlignTextToFramePadding();
 			bool is_sel = (selected_disk_idx_ == i);
+			ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0, 0, 0, 0));
+			ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0, 0, 0, 0));
+			ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(0, 0, 0, 0));
 			if (ImGui::Selectable(display_path.c_str(), is_sel,
 			                      ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap,
 			                      ImVec2(0.0f, row_h))) {
 				selected_disk_idx_ = i;
+				is_sel = true;
+			}
+			ImGui::PopStyleColor(3);
+			const bool row_hovered = ImGui::IsItemHovered();
+			const bool row_held = ImGui::IsItemActive();
+			if (is_sel || row_hovered) {
+				ImU32 row_bg = (row_held && row_hovered) ? col_hdr_act
+				             : (row_hovered ? col_hdr_hov : col_hdr);
+				ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, row_bg);
 			}
 			if (!ctx.callbacks.read_only) {
 				if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_None)) {
@@ -1613,7 +1663,7 @@ void ImGuiPrefsPanel::DrawVolumesTab(const DrawContext &ctx)
 
 			ImGui::PopID();
 		}
-		ImGui::PopStyleVar();
+		ImGui::PopStyleVar(2);
 		ImGui::EndTable();
 	}
 
@@ -1685,9 +1735,9 @@ void ImGuiPrefsPanel::DrawVolumesTab(const DrawContext &ctx)
 	ImGui::SameLine();
 	if (ImGui::Button("Create...")) {
 		new_disk_size_mb_ = (ctx.arch == VmArch::M68k) ? 128 : 512;
-		new_disk_sparse_ = false;
+		new_disk_sparse_ = true;
 		fs::path base_dir = ctx.bundle_dir.empty() ? fs::path(".") : Utf8ToPath(ctx.bundle_dir);
-		fs::path candidate = UniqueChildPath(base_dir, "MacOS", ".dsk");
+		fs::path candidate = UniqueChildPath(base_dir, "MacOS", ".sparsebundle");
 		new_disk_path_ = ctx.bundle_dir.empty() ? candidate.filename().u8string() : candidate.u8string();
 		new_disk_overwrite_ = false;
 		create_disk_error_.clear();
@@ -1844,7 +1894,7 @@ void ImGuiPrefsPanel::DrawVolumesTab(const DrawContext &ctx)
 
 		std::string extfs_val = doc.GetString("extfs");
 		ImGui::SetNextItemWidth(path_w);
-		if (ImGui::InputText("##path", &extfs_val)) {
+		if (ImGui::InputTextWithHint("##path", "Disabled (leave blank for no shared folder)", &extfs_val)) {
 			doc.SetString("extfs", extfs_val);
 		}
 		ImGui::SameLine();
@@ -2010,12 +2060,17 @@ void ImGuiPrefsPanel::DrawGraphicsSoundTab(const DrawContext &ctx)
 		ImGui::EndCombo();
 	}
 
-	ImGui::SetNextItemWidth(96.0f);
+	constexpr float kComboWidth = 200.0f;
+	const float sep_w = ImGui::CalcTextSize("x").x;
+	const float spacing_x = ImGui::GetStyle().ItemSpacing.x;
+	const float half_w = std::floor((kComboWidth - sep_w - spacing_x * 2.0f) * 0.5f);
+	const float right_w = kComboWidth - sep_w - spacing_x * 2.0f - half_w;
+	ImGui::SetNextItemWidth(half_w);
 	bool dim_changed = ImGui::InputInt("##width", &width, 0, 0);
 	ImGui::SameLine();
 	ImGui::TextUnformatted("x");
 	ImGui::SameLine();
-	ImGui::SetNextItemWidth(96.0f);
+	ImGui::SetNextItemWidth(right_w);
 	dim_changed |= ImGui::InputInt("Resolution (W x H)", &height, 0, 0);
 	HelpMarker("Set 0 x 0 for native Maximum display dimensions.");
 	if (dim_changed) {
@@ -2634,15 +2689,16 @@ void ImGuiPrefsPanel::DrawCreateDiskModal(const DrawContext &ctx)
 
 	ImGui::TextUnformatted("Create a blank disk image and attach it to this VM.");
 	ImGui::Spacing();
+	ImGui::AlignTextToFramePadding();
 	ImGui::TextUnformatted("Format:");
 	ImGui::SameLine();
 	bool prev_sparse = new_disk_sparse_;
-	if (ImGui::RadioButton("Fixed Size (.dsk)", !new_disk_sparse_)) {
-		new_disk_sparse_ = false;
-	}
-	ImGui::SameLine();
 	if (ImGui::RadioButton("Sparse Bundle (.sparsebundle)", new_disk_sparse_)) {
 		new_disk_sparse_ = true;
+	}
+	ImGui::SameLine();
+	if (ImGui::RadioButton("Fixed Size (.dsk)", !new_disk_sparse_)) {
+		new_disk_sparse_ = false;
 	}
 	if (new_disk_sparse_ != prev_sparse) {
 		new_disk_path_ = SwapDiskExtension(new_disk_path_, new_disk_sparse_);
