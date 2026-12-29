@@ -967,7 +967,7 @@ void LauncherApp::StopVm(VmEntry &vm)
 	}
 	vm.stop_requested = true;
 	vm.process.Terminate();
-	SetStatus("Sent stop signal to " + vm.display_name + ".");
+	SetStatus("Sent stop request to " + vm.display_name + ".");
 }
 
 void LauncherApp::ForceStopVm(VmEntry &vm)
