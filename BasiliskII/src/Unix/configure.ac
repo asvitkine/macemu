@@ -16,9 +16,6 @@ dnl Some systems do not put corefiles in the currect directory, avoid saving
 dnl cores for the configure tests since some are intended to dump core.
 ulimit -c 0
 
-dnl Mac OS X GUI.
-AC_ARG_ENABLE(macosx-gui,    [  --enable-macosx-gui     enable Mac OS X GUI [default=no]], [WANT_MACOSX_GUI=$enableval], [WANT_MACOSX_GUI=no])
-
 dnl Mac OS X Sound
 AC_ARG_ENABLE(macosx-sound,  [  --enable-macosx-sound   enable Mac OS X Sound [default=no]], [WANT_MACOSX_SOUND=$enableval], [WANT_MACOSX_SOUND=no])
 
@@ -378,8 +375,8 @@ else
   SDL_SUPPORT="none"
 fi
 
-dnl We need X11, if not using SDL or Mac GUI.
-if [[ "x$WANT_SDL_VIDEO" = "xno" -a "x$WANT_MACOSX_GUI" = "xno" ]]; then
+dnl We need X11, if not using SDL.
+if [[ "x$WANT_SDL_VIDEO" = "xno" ]]; then
   AC_PATH_XTRA
   if [[ "x$no_x" = "xyes" ]]; then
     AC_MSG_ERROR([You need X11 to run Basilisk II.])
@@ -469,7 +466,7 @@ if [[ "x$WANT_IMGUI" = "xyes" ]]; then
   IMGUI_EXPLICIT=yes
 fi
 if [[ "x$WANT_IMGUI" = "xauto" ]]; then
-  if [[ "x$WANT_SDL_VIDEO" = "xyes" -a "x$WANT_MACOSX_GUI" != "xyes" -a \( "$WANT_SDL_VERSION_MAJOR" = "3" -o "$WANT_SDL_VERSION_MAJOR" = "2" -o "$WANT_SDL_VERSION_MAJOR" = "1" \) ]]; then
+  if [[ "x$WANT_SDL_VIDEO" = "xyes" -a \( "$WANT_SDL_VERSION_MAJOR" = "3" -o "$WANT_SDL_VERSION_MAJOR" = "2" -o "$WANT_SDL_VERSION_MAJOR" = "1" \) ]]; then
     WANT_IMGUI=yes
   else
     WANT_IMGUI=no
@@ -872,27 +869,7 @@ AS_IF([test "x$with_vdeplug" = "xyes"], [
   AC_CHECK_LIB(vdeplug, vde_close, [], [have_vdeplug=no])
 ])
 
-if [[ "x$WANT_MACOSX_GUI" = "xyes" ]]; then
-  if [[ "x$WANT_IMGUI" = "xyes" ]]; then
-    AC_MSG_ERROR([--enable-imgui cannot be combined with --enable-macosx-gui.])
-  fi
-  CPPFLAGS="$CPPFLAGS -I../MacOSX"
-  LIBS="$LIBS -framework CoreAudio -framework AudioUnit -framework AudioToolbox"
-
-  EXTRASYSSRCS="$EXTRASYSSRCS ../MacOSX/Controller.mm"
-  EXTRASYSSRCS="$EXTRASYSSRCS ../MacOSX/Emulator.mm"
-  EXTRASYSSRCS="$EXTRASYSSRCS ../MacOSX/EmulatorView.mm"
-  EXTRASYSSRCS="$EXTRASYSSRCS ../MacOSX/PrefsEditor.mm"
-  EXTRASYSSRCS="$EXTRASYSSRCS ../MacOSX/NNThread.m"
-  EXTRASYSSRCS="$EXTRASYSSRCS ../MacOSX/misc_macosx.mm"
-  EXTRASYSSRCS="$EXTRASYSSRCS ../MacOSX/clip_macosx.cpp"
-  EXTRASYSSRCS="$EXTRASYSSRCS ../MacOSX/main_macosx.mm"
-  EXTRASYSSRCS="$EXTRASYSSRCS ../MacOSX/prefs_macosx.cpp"
-
-  VIDEOSRCS="../MacOSX/video_macosx.mm"
-else
-  EXTRASYSSRCS="$EXTRASYSSRCS main_unix.cpp prefs_unix.cpp"
-fi
+EXTRASYSSRCS="$EXTRASYSSRCS main_unix.cpp prefs_unix.cpp"
 
 if [[ "x$WANT_MACOSX_SOUND" = "xyes" ]]; then
   AUDIOSRC="../MacOSX/audio_macosx.cpp ../MacOSX/AudioBackEnd.cpp ../MacOSX/AudioDevice.cpp ../MacOSX/MacOSX_sound_if.cpp"
@@ -935,7 +912,7 @@ if [[ "x$WANT_SDL_VIDEO" = "xyes" ]]; then
       ;;
     esac
   fi
-elif [[ "x$WANT_MACOSX_GUI" != "xyes" ]]; then
+else
   VIDEOSRCS="video_x.cpp"
   KEYCODES="keycodes"
   EXTRASYSSRCS="$EXTRASYSSRCS clip_unix.cpp"
@@ -2022,7 +1999,6 @@ dnl Print summary.
 echo
 echo Basilisk II configuration summary:
 echo
-echo Mac OS X GUI ........................... : $WANT_MACOSX_GUI
 echo Mac OS X Sound ......................... : $WANT_MACOSX_SOUND
 echo SDL support ............................ : $SDL_SUPPORT
 echo SDL major-version ...................... : $WANT_SDL_VERSION_MAJOR
