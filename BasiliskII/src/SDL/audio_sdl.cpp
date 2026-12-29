@@ -42,6 +42,9 @@
 
 // SDL1/SDL2-specific globals
 static uint8 *audio_mix_buf = NULL;
+#if SDL_VERSION_ATLEAST(2,0,0)
+static SDL_AudioFormat audio_mix_format = 0;
+#endif
 
 // Prototypes
 static void stream_func(void *arg, uint8 *stream, int stream_len);
@@ -91,6 +94,9 @@ static bool open_sdl_audio(void)
 #endif
 	printf("Using SDL/%s audio output\n", driver_name ? driver_name : "");
 	silence_byte = audio_spec.silence;
+#if SDL_VERSION_ATLEAST(2,0,0)
+	audio_mix_format = audio_spec.format;
+#endif
 	SDL_PauseAudio(0);
 
 	// Sound buffer size = 4096 frames
@@ -151,7 +157,13 @@ static void stream_func(void *arg, uint8 *stream, int stream_len)
 					audio_mix_buf[i] = audio_mix_buf[i + 1] = src[i >> 1];
 			else memcpy(audio_mix_buf, src, work_size);
 			memset((uint8 *)stream, silence_byte, stream_len);
+#if SDL_VERSION_ATLEAST(2,0,0)
+			// Specify the format explicitly: sdl2-compat's SDL_MixAudio
+			// garbles big-endian samples at any volume below maximum.
+			SDL_MixAudioFormat(stream, audio_mix_buf, audio_mix_format, work_size, get_audio_volume());
+#else
 			SDL_MixAudio(stream, audio_mix_buf, work_size, get_audio_volume());
+#endif
 
 			D(bug("stream: data written\n"));
 
