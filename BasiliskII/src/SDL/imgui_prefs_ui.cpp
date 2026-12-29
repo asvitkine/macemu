@@ -1326,6 +1326,7 @@ void ImGuiPrefsPanel::ResetTransientState()
 	copy_feedback_until_ = 0.0;
 	new_redir_input_.clear();
 	new_host_domain_input_.clear();
+	custom_resolution_mode_ = false;
 	custom_ether_mode_ = false;
 	custom_serial_mode_[0] = false;
 	custom_serial_mode_[1] = false;
@@ -2029,16 +2030,16 @@ void ImGuiPrefsPanel::DrawGraphicsSoundTab(const DrawContext &ctx)
 	}
 
 	static const struct { const char *label; int w; int h; } kResPresets[] = {
-		{"Maximum (0 x 0)", 0,    0},
-		{"512 x 384",       512,  384},
-		{"640 x 480",       640,  480},
-		{"800 x 600",       800,  600},
-		{"1024 x 768",      1024, 768},
-		{"1152 x 870",      1152, 870},
-		{"1280 x 800",      1280, 800},
-		{"1280 x 1024",     1280, 1024},
-		{"1440 x 900",      1440, 900},
-		{"1600 x 1200",     1600, 1200},
+		{"Maximum",     0,    0},
+		{"512 x 384",   512,  384},
+		{"640 x 480",   640,  480},
+		{"800 x 600",   800,  600},
+		{"1024 x 768",  1024, 768},
+		{"1152 x 870",  1152, 870},
+		{"1280 x 800",  1280, 800},
+		{"1280 x 1024", 1280, 1024},
+		{"1440 x 900",  1440, 900},
+		{"1600 x 1200", 1600, 1200},
 	};
 	int preset_idx = -1;
 	for (int i = 0; i < static_cast<int>(IM_ARRAYSIZE(kResPresets)); ++i) {
@@ -2047,36 +2048,58 @@ void ImGuiPrefsPanel::DrawGraphicsSoundTab(const DrawContext &ctx)
 			break;
 		}
 	}
-	const char *preview = (preset_idx >= 0) ? kResPresets[preset_idx].label : "Custom";
+	if (preset_idx < 0) {
+		custom_resolution_mode_ = true;
+	}
+	const char *preview = (!custom_resolution_mode_ && preset_idx >= 0) ? kResPresets[preset_idx].label : "Custom...";
 	ImGui::SetNextItemWidth(200.0f);
-	if (ImGui::BeginCombo("Resolution Preset", preview)) {
+	if (ImGui::BeginCombo("Resolution", preview)) {
 		for (int i = 0; i < static_cast<int>(IM_ARRAYSIZE(kResPresets)); ++i) {
-			if (ImGui::Selectable(kResPresets[i].label, preset_idx == i)) {
+			const bool is_selected = (!custom_resolution_mode_ && preset_idx == i);
+			if (ImGui::Selectable(kResPresets[i].label, is_selected)) {
+				custom_resolution_mode_ = false;
 				width = kResPresets[i].w;
 				height = kResPresets[i].h;
 				doc.SetString("screen", FormatScreenPref(fullscreen, width, height));
 			}
+			if (is_selected) {
+				ImGui::SetItemDefaultFocus();
+			}
+		}
+		const bool is_custom_selected = custom_resolution_mode_;
+		if (ImGui::Selectable("Custom...", is_custom_selected)) {
+			custom_resolution_mode_ = true;
+			if (width <= 0 || height <= 0) {
+				width = 1024;
+				height = 768;
+				doc.SetString("screen", FormatScreenPref(fullscreen, width, height));
+			}
+		}
+		if (is_custom_selected) {
+			ImGui::SetItemDefaultFocus();
 		}
 		ImGui::EndCombo();
 	}
+	HelpMarker("Choose 'Maximum' to use the native display dimensions, a preset size, or 'Custom...' for arbitrary dimensions.");
 
-	constexpr float kComboWidth = 200.0f;
-	const float sep_w = ImGui::CalcTextSize("x").x;
-	const float spacing_x = ImGui::GetStyle().ItemSpacing.x;
-	const float half_w = std::floor((kComboWidth - sep_w - spacing_x * 2.0f) * 0.5f);
-	const float right_w = kComboWidth - sep_w - spacing_x * 2.0f - half_w;
-	ImGui::SetNextItemWidth(half_w);
-	bool dim_changed = ImGui::InputInt("##width", &width, 0, 0);
-	ImGui::SameLine();
-	ImGui::TextUnformatted("x");
-	ImGui::SameLine();
-	ImGui::SetNextItemWidth(right_w);
-	dim_changed |= ImGui::InputInt("Resolution (W x H)", &height, 0, 0);
-	HelpMarker("Set 0 x 0 for native Maximum display dimensions.");
-	if (dim_changed) {
-		width = (width <= 0) ? 0 : std::clamp(width, 320, 4096);
-		height = (height <= 0) ? 0 : std::clamp(height, 240, 4096);
-		doc.SetString("screen", FormatScreenPref(fullscreen, width, height));
+	if (custom_resolution_mode_) {
+		constexpr float kComboWidth = 200.0f;
+		const float sep_w = ImGui::CalcTextSize("x").x;
+		const float spacing_x = ImGui::GetStyle().ItemSpacing.x;
+		const float half_w = std::floor((kComboWidth - sep_w - spacing_x * 2.0f) * 0.5f);
+		const float right_w = kComboWidth - sep_w - spacing_x * 2.0f - half_w;
+		ImGui::SetNextItemWidth(half_w);
+		bool dim_changed = ImGui::InputInt("##width", &width, 0, 0);
+		ImGui::SameLine();
+		ImGui::TextUnformatted("x");
+		ImGui::SameLine();
+		ImGui::SetNextItemWidth(right_w);
+		dim_changed |= ImGui::InputInt("Custom Resolution (W x H)", &height, 0, 0);
+		if (dim_changed) {
+			width = std::clamp(width, 320, 4096);
+			height = std::clamp(height, 240, 4096);
+			doc.SetString("screen", FormatScreenPref(fullscreen, width, height));
+		}
 	}
 
 	static const IntOption kRefreshRates[] = {
