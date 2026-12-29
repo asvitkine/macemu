@@ -51,13 +51,13 @@ $(SRCARCHIVE): $(SRCS) $(DOCS)
 links:
 	(cd src/Windows; if [ ! -e m4 ]; then ln -s ../../../BasiliskII/src/Unix/m4 2>/dev/null || cp -fpR ../../../BasiliskII/src/Unix/m4 .; fi)
 	@list='adb.cpp audio.cpp cdrom.cpp disk.cpp disk_sparsebundle.cpp extfs.cpp imagewriter.cpp pict.c \
-	       prefs.cpp scsi.cpp sony.cpp timer.cpp xpram.cpp \
+	       prefs.cpp scsi.cpp scsi_target.cpp sony.cpp timer.cpp xpram.cpp \
 	       bincue.cpp include/bincue.h \
 	       include/adb.h include/audio.h include/audio_defs.h \
 	       include/cdrom.h include/clip.h include/debug.h include/disk.h include/disk_generic.h \
 	       include/emu_mode.h \
 	       include/extfs.h include/extfs_defs.h include/imagewriter.h include/pict.h \
-	       include/prefs.h include/scsi.h include/serial.h include/prefs_editor.h \
+	       include/prefs.h include/scsi.h include/scsi_target.h include/serial.h include/prefs_editor.h \
 	       include/serial_defs.h include/sony.h include/sys.h \
 	       include/timer.h include/xpram.h \
 	       include/my_sdl.h \

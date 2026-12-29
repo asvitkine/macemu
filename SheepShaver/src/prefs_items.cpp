@@ -28,8 +28,8 @@
 prefs_desc common_prefs_items[] = {
 	{"disk", TYPE_STRING, true,         "device/file name of Mac volume"},
 	{"floppy", TYPE_STRING, true,       "device/file name of Mac floppy drive"},
-	{"scsidisk", TYPE_STRING, true,     "disk image with a partition map on the emulated SCSI bus (New World ROM); \"<id>:path\" sets the SCSI ID"},
-	{"scsicdrom", TYPE_STRING, true,    "CD image in a CD-ROM drive on the emulated SCSI bus (New World ROM); \"<id>:path\" sets the SCSI ID"},
+	{"scsidisk", TYPE_STRING, true,     "disk image with a partition map on the emulated SCSI bus; \"<id>:path\" sets the SCSI ID"},
+	{"scsicdrom", TYPE_STRING, true,    "CD image in a CD-ROM drive on the emulated SCSI bus; \"<id>:path\" sets the SCSI ID"},
 	{"cdrom", TYPE_STRING, true,        "device/file names of Mac CD-ROM drive"},
 	{"bootscsi", TYPE_INT32, false,     "SCSI ID (0-6) of the \"scsidisk\"/\"scsicdrom\" to start up from, -1 = none"},
 	{"extfs", TYPE_STRING, false,       "root path of ExtFS"},

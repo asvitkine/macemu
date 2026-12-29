@@ -1,22 +1,5 @@
-/*
- *  scsi_target.h - SCSI disks and CD-ROM drives backed by image files
- *
- *  Basilisk II (C) Christian Bauer
- *
- *  This program is free software; you can redistribute it and/or modify
- *  it under the terms of the GNU General Public License as published by
- *  the Free Software Foundation; either version 2 of the License, or
- *  (at your option) any later version.
- *
- *  This program is distributed in the hope that it will be useful,
- *  but WITHOUT ANY WARRANTY; without even the implied warranty of
- *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *  GNU General Public License for more details.
- *
- *  You should have received a copy of the GNU General Public License
- *  along with this program; if not, write to the Free Software
- *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
- */
+// scsi_target.h - SCSI disks and CD-ROM drives backed by image files
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #ifndef SCSI_TARGET_H
 #define SCSI_TARGET_H
@@ -40,6 +23,7 @@ extern bool ScsiTargetIsCDROM(int id);
 
 // The device to start up from ("bootscsi"), -1 if none
 extern int ScsiTargetBootID(void);
+extern void ScsiTargetSaveBootID(int new_id);
 
 // Execute a command; returns the SCSI status (CHECK CONDITION: sense data
 // pending, see ScsiTargetSense()) and the number of bytes transferred

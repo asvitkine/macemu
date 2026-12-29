@@ -120,9 +120,9 @@ void SavePrefs(void)
 	}
 }
 
-void SavePrefsItem(const char *name)
+bool SavePrefsItem(const char *name)
 {
-	UpdatePrefsFileItem(to_string(prefs_path.c_str()).c_str(), name);
+	return UpdatePrefsFileItem(prefs_path.c_str(), name);
 }
 
 

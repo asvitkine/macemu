@@ -1,39 +1,22 @@
-/*
- *  scsi_target.cpp - SCSI disks and CD-ROM drives backed by image files
- *
- *  Basilisk II (C) Christian Bauer
- *
- *  This program is free software; you can redistribute it and/or modify
- *  it under the terms of the GNU General Public License as published by
- *  the Free Software Foundation; either version 2 of the License, or
- *  (at your option) any later version.
- *
- *  This program is distributed in the hope that it will be useful,
- *  but WITHOUT ANY WARRANTY; without even the implied warranty of
- *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *  GNU General Public License for more details.
- *
- *  You should have received a copy of the GNU General Public License
- *  along with this program; if not, write to the Free Software
- *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
- */
+// scsi_target.cpp - SCSI disks and CD-ROM drives backed by image files
+// SPDX-License-Identifier: GPL-2.0-or-later
 
-/*
- *  A SCSI disk per "scsidisk" image and a SCSI CD-ROM drive per "scsicdrom"
- *  image (IDs 0..6). The disk images are whole disks with an Apple partition
- *  map and driver partition, as Drive Setup or HD SC Setup make them; the Mac
- *  OS loads the driver from the disk. The devices answer the SCSI commands
- *  Apple's drivers and utilities use.
- *
- *  They are reached through the old SCSI Manager calls (_SCSIDispatch,
- *  scsi.cpp) and, in SheepShaver, through the SCSI Manager 4.3 (scsi_sim.cpp).
- */
+// A SCSI disk per "scsidisk" image and a SCSI CD-ROM drive per "scsicdrom"
+// image (IDs 0..6). The disk images are whole disks with an Apple partition
+// map and driver partition, as Drive Setup or HD SC Setup make them; the Mac
+// OS loads the driver from the disk. The devices answer the SCSI commands
+// Apple's drivers and utilities use.
+//
+// They are reached through the old SCSI Manager calls (_SCSIDispatch,
+// scsi.cpp) and, in SheepShaver, through the SCSI Manager 4.3 (scsi_sim.cpp).
 
+#include "sysdeps.h"
+
+#include <limits.h>
 #include <stdio.h>
 #include <string.h>
 #include <vector>
 
-#include "sysdeps.h"
 #include "cpu_emulation.h"
 #include "main.h"
 #include "prefs.h"
@@ -42,9 +25,6 @@
 
 #define DEBUG 0
 #include "debug.h"
-
-
-typedef ScsiSegment segment;
 
 // SCSI status and sense keys
 enum {
@@ -55,11 +35,10 @@ enum {
 enum {
 	SENSE_NO_SENSE = 0x00,
 	SENSE_NOT_READY = 0x02,
+	SENSE_MEDIUM_ERROR = 0x03,
 	SENSE_ILLEGAL_REQUEST = 0x05,
 	SENSE_DATA_PROTECT = 0x07
 };
-
-const int MAX_TARGETS = SCSI_MAX_TARGETS;
 
 struct scsi_disk {
 	void *fh;
@@ -72,14 +51,30 @@ struct scsi_disk {
 	uint8 sense_key, asc, ascq;		// pending sense data
 };
 
-static scsi_disk targets[MAX_TARGETS];
+static scsi_disk targets[SCSI_MAX_TARGETS];
 static int num_targets = 0;
 
+static uint16 get_be16(const uint8 *p)
+{
+	return ((uint16)p[0] << 8) | p[1];
+}
 
-/*
- *  Initialization: open the images given by the "scsidisk" and "scsicdrom" prefs
- */
+static uint32 get_be32(const uint8 *p)
+{
+	return ((uint32)p[0] << 24) | ((uint32)p[1] << 16) | ((uint32)p[2] << 8) | p[3];
+}
 
+static void put_be32(uint8 *p, uint32 v)
+{
+	p[0] = v >> 24; p[1] = v >> 16; p[2] = v >> 8; p[3] = v;
+}
+
+static void put_be16(uint8 *p, uint16 v)
+{
+	p[0] = v >> 8; p[1] = v;
+}
+
+// Initialization: open the images given by the "scsidisk" and "scsicdrom" prefs
 static void set_block_size(scsi_disk &d, uint32 block_size)
 {
 	d.block_size = block_size;
@@ -89,7 +84,7 @@ static void set_block_size(scsi_disk &d, uint32 block_size)
 // Optional "<id>:" in front of the path selects the SCSI ID (0..6)
 static int parse_scsi_id(const char *&str)
 {
-	if (str[0] >= '0' && str[0] < '0' + MAX_TARGETS && str[1] == ':') {
+	if (str[0] >= '0' && str[0] < '0' + SCSI_MAX_TARGETS && str[1] == ':') {
 		int id = str[0] - '0';
 		str += 2;
 		return id;
@@ -102,10 +97,11 @@ static int parse_scsi_id(const char *&str)
 static int free_scsi_id(bool cdrom, const bool *used)
 {
 	int start = cdrom ? 3 : 0;
-	for (int i = 0; i < MAX_TARGETS; i++) {
-		int id = (start + i) % MAX_TARGETS;
-		if (!used[id])
+	for (int i = 0; i < SCSI_MAX_TARGETS; i++) {
+		int id = (start + i) % SCSI_MAX_TARGETS;
+		if (!used[id]) {
 			return id;
+		}
 	}
 	return -1;
 }
@@ -113,20 +109,22 @@ static int free_scsi_id(bool cdrom, const bool *used)
 void ScsiTargetInit(void)
 {
 	num_targets = 0;
-	for (int i = 0; i < MAX_TARGETS; i++)
+	for (int i = 0; i < SCSI_MAX_TARGETS; i++) {
 		targets[i].fh = NULL;
+	}
 
 	// IDs given in the prefs first, so the automatic ones go around them
-	bool used[MAX_TARGETS] = {false};
+	bool used[SCSI_MAX_TARGETS] = {false};
 	for (int cdrom = 0; cdrom < 2; cdrom++) {
 		const char *str;
 		for (int index = 0; (str = PrefsFindString(cdrom ? "scsicdrom" : "scsidisk", index)) != NULL; index++) {
 			int id = parse_scsi_id(str);
-			if (id >= 0)
+			if (id >= 0) {
 				used[id] = true;
+			}
 		}
 	}
-	bool claimed[MAX_TARGETS] = {false};
+	bool claimed[SCSI_MAX_TARGETS] = {false};
 
 	for (int cdrom = 0; cdrom < 2; cdrom++) {
 		const char *pref = cdrom ? "scsicdrom" : "scsidisk";
@@ -135,8 +133,9 @@ void ScsiTargetInit(void)
 			int id = parse_scsi_id(str);
 			if (id < 0) {
 				id = free_scsi_id(cdrom, used);
-				if (id >= 0)
+				if (id >= 0) {
 					used[id] = true;
+				}
 			}
 			if (id < 0 || claimed[id]) {
 				printf("WARNING: No free SCSI ID for %s, ignored\n", str);
@@ -161,9 +160,10 @@ void ScsiTargetInit(void)
 			uint32 bs = cdrom ? 2048 : 512;
 			uint8 ddm[4];
 			if (!cdrom && Sys_read(fh, ddm, 0, 4) == 4 && ddm[0] == 'E' && ddm[1] == 'R') {
-				uint32 ddm_bs = (ddm[2] << 8) | ddm[3];
-				if (ddm_bs == 1024 || ddm_bs == 2048 || ddm_bs == 4096)
+				uint32 ddm_bs = get_be16(ddm + 2);
+				if (ddm_bs == 1024 || ddm_bs == 2048 || ddm_bs == 4096) {
 					bs = ddm_bs;
+				}
 			}
 			set_block_size(d, bs);
 			d.read_only = read_only || SysIsReadOnly(fh);
@@ -174,21 +174,18 @@ void ScsiTargetInit(void)
 	}
 }
 
-
-/*
- *  Data transfer between the image and the request's buffer or S/G list
- */
-
-static uint32 segments_size(const std::vector<segment> &segs)
+// Data transfer between the image and the request's buffer or S/G list
+static uint64 segments_size(const std::vector<ScsiSegment> &segs)
 {
-	uint32 n = 0;
-	for (size_t i = 0; i < segs.size(); i++)
+	uint64 n = 0;
+	for (size_t i = 0; i < segs.size(); i++) {
 		n += segs[i].len;
+	}
 	return n;
 }
 
 // Copy host data to the request (data in); returns bytes copied
-static uint32 copy_to_mac(const std::vector<segment> &segs, const uint8 *src, uint32 len)
+static uint32 copy_to_mac(const std::vector<ScsiSegment> &segs, const uint8 *src, uint32 len)
 {
 	uint32 done = 0;
 	for (size_t i = 0; i < segs.size() && done < len; i++) {
@@ -200,7 +197,7 @@ static uint32 copy_to_mac(const std::vector<segment> &segs, const uint8 *src, ui
 }
 
 // Copy the request's data (data out) to a host buffer; returns bytes copied
-static uint32 copy_from_mac(const std::vector<segment> &segs, uint8 *dst, uint32 len)
+static uint32 copy_from_mac(const std::vector<ScsiSegment> &segs, uint8 *dst, uint32 len)
 {
 	uint32 done = 0;
 	for (size_t i = 0; i < segs.size() && done < len; i++) {
@@ -212,24 +209,25 @@ static uint32 copy_from_mac(const std::vector<segment> &segs, uint8 *dst, uint32
 }
 
 // Read or write image blocks directly from/to the request's memory
-static uint32 transfer_blocks(const std::vector<segment> &segs, void *fh, loff_t offset, uint32 len, bool write)
+static uint32 transfer_blocks(const std::vector<ScsiSegment> &segs, void *fh, loff_t offset, uint32 len, bool write)
 {
 	uint32 done = 0;
 	for (size_t i = 0; i < segs.size() && done < len; i++) {
 		uint32 n = segs[i].len < len - done ? segs[i].len : len - done;
 		uint8 *host = Mac2HostAddr(segs[i].addr);
 		size_t actual = write ? Sys_write(fh, host, offset + done, n) : Sys_read(fh, host, offset + done, n);
-		done += actual;
-		if (actual != n)
+		if (actual == (size_t)-1) {
 			break;
+		}
+		done += actual;
+		if (actual != n) {
+			break;
+		}
 	}
 	return done;
 }
 
-/*
- *  SCSI disk target
- */
-
+// SCSI disk target
 static void set_sense(scsi_disk &d, uint8 key, uint8 asc, uint8 ascq = 0)
 {
 	d.sense_key = key;
@@ -247,99 +245,26 @@ static void make_sense_data(const scsi_disk &d, uint8 *sense)
 	sense[13] = d.ascq;
 }
 
-static void put_be32(uint8 *p, uint32 v)
-{
-	p[0] = v >> 24; p[1] = v >> 16; p[2] = v >> 8; p[3] = v;
-}
-
-static void put_be16(uint8 *p, uint16 v)
-{
-	p[0] = v >> 8; p[1] = v;
-}
-
-static void copy_padded(uint8 *dst, const char *src, size_t len)
-{
-	memset(dst, ' ', len);
-	memcpy(dst, src, strlen(src) < len ? strlen(src) : len);
-}
-
-// Simple geometry for the mode pages
-static void geometry(uint32 blocks, uint32 &cyls, uint8 &heads, uint16 &sectors)
-{
-	heads = 16;
-	sectors = 63;
-	cyls = blocks / (heads * sectors);
-	if (cyls == 0)
-		cyls = 1;
-}
-
-// Append mode page `page` to buf, returns its length (0 = unknown page)
-static int mode_page(const scsi_disk &d, uint8 page, int page_control, uint8 *buf)
-{
-	uint32 cyls; uint8 heads; uint16 sectors;
-	geometry(d.blocks, cyls, heads, sectors);
-	switch (page) {
-		case 0x00:	// vendor specific (Apple drives have it; Drive Setup asks)
-			buf[0] = 0x00; buf[1] = 0;
-			return 2;
-		case 0x01:	// read-write error recovery
-			memset(buf, 0, 12);
-			buf[0] = 0x01; buf[1] = 10;
-			return 12;
-		case 0x03:	// format device
-			memset(buf, 0, 24);
-			buf[0] = 0x03; buf[1] = 22;
-			put_be16(buf + 10, sectors);
-			put_be16(buf + 12, d.block_size);
-			return 24;
-		case 0x04:	// rigid disk geometry
-			memset(buf, 0, 24);
-			buf[0] = 0x04; buf[1] = 22;
-			buf[2] = cyls >> 16; buf[3] = cyls >> 8; buf[4] = cyls;
-			buf[5] = heads;
-			put_be16(buf + 20, 5400);	// rotation rate
-			return 24;
-		case 0x08:	// caching
-			memset(buf, 0, 12);
-			buf[0] = 0x08; buf[1] = 10;
-			return 12;
-		case 0x30:	// Apple vendor page of Apple's drive firmware: Drive Setup only
-					// initializes drives with it (unlike the CD-ROM page, the
-					// string follows the page header directly)
-			memset(buf, 0, 24);
-			buf[0] = 0x30; buf[1] = 22;
-			if (page_control != 1)
-				memcpy(buf + 2, "APPLE COMPUTER, INC   ", 22);
-			return 24;
-		default:
-			return 0;
-	}
-}
-
 // CD-ROM mode pages (as QEMU's scsi-cd with the q800 quirks)
-static int mode_page_cdrom(const scsi_disk &d, uint8 page, int page_control, uint8 *buf)
+static int mode_page_cdrom(uint8 page, int page_control, uint8 *buf)
 {
 	switch (page) {
 		case 0x01:	// read error recovery
-			memset(buf, 0, 8);
-			buf[0] = 0x01; buf[1] = 6;
+			buf[1] = 6;
 			return 8;
 		case 0x0d:	// CD device parameters
-			memset(buf, 0, 8);
-			buf[0] = 0x0d; buf[1] = 6;
+			buf[1] = 6;
 			buf[3] = 0x01;				// inactivity timer
 			buf[5] = 60; buf[7] = 75;	// S units per M unit, F units per S unit
 			return 8;
 		case 0x0e:	// CD audio control
-			memset(buf, 0, 16);
-			buf[0] = 0x0e; buf[1] = 14;
+			buf[1] = 14;
 			buf[2] = 0x04;				// immediate
 			buf[8] = 0x01; buf[9] = 0xff;	// port 0: channel 0, full volume
 			buf[10] = 0x02; buf[11] = 0xff;	// port 1: channel 1
 			return 16;
 		case 0x2a:	// capabilities and mechanical status
-			memset(buf, 0, 22);
-			buf[0] = 0x2a; buf[1] = 20;
+			buf[1] = 20;
 			buf[2] = 0x3b;				// reads CD-R, CD-RW, method 2, DVD-ROM...
 			buf[4] = 0x7f;				// audio play, ...
 			buf[5] = 0xff;
@@ -351,16 +276,66 @@ static int mode_page_cdrom(const scsi_disk &d, uint8 page, int page_control, uin
 			put_be16(buf + 14, 16 * 176);
 			return 22;
 		case 0x30:	// Apple vendor page: Mac OS checks it to recognize an Apple CD drive
-			memset(buf, 0, 32);
-			buf[0] = 0x30; buf[1] = 0x1e;
-			if (page_control != 1)
+			buf[1] = 0x1e;
+			if (page_control != 1) {
 				memcpy(buf + 2 + 8, "APPLE COMPUTER, INC   ", 22);
+			}
 			return 32;
 		default:
 			return 0;
 	}
 }
 
+// Fill mode page `page` into buf (32 bytes), returns its length (0 = unknown page)
+static int mode_page(const scsi_disk &d, uint8 page, int page_control, uint8 *buf)
+{
+	memset(buf, 0, 32);
+	buf[0] = page;
+	if (d.cdrom) {
+		return mode_page_cdrom(page, page_control, buf);
+	}
+	const uint8 heads = 16;
+	const uint16 sectors = 63;
+	switch (page) {
+		case 0x00:	// vendor specific (Apple drives have it; Drive Setup asks)
+			return 2;
+		case 0x01:	// read-write error recovery
+			buf[1] = 10;
+			return 12;
+		case 0x03:	// format device
+			buf[1] = 22;
+			put_be16(buf + 10, sectors);
+			put_be16(buf + 12, d.block_size);
+			return 24;
+		case 0x04: {	// rigid disk geometry
+			uint32 cyls = d.blocks / (heads * sectors);
+			if (cyls == 0) {
+				cyls = 1;
+			}
+			buf[1] = 22;
+			buf[2] = cyls >> 16; buf[3] = cyls >> 8; buf[4] = cyls;
+			buf[5] = heads;
+			put_be16(buf + 20, 5400);	// rotation rate
+			return 24;
+		}
+		case 0x08:	// caching
+			buf[1] = 10;
+			return 12;
+		case 0x30:
+			// Apple vendor page of Apple's drive firmware: Drive Setup only
+			// initializes drives with it (unlike the CD-ROM page, the string
+			// follows the page header directly)
+			buf[1] = 22;
+			if (page_control != 1) {
+				memcpy(buf + 2, "APPLE COMPUTER, INC   ", 22);
+			}
+			return 24;
+		default:
+			return 0;
+	}
+}
+
+// Convert a CD LBA to Minute/Second/Frame (75 frames/sec, +150-frame pregap)
 static void lba_to_msf(uint8 *buf, uint32 lba)
 {
 	lba += 150;
@@ -374,50 +349,56 @@ static bool read_toc(const scsi_disk &d, const uint8 *cdb, std::vector<uint8> &o
 {
 	bool msf = cdb[1] & 2;
 	int format = cdb[2] & 0x0f;
-	if (format == 0)
+	if (format == 0) {
 		format = cdb[9] >> 6;			// SCSI-2 drives (and Apple's drivers) put it here
+	}
 	int start_track = cdb[6];
 	uint32 frames = uint32(d.size / 2048);
-	out.clear();
-	out.push_back(0); out.push_back(0);
-	out.push_back(1); out.push_back(1);	// first, last track (or session)
+	out = {0, 0, 1, 1};	// length placeholder, first/last track (or session)
 	if (format == 0) {
-		if (start_track > 1 && start_track != 0xaa)
+		if (start_track > 1 && start_track != 0xaa) {
 			return false;
+		}
 		if (start_track <= 1) {
 			uint8 t[8] = {0, 0x14, 1, 0, 0, 0, 0, 0};	// data track 1 at 0
-			if (msf)
+			if (msf) {
 				lba_to_msf(t + 5, 0);
+			}
 			out.insert(out.end(), t, t + 8);
 		}
 		uint8 lo[8] = {0, 0x16, 0xaa, 0, 0, 0, 0, 0};	// lead-out
-		if (msf)
+		if (msf) {
 			lba_to_msf(lo + 5, frames);
-		else
+		} else {
 			put_be32(lo + 4, frames);
+		}
 		out.insert(out.end(), lo, lo + 8);
 	} else if (format == 1) {	// session info: one session, track 1 at 0
 		uint8 t[8] = {0, 0x14, 1, 0, 0, 0, 0, 0};
-		if (msf)
+		if (msf) {
 			lba_to_msf(t + 5, 0);
+		}
 		out.insert(out.end(), t, t + 8);
 	} else if (format == 2) {	// raw TOC: points A0 (first track), A1 (last), A2 (lead-out), track 1
 		static const uint8 points[4] = {0xa0, 0xa1, 0xa2, 0x01};
 		for (int i = 0; i < 4; i++) {
 			uint8 t[11] = {1, 0x14, 0, points[i], 0, 0, 0, 0, 0, 0, 0};
-			if (points[i] == 0xa0 || points[i] == 0xa1)
+			if (points[i] == 0xa0 || points[i] == 0xa1) {
 				t[8] = 1;				// track number in PMIN
-			else if (points[i] == 0xa2) {
-				if (msf)
+			} else if (points[i] == 0xa2) {
+				if (msf) {
 					lba_to_msf(t + 8, frames);
-				else
+				} else {
 					put_be32(t + 7, frames);
-			} else if (msf)
+				}
+			} else if (msf) {
 				lba_to_msf(t + 8, 0);
+			}
 			out.insert(out.end(), t, t + 11);
 		}
-	} else
+	} else {
 		return false;
+	}
 	put_be16(&out[0], out.size() - 2);
 	return true;
 }
@@ -425,9 +406,9 @@ static bool read_toc(const scsi_disk &d, const uint8 *cdb, std::vector<uint8> &o
 // Execute a CDB; data in is returned in `in`, data out is passed in the segments.
 // Returns the SCSI status.
 static uint8 execute_cdb(scsi_disk &d, const uint8 *cdb, int cdb_len,
-                         const std::vector<segment> &segs, std::vector<uint8> &in, uint32 &transferred)
+                         const std::vector<ScsiSegment> &segs, std::vector<uint8> &in, uint32 *transferred)
 {
-	transferred = 0;
+	*transferred = 0;
 	in.clear();
 	uint8 op = cdb[0];
 
@@ -464,22 +445,26 @@ static uint8 execute_cdb(scsi_disk &d, const uint8 *cdb, int cdb_len,
 			return STATUS_GOOD;
 
 		case 0x15:		// MODE SELECT(6)
-		case 0x55: {	// MODE SELECT(10): pages accepted and ignored, but a CD-ROM
-						// takes the block size from the block descriptor (512 or 2048)
+		case 0x55: {	// MODE SELECT(10)
+			// Pages accepted and ignored, but a CD-ROM takes the block size
+			// from the block descriptor (512 or 2048)
 			bool ten = op == 0x55;
-			uint32 len = ten ? (cdb[7] << 8) | cdb[8] : cdb[4];
+			uint32 len = ten ? get_be16(cdb + 7) : cdb[4];
 			uint8 p[256];
-			if (len > sizeof(p))
+			if (len > sizeof(p)) {
 				len = sizeof(p);
+			}
 			len = copy_from_mac(segs, p, len);
-			transferred = len;
+			*transferred = len;
 			uint32 hdr = ten ? 8 : 4;
-			uint32 bd_len = ten ? (p[6] << 8) | p[7] : p[3];
-			if (d.cdrom && len >= hdr + 8 && bd_len >= 8) {
-				uint32 bs = (p[hdr + 5] << 16) | (p[hdr + 6] << 8) | p[hdr + 7];
-				if (bs == 512 || bs == 2048) {
-					set_block_size(d, bs);
-					D(bug(" CD-ROM block size %u\n", bs));
+			if (d.cdrom && len >= hdr + 8) {
+				uint32 bd_len = ten ? get_be16(p + 6) : p[3];
+				if (bd_len >= 8) {
+					uint32 bs = (p[hdr + 5] << 16) | (p[hdr + 6] << 8) | p[hdr + 7];
+					if (bs == 512 || bs == 2048) {
+						set_block_size(d, bs);
+						D(bug(" CD-ROM block size %u\n", bs));
+					}
 				}
 			}
 			return STATUS_GOOD;
@@ -494,9 +479,10 @@ static uint8 execute_cdb(scsi_disk &d, const uint8 *cdb, int cdb_len,
 				set_sense(d, SENSE_ILLEGAL_REQUEST, 0x24);
 				return STATUS_CHECK_CONDITION;
 			}
-			uint32 alloc = (cdb[7] << 8) | cdb[8];
-			if (in.size() > alloc)
+			uint32 alloc = get_be16(cdb + 7);
+			if (in.size() > alloc) {
 				in.resize(alloc);
+			}
 			return STATUS_GOOD;
 		}
 
@@ -546,17 +532,18 @@ static uint8 execute_cdb(scsi_disk &d, const uint8 *cdb, int cdb_len,
 			bool dbd = cdb[1] & 0x08;
 			uint8 page = cdb[2] & 0x3f;
 			int page_control = cdb[2] >> 6;
-			if (d.cdrom && page == 0x30)
+			if (d.cdrom && page == 0x30) {
 				dbd = true;			// else Mac OS doesn't recognize the drive (QEMU)
-			uint32 alloc = ten ? (cdb[7] << 8) | cdb[8] : cdb[4];
-			std::vector<uint8> r(ten ? 8 : 4, 0);
+			}
+			uint32 alloc = ten ? get_be16(cdb + 7) : cdb[4];
+			in.assign(ten ? 8 : 4, 0);
 			if (!dbd) {		// block descriptor
 				uint8 bd[8] = {0};
 				uint32 b = d.blocks > 0xffffff ? 0xffffff : d.blocks;
 				bd[1] = b >> 16; bd[2] = b >> 8; bd[3] = b;
 				put_be32(bd + 4, d.block_size);
 				bd[4] = 0;
-				r.insert(r.end(), bd, bd + 8);
+				in.insert(in.end(), bd, bd + 8);
 			}
 			uint8 buf[32];
 			D(bug(" MODE SENSE page %02x pc %d\n", page, page_control));
@@ -566,29 +553,30 @@ static uint8 execute_cdb(scsi_disk &d, const uint8 *cdb, int cdb_len,
 				const uint8 *pages = d.cdrom ? cd_pages : disk_pages;
 				size_t num_pages = d.cdrom ? sizeof(cd_pages) : sizeof(disk_pages);
 				for (size_t i = 0; i < num_pages; i++) {
-					int n = d.cdrom ? mode_page_cdrom(d, pages[i], page_control, buf) : mode_page(d, pages[i], page_control, buf);
-					r.insert(r.end(), buf, buf + n);
+					int n = mode_page(d, pages[i], page_control, buf);
+					in.insert(in.end(), buf, buf + n);
 				}
 			} else {
-				int n = d.cdrom ? mode_page_cdrom(d, page, page_control, buf) : mode_page(d, page, page_control, buf);
+				int n = mode_page(d, page, page_control, buf);
 				if (n == 0) {
+					in.clear();
 					set_sense(d, SENSE_ILLEGAL_REQUEST, 0x24);
 					return STATUS_CHECK_CONDITION;
 				}
-				r.insert(r.end(), buf, buf + n);
+				in.insert(in.end(), buf, buf + n);
 			}
 			if (ten) {
-				put_be16(&r[0], r.size() - 2);
-				r[3] = (d.read_only && !d.cdrom) ? 0x80 : 0;
-				put_be16(&r[6], dbd ? 0 : 8);
+				put_be16(&in[0], in.size() - 2);
+				in[3] = (d.read_only && !d.cdrom) ? 0x80 : 0;
+				put_be16(&in[6], dbd ? 0 : 8);
 			} else {
-				r[0] = r.size() - 1;
-				r[2] = (d.read_only && !d.cdrom) ? 0x80 : 0;
-				r[3] = dbd ? 0 : 8;
+				in[0] = in.size() - 1;
+				in[2] = (d.read_only && !d.cdrom) ? 0x80 : 0;
+				in[3] = dbd ? 0 : 8;
 			}
-			if (r.size() > alloc)
-				r.resize(alloc);
-			in = r;
+			if (in.size() > alloc) {
+				in.resize(alloc);
+			}
 			return STATUS_GOOD;
 		}
 
@@ -599,14 +587,11 @@ static uint8 execute_cdb(scsi_disk &d, const uint8 *cdb, int cdb_len,
 		case 0x2a: {	// WRITE(10)
 			uint32 lba, count;
 			if (op == 0x08 || op == 0x0a) {
-				lba = ((cdb[1] & 0x1f) << 16) | (cdb[2] << 8) | cdb[3];
+				lba = ((cdb[1] & 0x1f) << 16) | get_be16(cdb + 2);
 				count = cdb[4] ? cdb[4] : 256;
-			} else if (op == 0xa8) {
-				lba = (cdb[2] << 24) | (cdb[3] << 16) | (cdb[4] << 8) | cdb[5];
-				count = (cdb[6] << 24) | (cdb[7] << 16) | (cdb[8] << 8) | cdb[9];
 			} else {
-				lba = (cdb[2] << 24) | (cdb[3] << 16) | (cdb[4] << 8) | cdb[5];
-				count = (cdb[7] << 8) | cdb[8];
+				lba = get_be32(cdb + 2);
+				count = (op == 0xa8) ? get_be32(cdb + 6) : get_be16(cdb + 7);
 			}
 			if (lba > d.blocks || count > d.blocks - lba) {
 				set_sense(d, SENSE_ILLEGAL_REQUEST, 0x21);	// LBA out of range
@@ -618,13 +603,18 @@ static uint8 execute_cdb(scsi_disk &d, const uint8 *cdb, int cdb_len,
 				set_sense(d, SENSE_DATA_PROTECT, 0x27);		// write protected
 				return STATUS_CHECK_CONDITION;
 			}
-			uint32 len = count * d.block_size;
-			uint32 avail = segments_size(segs);
-			if (len > avail)
-				len = avail;
-			transferred = transfer_blocks(segs, d.fh, (loff_t)lba * d.block_size, len, write);
-			if (transferred != len) {
-				set_sense(d, write ? 0x03 : 0x03, write ? 0x0c : 0x11);	// medium error
+			uint64 byte_len = (uint64)count * d.block_size;
+			uint64 avail = segments_size(segs);
+			if (byte_len > avail) {
+				byte_len = avail;
+			}
+			if (byte_len > UINT_MAX) {
+				byte_len = UINT_MAX;
+			}
+			uint32 len = (uint32)byte_len;
+			*transferred = transfer_blocks(segs, d.fh, (loff_t)lba * d.block_size, len, write);
+			if (*transferred != len) {
+				set_sense(d, SENSE_MEDIUM_ERROR, write ? 0x0c : 0x11);	// medium error
 				return STATUS_CHECK_CONDITION;
 			}
 			return STATUS_GOOD;
@@ -637,16 +627,13 @@ static uint8 execute_cdb(scsi_disk &d, const uint8 *cdb, int cdb_len,
 	}
 }
 
-
-/*
- *  Interface
- */
-
+// Interface
 void ScsiTargetExit(void)
 {
-	for (int i = 0; i < MAX_TARGETS; i++) {
-		if (targets[i].fh)
+	for (int i = 0; i < SCSI_MAX_TARGETS; i++) {
+		if (targets[i].fh) {
 			Sys_close(targets[i].fh);
+		}
 		targets[i].fh = NULL;
 	}
 	num_targets = 0;
@@ -659,7 +646,7 @@ int ScsiTargetCount(void)
 
 bool ScsiTargetPresent(int id)
 {
-	return id >= 0 && id < MAX_TARGETS && targets[id].fh != NULL;
+	return id >= 0 && id < SCSI_MAX_TARGETS && targets[id].fh != NULL;
 }
 
 bool ScsiTargetIsCDROM(int id)
@@ -673,15 +660,30 @@ int ScsiTargetBootID(void)
 	return ScsiTargetPresent(id) ? id : -1;
 }
 
+void ScsiTargetSaveBootID(int new_id)
+{
+	if (new_id == ScsiTargetBootID()) {
+		return;
+	}
+	PrefsReplaceInt32("bootscsi", new_id);
+	if (SavePrefsItem("bootscsi")) {
+		printf("Startup disk changed in Mac OS: \"bootscsi %d\" saved\n", new_id);
+	} else {
+		fprintf(stderr, "WARNING: Failed to save \"bootscsi %d\" to prefs\n", new_id);
+	}
+}
+
 uint8 ScsiTargetCommand(int id, const uint8 *cdb, int cdb_len, const std::vector<ScsiSegment> &segs, bool data_in, uint32 &transferred)
 {
 	transferred = 0;
-	if (!ScsiTargetPresent(id))
+	if (!ScsiTargetPresent(id)) {
 		return STATUS_CHECK_CONDITION;
+	}
 	std::vector<uint8> in;
-	uint8 status = execute_cdb(targets[id], cdb, cdb_len, segs, in, transferred);
-	if (!in.empty() && data_in)
+	uint8 status = execute_cdb(targets[id], cdb, cdb_len, segs, in, &transferred);
+	if (!in.empty() && data_in) {
 		transferred = copy_to_mac(segs, &in[0], in.size());
+	}
 	return status;
 }
 
@@ -695,22 +697,19 @@ void ScsiTargetSense(int id, uint8 *sense)
 	set_sense(targets[id], SENSE_NO_SENSE, 0);
 }
 
-
-/*
- *  Old SCSI Manager calls (SCSIGet/SCSISelect/SCSICmd/SCSIRead/SCSIComplete,
- *  emulated in scsi.cpp, which collects the TIB's transfers into an S/G list)
- */
-
+// Old SCSI Manager calls (SCSIGet/SCSISelect/SCSICmd/SCSIRead/SCSIComplete,
+// emulated in scsi.cpp, which collects the TIB's transfers into an S/G list)
 bool ScsiTargetOldCommand(int id, int lun, const uint8 *cdb, int cdb_len, bool reading,
                           int sg_size, uint8 **sg_ptr, uint32 *sg_len, uint16 *stat)
 {
 	*stat = 0;
-	if (!ScsiTargetPresent(id) || lun != 0)
+	if (!ScsiTargetPresent(id) || lun != 0) {
 		return false;
+	}
 
-	std::vector<segment> segs;
+	std::vector<ScsiSegment> segs;
 	for (int i = 0; i < sg_size; i++) {
-		segment s = {Host2MacAddr(sg_ptr[i]), sg_len[i]};
+		ScsiSegment s = {Host2MacAddr(sg_ptr[i]), sg_len[i]};
 		segs.push_back(s);
 	}
 	uint32 transferred = 0;

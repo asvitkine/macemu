@@ -2046,115 +2046,124 @@ static bool patch_68k(void)
 		if ((base = find_rom_data(0x1c000, 0x28000, scsi_mgr_b_dat, sizeof(scsi_mgr_b_dat))) == 0) return false;
 	}
 	D(bug("scsi_mgr %08lx\n", base));
-	if (ScsiSimActive() && ROMType != ROMTYPE_NEWWORLD) {
-		// Old World (TNT): InitSCSIMgr is link a6; move.l a4,-(sp);
-		// NewPtrSysClear(0x40c); movea.l a0,a4; SCSIGlobals = a4; jsr init;
-		// movea.l -4(a6),a4; unlk a6; rts. Register our SIM after init, in
-		// the place of movea.l -4(a6),a4 (a4 is at (sp) then)
-		if (ReadMacInt16(ROMBase + base + 20) != 0x4eba || ReadMacInt32(ROMBase + base + 24) != 0x286efffc
-		 || ReadMacInt16(ROMBase + base + 28) != 0x4e5e)
-			return false;
-		uint32 init = base + 22 + (int16)ReadMacInt16(ROMBase + base + 22);
-		D(bug("scsi_mgr_init %08lx\n", init));
-		wp = (uint16 *)(ROMBaseHost + base + 24);
-		*wp++ = htons(M68K_EMUL_OP_SCSI_SIM_REGISTER);
-		*wp = htons(0x2857);			// movea.l	(sp),a4
-
-		// init asks three hardware questions before it loads the native SCSI
-		// Manager ('nitt' 43): whether there is SCSI (a ProductInfo flag and
-		// a bit of $2402), and two bits of $dd0 for the SCSI controllers.
-		// Answer at the calls: SCSI is there, and the controller bits the
-		// native SCSI Manager gets are clear, so it doesn't set up SIMs for
-		// hardware that isn't there. A bit that init only tests (gives up
-		// without it) is answered as set.
-		int answered = 0;
-		for (uint32 pc = init; pc < init + 0x40 && answered < 3; pc += 2) {
-			if (ReadMacInt16(ROMBase + pc) != 0x4eba)
-				continue;
-			uint32 target = pc + 2 + (int16)ReadMacInt16(ROMBase + pc + 2);
-			const uint8 *t = ROMBaseHost + target;
-			static const uint8 avail_dat[] = {0x70, 0x00, 0x20, 0x78, 0x0d, 0xd8, 0xd1, 0xd0, 0x4a, 0x28, 0xff, 0xf9};
-			static const uint8 bit_dat[] = {0x70, 0x00, 0x08, 0x38, 0x00};	// moveq #0,d0; btst #n,$dd0
-			bool avail = memcmp(t, avail_dat, sizeof(avail_dat)) == 0;
-			bool bit = memcmp(t, bit_dat, sizeof(bit_dat)) == 0 && t[6] == 0x0d && t[7] == 0xd0;
-			if (!avail && !bit)
+	if (ScsiSimActive()) {
+		if (ROMType != ROMTYPE_NEWWORLD) {
+			// Old World (TNT): InitSCSIMgr is link a6; move.l a4,-(sp);
+			// NewPtrSysClear(0x40c); movea.l a0,a4; SCSIGlobals = a4; jsr init;
+			// movea.l -4(a6),a4; unlk a6; rts. Register our SIM after init, in
+			// the place of movea.l -4(a6),a4 (a4 is at (sp) then)
+			if (ReadMacInt16(ROMBase + base + 20) != 0x4eba ||
+			    ReadMacInt32(ROMBase + base + 24) != 0x286efffc ||
+			    ReadMacInt16(ROMBase + base + 28) != 0x4e5e) {
 				return false;
-			bool tested = ReadMacInt16(ROMBase + pc + 4) == 0x4a00;	// tst.b d0
-			D(bug("scsi_hw %08lx -> %08lx: %s%s\n", pc, target, avail ? "avail" : "$dd0 bit", tested ? " (tested)" : ""));
-			wp = (uint16 *)(ROMBaseHost + pc);
-			*wp++ = htons(avail || tested ? 0x7001 : 0x7000);	// moveq #1/#0,d0
-			*wp = htons(0x4e71);			// nop
-			answered++;
-		}
-		if (answered != 3)
-			return false;
+			}
+			uint32 init = base + 22 + (int16)ReadMacInt16(ROMBase + base + 22);
+			D(bug("scsi_mgr_init %08lx\n", init));
+			wp = (uint16 *)(ROMBaseHost + base + 24);
+			*wp++ = htons(M68K_EMUL_OP_SCSI_SIM_REGISTER);
+			*wp = htons(0x2857);			// movea.l	(sp),a4
 
-		static const uint8 load_scsi_dat[] = {0x42, 0x2c, 0xff, 0xb5, 0x48, 0x6c, 0xff, 0xb5, 0x42, 0xa7, 0x61, 0xff};
-		if ((base = find_rom_data(0x2000, 0x4000, load_scsi_dat, sizeof(load_scsi_dat))) == 0) return false;
-		D(bug("load_scsi_drivers %08lx\n", base));
-		if (ReadMacInt16(ROMBase + base + 16) != 0x504f) return false;
-		wp = (uint16 *)(ROMBaseHost + base + 16);
-		*wp = htons(M68K_EMUL_OP_SCSI_SIM_BOOT);	// (does the addq.w #8,sp)
-	} else if (ScsiSimActive()) {
-		// Let the SCSI Manager 4.3 start, and register our SIM at the end of
-		// InitSCSIMgr: link a6; NewPtrSysClear(0x40c); SCSIGlobals = a0;
-		// jsr init; unlk a6; rts (zero padding follows)
-		static const uint8 init_end_dat[] = {0x4e, 0xba};	// jsr	init(pc)
-		if (memcmp(ROMBaseHost + base + 16, init_end_dat, sizeof(init_end_dat)) != 0
-		 || ReadMacInt16(ROMBase + base + 20) != 0x4e5e || ReadMacInt32(ROMBase + base + 24) != 0)
-			return false;
-		wp = (uint16 *)(ROMBaseHost + base + 20);
-		*wp++ = htons(M68K_EMUL_OP_SCSI_SIM_REGISTER);
-		*wp++ = htons(0x4e5e);			// unlk		a6
-		*wp = htons(M68K_RTS);
+			// init asks three hardware questions before it loads the native SCSI
+			// Manager ('nitt' 43): whether there is SCSI (a ProductInfo flag and
+			// a bit of $2402), and two bits of $dd0 for the SCSI controllers.
+			// Answer at the calls: SCSI is there, and the controller bits the
+			// native SCSI Manager gets are clear, so it doesn't set up SIMs for
+			// hardware that isn't there. A bit that init only tests (gives up
+			// without it) is answered as set.
+			int answered = 0;
+			for (uint32 pc = init; pc < init + 0x40 && answered < 3; pc += 2) {
+				if (ReadMacInt16(ROMBase + pc) != 0x4eba) {
+					continue;
+				}
+				uint32 target = pc + 2 + (int16)ReadMacInt16(ROMBase + pc + 2);
+				const uint8 *t = ROMBaseHost + target;
+				static const uint8 avail_dat[] = {0x70, 0x00, 0x20, 0x78, 0x0d, 0xd8, 0xd1, 0xd0, 0x4a, 0x28, 0xff, 0xf9};
+				static const uint8 bit_dat[] = {0x70, 0x00, 0x08, 0x38, 0x00};	// moveq #0,d0; btst #n,$dd0
+				bool avail = memcmp(t, avail_dat, sizeof(avail_dat)) == 0;
+				bool bit = memcmp(t, bit_dat, sizeof(bit_dat)) == 0 && t[6] == 0x0d && t[7] == 0xd0;
+				if (!avail && !bit) {
+					return false;
+				}
+				bool tested = ReadMacInt16(ROMBase + pc + 4) == 0x4a00;	// tst.b d0
+				D(bug("scsi_hw %08lx -> %08lx: %s%s\n", pc, target, avail ? "avail" : "$dd0 bit", tested ? " (tested)" : ""));
+				wp = (uint16 *)(ROMBaseHost + pc);
+				*wp++ = htons(avail || tested ? 0x7001 : 0x7000);	// moveq #1/#0,d0
+				*wp = htons(0x4e71);			// nop
+				answered++;
+			}
+			if (answered != 3) {
+				return false;
+			}
+		} else {
+			// Let the SCSI Manager 4.3 start, and register our SIM at the end of
+			// InitSCSIMgr: link a6; NewPtrSysClear(0x40c); SCSIGlobals = a0;
+			// jsr init; unlk a6; rts (zero padding follows)
+			if (ReadMacInt16(ROMBase + base + 16) != 0x4eba ||	// jsr init(pc)
+			    ReadMacInt16(ROMBase + base + 20) != 0x4e5e ||	// unlk a6
+			    ReadMacInt32(ROMBase + base + 24) != 0) {
+				return false;
+			}
+			wp = (uint16 *)(ROMBaseHost + base + 20);
+			*wp++ = htons(M68K_EMUL_OP_SCSI_SIM_REGISTER);
+			*wp++ = htons(0x4e5e);			// unlk		a6
+			*wp = htons(M68K_RTS);
 
-		// InitSCSIMgr gives up unless the hardware info says there is SCSI
-		// (a ProductInfo flag and bit 6 of $2400): report that there is
-		static const uint8 scsi_avail_dat[] = {0x70, 0x00, 0x20, 0x78, 0x0d, 0xd8, 0xd1, 0xd0, 0x4a, 0x28, 0xff, 0xf9, 0x67, 0x08, 0x08, 0x38, 0x00, 0x06, 0x24, 0x00};
-		if ((base = find_rom_data(0x20000, 0x22000, scsi_avail_dat, sizeof(scsi_avail_dat))) == 0) return false;
-		D(bug("scsi_avail %08lx\n", base));
-		wp = (uint16 *)(ROMBaseHost + base);
-		*wp++ = htons(0x7001);			// moveq	#1,d0
-		*wp = htons(M68K_RTS);
+			// InitSCSIMgr gives up unless the hardware info says there is SCSI
+			// (a ProductInfo flag and bit 6 of $2400): report that there is
+			static const uint8 scsi_avail_dat[] = {0x70, 0x00, 0x20, 0x78, 0x0d, 0xd8, 0xd1, 0xd0, 0x4a, 0x28, 0xff, 0xf9, 0x67, 0x08, 0x08, 0x38, 0x00, 0x06, 0x24, 0x00};
+			if ((base = find_rom_data(0x20000, 0x22000, scsi_avail_dat, sizeof(scsi_avail_dat))) == 0) {
+				return false;
+			}
+			D(bug("scsi_avail %08lx\n", base));
+			wp = (uint16 *)(ROMBaseHost + base);
+			*wp++ = htons(0x7001);			// moveq	#1,d0
+			*wp = htons(M68K_RTS);
 
-		// ...but no SCSI bus hardware: InitSCSIMgr passes these two bits of
-		// $dd0 to the native SCSI Manager's InitItt(), which would otherwise
-		// set up a SIM for a SCSI controller that isn't there
-		for (int bit = 0; bit < 2; bit++) {
-			const uint8 scsi_bus_dat[] = {0x70, 0x00, 0x08, 0x38, 0x00, (uint8)bit, 0x0d, 0xd0, 0x56, 0xc0, 0x4e, 0x75};
-			if ((base = find_rom_data(0x20000, 0x22000, scsi_bus_dat, sizeof(scsi_bus_dat))) == 0) return false;
-			D(bug("scsi_bus%d %08lx\n", bit, base));
-			wp = (uint16 *)(ROMBaseHost + base + 2);
-			*wp = htons(M68K_RTS);		// moveq #0,d0; rts
+			// ...but no SCSI bus hardware: InitSCSIMgr passes these two bits of
+			// $dd0 to the native SCSI Manager's InitItt(), which would otherwise
+			// set up a SIM for a SCSI controller that isn't there
+			for (int bit = 0; bit < 2; bit++) {
+				const uint8 scsi_bus_dat[] = {0x70, 0x00, 0x08, 0x38, 0x00, (uint8)bit, 0x0d, 0xd0, 0x56, 0xc0, 0x4e, 0x75};
+				if ((base = find_rom_data(0x20000, 0x22000, scsi_bus_dat, sizeof(scsi_bus_dat))) == 0) {
+					return false;
+				}
+				D(bug("scsi_bus%d %08lx\n", bit, base));
+				wp = (uint16 *)(ROMBaseHost + base + 2);
+				*wp = htons(M68K_RTS);		// moveq #0,d0; rts
+			}
 		}
 
 		// Startup search, LoadSCSIDrivers: clr.b forcedBoot(a4);
 		// pea forcedBoot(a4); clr.l -(sp); bsr.l ITTBOOT; addq.w #8,sp:
 		// after the drivers are loaded, put the boot device's drives first
 		static const uint8 load_scsi_dat[] = {0x42, 0x2c, 0xff, 0xb5, 0x48, 0x6c, 0xff, 0xb5, 0x42, 0xa7, 0x61, 0xff};
-		if ((base = find_rom_data(0x2000, 0x4000, load_scsi_dat, sizeof(load_scsi_dat))) == 0) return false;
+		if ((base = find_rom_data(0x2000, 0x4000, load_scsi_dat, sizeof(load_scsi_dat))) == 0) {
+			return false;
+		}
 		D(bug("load_scsi_drivers %08lx\n", base));
-		if (ReadMacInt16(ROMBase + base + 16) != 0x504f) return false;
+		if (ReadMacInt16(ROMBase + base + 16) != 0x504f) {
+			return false;
+		}
 		wp = (uint16 *)(ROMBaseHost + base + 16);
 		*wp = htons(M68K_EMUL_OP_SCSI_SIM_BOOT);	// (does the addq.w #8,sp)
 	} else {
-	wp = (uint16 *)(ROMBaseHost + base);
-	*wp++ = htons(0x21fc);			// move.l	#xxx,0x624	(SCSIAtomic)
-	*wp++ = htons((ROMBase + base + 18) >> 16);
-	*wp++ = htons((ROMBase + base + 18) & 0xffff);
-	*wp++ = htons(0x0624);
-	*wp++ = htons(0x21fc);			// move.l	#xxx,0xe54	(SCSIDispatch)
-	*wp++ = htons((ROMBase + base + 22) >> 16);
-	*wp++ = htons((ROMBase + base + 22) & 0xffff);
-	*wp++ = htons(0x0e54);
-	*wp++ = htons(M68K_RTS);
-	*wp++ = htons(M68K_EMUL_OP_SCSI_ATOMIC);
-	*wp++ = htons(M68K_RTS);
-	*wp++ = htons(M68K_EMUL_OP_SCSI_DISPATCH);
-	*wp = htons(0x4ed0);			// jmp		(a0)
-	wp = (uint16 *)(ROMBaseHost + base + 0x20);
-	*wp++ = htons(0x7000);			// moveq	#0,d0
-	*wp = htons(M68K_RTS);
+		wp = (uint16 *)(ROMBaseHost + base);
+		*wp++ = htons(0x21fc);			// move.l	#xxx,0x624	(SCSIAtomic)
+		*wp++ = htons((ROMBase + base + 18) >> 16);
+		*wp++ = htons((ROMBase + base + 18) & 0xffff);
+		*wp++ = htons(0x0624);
+		*wp++ = htons(0x21fc);			// move.l	#xxx,0xe54	(SCSIDispatch)
+		*wp++ = htons((ROMBase + base + 22) >> 16);
+		*wp++ = htons((ROMBase + base + 22) & 0xffff);
+		*wp++ = htons(0x0e54);
+		*wp++ = htons(M68K_RTS);
+		*wp++ = htons(M68K_EMUL_OP_SCSI_ATOMIC);
+		*wp++ = htons(M68K_RTS);
+		*wp++ = htons(M68K_EMUL_OP_SCSI_DISPATCH);
+		*wp = htons(0x4ed0);			// jmp		(a0)
+		wp = (uint16 *)(ROMBaseHost + base + 0x20);
+		*wp++ = htons(0x7000);			// moveq	#0,d0
+		*wp = htons(M68K_RTS);
 	}
 #endif
 
@@ -2517,11 +2526,11 @@ void InstallDrivers(void)
 #if DISABLE_SCSI
 	// Setup fake SCSI Globals (with our SIM, the SCSI Manager has real ones)
 	if (!ScsiSimActive()) {
-	r.d[0] = 0x1000;
-	Execute68kTrap(0xa71e, &r);		// NewPtrSysClear()
-	uint32 scsi_globals = r.a[0];
-	D(bug("Fake SCSI globals at %08lx\n", scsi_globals));
-	WriteMacInt32(0xc0c, scsi_globals);	// Set SCSIGlobals
+		r.d[0] = 0x1000;
+		Execute68kTrap(0xa71e, &r);		// NewPtrSysClear()
+		uint32 scsi_globals = r.a[0];
+		D(bug("Fake SCSI globals at %08lx\n", scsi_globals));
+		WriteMacInt32(0xc0c, scsi_globals);	// Set SCSIGlobals
 	}
 #endif
 

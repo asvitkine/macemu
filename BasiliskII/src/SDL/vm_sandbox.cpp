@@ -165,46 +165,33 @@ void PopulateVmSandboxConfigFromPrefs(VmSandboxConfig &cfg,
 	add_resolved(prefs.get_string("xpram"), cfg.rw_paths);
 	add_resolved(prefs.get_string("extfs"), cfg.rw_paths, /*dir_hint=*/true);
 
-	for (const char *key : {"disk", "floppy"}) {
-		for (const auto &entry : prefs.get_strings(key)) {
+	auto add_images = [&](const char *key, bool is_cdrom, bool has_scsi_id = false) {
+		for (const auto &raw_entry : prefs.get_strings(key)) {
+			std::string entry = raw_entry;
+			if (has_scsi_id && entry.size() >= 2 && entry[0] >= '0' && entry[0] <= '6' && entry[1] == ':') {
+				entry.erase(0, 2);
+			}
 			if (entry.empty()) {
 				continue;
 			}
-			const bool read_only = (entry[0] == '*');
-			add_resolved(read_only ? entry.substr(1) : entry,
-			             read_only ? cfg.ro_paths : cfg.rw_paths);
+			const bool read_only = is_cdrom || (entry[0] == '*');
+			const std::string path = (entry[0] == '*') ? entry.substr(1) : entry;
+			std::string resolved = ResolvePrefPath(path, base);
+			if (resolved.empty()) {
+				continue;
+			}
+			(read_only ? cfg.ro_paths : cfg.rw_paths).push_back(resolved);
+			if (is_cdrom) {
+				AddCueTrackFiles(resolved, cfg.ro_paths);
+			}
 		}
-	}
+	};
 
-	for (const auto &entry : prefs.get_strings("cdrom")) {
-		if (entry.empty()) {
-			continue;
-		}
-		std::string resolved = ResolvePrefPath(entry[0] == '*' ? entry.substr(1) : entry, base);
-		if (!resolved.empty()) {
-			cfg.ro_paths.push_back(resolved);
-			AddCueTrackFiles(resolved, cfg.ro_paths);
-		}
-	}
-
-	// Emulated SCSI bus images: optional "<id>:" prefix, then '*' for read-only
-	for (const char *key : {"scsidisk", "scsicdrom"}) {
-		const bool cdrom = (std::strcmp(key, "scsicdrom") == 0);
-		for (const auto &entry : prefs.get_strings(key)) {
-			std::string path = entry;
-			if (path.size() >= 2 && path[0] >= '0' && path[0] <= '6' && path[1] == ':') {
-				path.erase(0, 2);
-			}
-			bool read_only = cdrom;
-			if (!path.empty() && path[0] == '*') {
-				read_only = true;
-				path.erase(0, 1);
-			}
-			if (!path.empty()) {
-				add_resolved(path, read_only ? cfg.ro_paths : cfg.rw_paths);
-			}
-		}
-	}
+	add_images("disk", /*is_cdrom=*/false);
+	add_images("floppy", /*is_cdrom=*/false);
+	add_images("cdrom", /*is_cdrom=*/true);
+	add_images("scsidisk", /*is_cdrom=*/false, /*has_scsi_id=*/true);
+	add_images("scsicdrom", /*is_cdrom=*/true, /*has_scsi_id=*/true);
 
 	for (const char *pkey : {"portfile0", "portfile1", "seriala", "serialb"}) {
 		std::string raw = prefs.get_string(pkey);

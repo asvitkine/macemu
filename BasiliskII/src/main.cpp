@@ -232,18 +232,16 @@ void CDROMOpenDone() {
 // that choice into "bootscsi" (and clear it when something else was picked)
 static void save_boot_choice(void)
 {
-	if (ScsiTargetCount() == 0 || memcmp(boot_xpram, XPRAM + 0x78, 4) == 0)
+	if (ScsiTargetCount() == 0 || memcmp(boot_xpram, XPRAM + 0x78, 4) == 0) {
 		return;
+	}
 	int16 ref = (XPRAM[0x7a] << 8) | XPRAM[0x7b];
 	int id = -33 - ref;
 	int new_id = -1;
-	if (XPRAM[0x78] == 0 && XPRAM[0x79] == 0 && ScsiTargetPresent(id))
+	if (XPRAM[0x78] == 0 && XPRAM[0x79] == 0 && ScsiTargetPresent(id)) {
 		new_id = id;
-	if (new_id == ScsiTargetBootID())
-		return;
-	printf("Startup disk changed in Mac OS: \"bootscsi %d\" saved\n", new_id);
-	PrefsReplaceInt32("bootscsi", new_id);
-	SavePrefsItem("bootscsi");
+	}
+	ScsiTargetSaveBootID(new_id);
 }
 
 void ExitAll(void)

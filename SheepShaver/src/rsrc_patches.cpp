@@ -688,7 +688,6 @@ void CheckLoad(uint32 type, int16 id, uint16 *p, uint32 size)
 		}
 
 	} else if (type == FOURCC('C','O','D','E') && id == 1) {
-
 		// Drive Setup 1.0.x: when it saves its preferences ("wGeo" window
 		// positions) and creating the preferences file fails (startup volume
 		// locked, e.g. a CD), it calls CloseResFile() with a refnum register
@@ -704,8 +703,8 @@ void CheckLoad(uint32 type, int16 id, uint16 *p, uint32 size)
 			0x3f, 0x3c, 0x00, 0x80,		// move.w	#128,-(a7)
 			0xa8, 0x1f					// _Get1Resource
 		};
-		base = find_rsrc_data((uint8 *)p, size, dat, sizeof(dat));
-		if (base
+		base = size >= 0x6a ? find_rsrc_data((uint8 *)p, size, dat, sizeof(dat)) : 0;
+		if (base && (base & 1) == 0 && base <= size - 0x6a
 			&& p[(base + 0x1e) >> 1] == htons(0x4a05)		// tst.b	d5
 			&& p[(base + 0x20) >> 1] == htons(0x674a)		// beq.s	...
 			&& p[(base + 0x22) >> 1] == htons(0x4a47)		// tst.w	d7

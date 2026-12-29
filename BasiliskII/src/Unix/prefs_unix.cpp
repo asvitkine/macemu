@@ -246,9 +246,9 @@ void SavePrefs(void)
 	}
 }
 
-void SavePrefsItem(const char *name)
+bool SavePrefsItem(const char *name)
 {
-	UpdatePrefsFileItem(prefs_name.c_str(), name);
+	return UpdatePrefsFileItem(prefs_name.c_str(), name);
 }
 
 
@@ -318,9 +318,9 @@ void SavePrefs(void)
 	}
 }
 
-void SavePrefsItem(const char *name)
+bool SavePrefsItem(const char *name)
 {
-	UpdatePrefsFileItem(prefs_path.c_str(), name);
+	return UpdatePrefsFileItem(prefs_path.c_str(), name);
 }
 
 

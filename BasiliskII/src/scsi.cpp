@@ -185,10 +185,7 @@ static int16 exec_tib(uint32 tib)
 }
 
 
-/*
- *  Where the current _SCSIDispatch call comes from, and the startup device
- */
-
+// Where the current _SCSIDispatch call comes from, and the startup device
 void SCSISetCaller(bool in_rom, int startup_id)
 {
 	caller_in_rom = in_rom;
@@ -253,8 +250,9 @@ int16 SCSISelect(int id)
 	// Target present?
 	target_id = id;
 	image_target = ScsiTargetPresent(target_id);
-	if (image_target && (caller_in_rom || !system_open) && boot_id >= 0 && target_id != boot_id && ScsiTargetIsCDROM(target_id))
+	if (image_target && (caller_in_rom || !system_open) && boot_id >= 0 && target_id != boot_id && ScsiTargetIsCDROM(target_id)) {
 		image_target = false;
+	}
 	bool present = image_target || scsi_is_target_present(target_id);
 	if (!present) {
 		phase = PH_FREE;

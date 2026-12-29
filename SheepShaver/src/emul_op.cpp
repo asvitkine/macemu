@@ -380,10 +380,12 @@ void EmulOp(M68kRegisters *r, uint32 pc, int selector)
 		case OP_SCSI_DISPATCH: {	// SCSIDispatch() replacement
 			uint32 ret = ReadMacInt32(r->a[7]);
 			uint16 sel = ReadMacInt16(r->a[7] + 4);
-			if (sel > 14 && ScsiSimOldDispatch(sel)) {
-				// Not an old call: on to the SCSI Manager 4.3
-				r->a[0] = ScsiSimOldDispatch(sel);
-				break;
+			if (sel > 14) {
+				if (uint32 dispatch = ScsiSimOldDispatch(sel)) {
+					// Not an old call: on to the SCSI Manager 4.3
+					r->a[0] = dispatch;
+					break;
+				}
 			}
 			r->a[7] += 6;
 //			D(bug("SCSIDispatch(%d)\n", sel));
@@ -453,13 +455,9 @@ void EmulOp(M68kRegisters *r, uint32 pc, int selector)
 			break;
 		}
 
-		case OP_SCSI_SIM_INIT:		// SIMinit(SIMinitInfo *)
-			r->d[0] = (uint32)(int32)ScsiSimInitProc(ReadMacInt32(r->a[7] + 4));
-			break;
-
 		case OP_SCSI_SIM_ACTION: {	// SIMaction(pb, statics): D0 = pb, A0 = MakeCallback or 0
 			uint32 pb = ReadMacInt32(r->a[7] + 4);
-			r->a[0] = ScsiSimAction(pb, ReadMacInt32(r->a[7] + 8));
+			r->a[0] = ScsiSimAction(pb);
 			r->d[0] = pb;
 			break;
 		}
