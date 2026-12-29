@@ -85,14 +85,11 @@ SRC_PATHS += $(sort $(foreach file, $(SRCS), $(dir $(file))))
 VPATH :=
 VPATH += $(addprefix :, $(subst  ,:, $(filter-out $($(subst, :, ,$(VPATH))), $(SRC_PATHS))))
 
-## Documentation files
-OSX_DOCS = ../MacOSX/Credits.html ../MacOSX/ToDo.html ../MacOSX/HowTo.html ../MacOSX/Versions.html
-
 $(APP)$(EXEEXT): $(OBJ_DIR) $(OBJS)
 	$(CXX) -o $@ $(LDFLAGS) $(OBJS) $(LIBS)
 	$(BLESS) $(APP)$(EXEEXT)
 
-$(APP)_app: $(APP) $(OSX_DOCS) ../../README ../MacOSX/Info.plist ../MacOSX/$(APP)$(ICNS_SUFFIX).icns
+$(APP)_app: $(APP) ../../README ../MacOSX/Info.plist ../MacOSX/$(APP)$(ICNS_SUFFIX).icns
 	rm -rf $(APP_APP)/Contents
 	mkdir -p $(APP_APP)/Contents
 	./cpr.sh ../MacOSX/Info.plist $(APP_APP)/Contents/
@@ -102,8 +99,6 @@ $(APP)_app: $(APP) $(OSX_DOCS) ../../README ../MacOSX/Info.plist ../MacOSX/$(APP
 	strip -x $(APP_APP)/Contents/MacOS/$(APP)
 	mkdir -p $(APP_APP)/Contents/Resources
 	cp -f ../MacOSX/$(APP)$(ICNS_SUFFIX).icns $(APP_APP)/Contents/Resources/$(APP).icns
-	./cpr.sh ../MacOSX/English.lproj $(APP_APP)/Contents/Resources/
-	cp -f $(OSX_DOCS) $(APP_APP)/Contents/Resources/
 	cp -f ../../README $(APP_APP)/Contents/Resources/README.txt
 	codesign --force --sign - $(APP_APP)
 
