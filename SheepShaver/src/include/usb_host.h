@@ -1,21 +1,10 @@
-/*
- *  usb_host.h - Host USB devices passed through to the Mac (experimental)
- *
- *  SheepShaver (C) Christian Bauer and Marc Hellwig
- *
- *  This program is free software; you can redistribute it and/or modify
- *  it under the terms of the GNU General Public License as published by
- *  the Free Software Foundation; either version 2 of the License, or
- *  (at your option) any later version.
- *
- *  This program is distributed in the hope that it will be useful,
- *  but WITHOUT ANY WARRANTY; without even the implied warranty of
- *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- *  GNU General Public License for more details.
- */
+// usb_host.h - Host USB devices passed through to the Mac (experimental)
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #ifndef USB_HOST_H
 #define USB_HOST_H
+
+#include <vector>
 
 // Result codes of USBHostBackend::control()
 enum {
@@ -23,8 +12,28 @@ enum {
 	USB_HOST_ERROR = -2			// any other failure (no response, ...)
 };
 
+struct USBDeviceID {
+	unsigned vid;
+	unsigned pid;
+};
+
+// Parse all "usbdevice VVVV:PPPP" prefs entries
+extern std::vector<USBDeviceID> USBWantedDevices(void);
+
+// Read/write a little-endian 16-bit value in a USB descriptor or setup packet
+static inline uint16 usb_le16(const uint8 *p)
+{
+	return (uint16)(p[0] | (p[1] << 8));
+}
+
+static inline void usb_put_le16(uint8 *p, uint16 v)
+{
+	p[0] = (uint8)(v & 0xff);
+	p[1] = (uint8)(v >> 8);
+}
+
 // Host side of USB passthrough: the devices handed to the Mac, one per
-// root hub port. The UIM (name_registry.cpp) uses this interface only, so
+// root hub port. The UIM (usb_uim.cpp) uses this interface only, so
 // it does not depend on the host USB library.
 class USBHostBackend {
 public:
@@ -44,9 +53,6 @@ public:
 
 	// Device is low speed (1.5 Mbit/s)
 	virtual bool low_speed(int dev) = 0;
-
-	// Short description for logs
-	virtual const char *name(int dev) = 0;
 
 	// Run a control request on endpoint 0. setup is the 8-byte request;
 	// data holds wLength bytes (IN: filled in, OUT: sent). Returns the
@@ -69,6 +75,9 @@ public:
 
 	// Clear a halt (stall) on an endpoint
 	virtual void clear_halt(int dev, uint8 ep) = 0;
+
+	// Stop the event thread, release devices, and re-attach host drivers (idempotent)
+	virtual void shutdown(void) = 0;
 };
 
 // The backend in use, or NULL when the build has none
