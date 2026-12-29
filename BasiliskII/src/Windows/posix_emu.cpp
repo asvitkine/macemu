@@ -23,6 +23,7 @@
 // TODO: UNC names. Customizable "Virtual Desktop" location.
 
 #include "sysdeps.h"
+#include "ascii_ctype.h"
 #define NO_POSIX_API_HOOK
 #include "posix_emu.h"
 #include "user_strings.h"
@@ -31,7 +32,6 @@
 #include "extfs_defs.h"
 #include "prefs.h"
 #include "vm_alloc.h"
-#include <ctype.h>
 #include <limits>
 
 
@@ -444,7 +444,7 @@ static void charset_host2mac( char *s )
 	int i, len=strlen(s), code;
 
 	for( i=len-3; i>=0; i-- ) {
-		if( s[i] == '%' && isxdigit(s[i+1]) && isxdigit(s[i+2]) ) {
+		if( s[i] == '%' && IsAsciiXDigit(s[i+1]) && IsAsciiXDigit(s[i+2]) ) {
 			sscanf( &s[i], "%%%02X", &code );
 			memmove( &s[i], &s[i+2], strlen(&s[i+2])+1 );
 			s[i] = code;

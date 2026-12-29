@@ -22,10 +22,10 @@
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
-#include <ctype.h>
 #include <vector>
 
 #include "sysdeps.h"
+#include "ascii_ctype.h"
 #include "sys.h"
 #include "prefs.h"
 
@@ -425,11 +425,11 @@ void LoadPrefsFromStream(FILE *f)
 
 		// Extract keyword and value
 		size_t pos = 0;
-		while (pos < line.size() && !isspace(static_cast<unsigned char>(line[pos]))) {
+		while (pos < line.size() && !IsAsciiSpace(line[pos])) {
 			pos++;
 		}
 		std::string keyword_str = line.substr(0, pos);
-		while (pos < line.size() && isspace(static_cast<unsigned char>(line[pos]))) {
+		while (pos < line.size() && IsAsciiSpace(line[pos])) {
 			pos++;
 		}
 		const char *keyword = keyword_str.c_str();
@@ -519,7 +519,7 @@ static bool update_prefs_file_item(OpenFn open_file, const char *name)
 	if (f) {
 		std::string line;
 		while (read_line(f, line)) {
-			bool match = line.compare(0, len, name) == 0 && (line.size() == len || isspace(static_cast<unsigned char>(line[len])));
+			bool match = line.compare(0, len, name) == 0 && (line.size() == len || IsAsciiSpace(line[len]));
 			if (!match) {
 				lines.push_back(std::move(line));
 			} else if (insert_pos == std::string::npos) {

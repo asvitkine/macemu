@@ -4,7 +4,6 @@
 #include "emu_mode.h"
 #include "vm_sandbox.h"
 
-#include <cctype>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -16,6 +15,7 @@
 #endif
 
 #include "sysdeps.h"
+#include "ascii_ctype.h"
 #include "prefs.h"
 #include "vm_process.h"
 #include "vm_sandbox_internal.h"
@@ -72,7 +72,7 @@ static void AddCueTrackFiles(const std::string &cue_path, std::vector<std::strin
 	}
 	std::string ext = cue_path.substr(cue_path.size() - 4);
 	for (char &c : ext) {
-		c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+		c = AsciiToLower(c);
 	}
 	if (ext != ".cue") {
 		return;
@@ -100,7 +100,7 @@ static void AddCueTrackFiles(const std::string &cue_path, std::vector<std::strin
 		}
 		std::string head = line.substr(pos, 4);
 		for (char &c : head) {
-			c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+			c = AsciiToUpper(c);
 		}
 		if (head != "FILE" || (line[pos + 4] != ' ' && line[pos + 4] != '\t')) {
 			continue;

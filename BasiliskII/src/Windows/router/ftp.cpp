@@ -21,8 +21,8 @@
  */
 
 #include "sysdeps.h"
+#include "ascii_ctype.h"
 #include "main.h"
-#include <ctype.h>
 #include "dump.h"
 #include "prefs.h"
 #include "ftp.h"
@@ -123,7 +123,7 @@ void ftp_parse_port_command(
 		if( b[i] < ' ' || b[i] > 'z' ) {
 			b[i] = ' ';
 		} else {
-			b[i] = tolower(b[i]);
+			b[i] = AsciiToLower(b[i]);
 		}
 	}
 
@@ -158,7 +158,7 @@ void ftp_parse_port_command(
 		// get remote ip (used only for verification)
 		for( uint32 i=0; i<4; i++ ) {
 			while( *s == ' ' ) s++;
-			if(!isdigit(*s)) {
+			if (!IsAsciiDigit(*s)) {
 				ftp_ip = 0;
 				break;
 			}
@@ -175,7 +175,7 @@ void ftp_parse_port_command(
 			// get local port
 			for( uint32 i=0; i<2; i++ ) {
 				while( *s == ' ' ) s++;
-				if(!isdigit(*s)) {
+				if (!IsAsciiDigit(*s)) {
 					ftp_data_port = 0;
 					break;
 				}

@@ -3,7 +3,6 @@
 
 #include "sysdeps.h"
 
-#include <ctype.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -26,6 +25,7 @@
 #endif
 #endif
 
+#include "ascii_ctype.h"
 #include "cpu_emulation.h"
 #include "main.h"
 #include "macos_util.h"
@@ -1372,7 +1372,7 @@ bool IsImageWriterSerialSpec(const char *spec)
 	const char prefix[] = "imagewriter";
 	const size_t n = sizeof(prefix) - 1;
 	for (size_t i = 0; i < n; i++) {
-		if (tolower((unsigned char)spec[i]) != prefix[i]) {
+		if (AsciiToLower(spec[i]) != prefix[i]) {
 			return false;
 		}
 	}

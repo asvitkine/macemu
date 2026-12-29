@@ -17,8 +17,8 @@
  */
 
 #include "vm_bundle.h"
+#include "ascii_ctype.h"
 
-#include <cctype>
 #include <climits>
 #include <cstdio>
 #include <cstdlib>
@@ -106,18 +106,6 @@ static int VmChdir(const char *p)
 }
 #endif
 
-static char AsciiLower(char c)
-{
-	return static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-}
-
-#ifdef _WIN32
-static bool IsAsciiAlpha(char c)
-{
-	return std::isalpha(static_cast<unsigned char>(c)) != 0;
-}
-#endif
-
 static std::string StripTrailingSeparators(const char *path)
 {
 	if (!path) {
@@ -156,7 +144,7 @@ static bool EndsWithIgnoreCase(const std::string &str, const char *suffix)
 		return false;
 	}
 	for (size_t i = 0; i < slen; ++i) {
-		if (AsciiLower(str[str.size() - slen + i]) != AsciiLower(suffix[i])) {
+		if (AsciiToLower(str[str.size() - slen + i]) != AsciiToLower(suffix[i])) {
 			return false;
 		}
 	}

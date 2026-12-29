@@ -22,12 +22,12 @@
 #include <string>
 
 #if __cplusplus >= 201703L
-#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <vector>
 #endif
 
+#include "ascii_ctype.h"
 #include "disk_generic.h"
 #include "third_party/tinyxml2/tinyxml2.h"
 
@@ -426,7 +426,7 @@ bool disk_sparsebundle_inspect(const char *path, loff_t *band_size_out, loff_t *
 
 #if __cplusplus >= 201703L
 static bool sb_is_hex_name(const std::string &s) {
-	return !s.empty() && std::all_of(s.begin(), s.end(), [](unsigned char c) { return std::isxdigit(c); });
+	return !s.empty() && std::all_of(s.begin(), s.end(), IsAsciiXDigit);
 }
 
 bool disk_sparsebundle_create(const char *path, loff_t total_size) {
