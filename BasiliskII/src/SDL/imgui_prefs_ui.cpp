@@ -2051,7 +2051,7 @@ void ImGuiPrefsPanel::DrawGraphicsSoundTab(const DrawContext &ctx)
 	if (preset_idx < 0) {
 		custom_resolution_mode_ = true;
 	}
-	const char *preview = (!custom_resolution_mode_ && preset_idx >= 0) ? kResPresets[preset_idx].label : "Custom";
+	const char *preview = (!custom_resolution_mode_ && preset_idx >= 0) ? kResPresets[preset_idx].label : "Custom...";
 	ImGui::SetNextItemWidth(200.0f);
 	if (ImGui::BeginCombo("Resolution", preview)) {
 		for (int i = 0; i < static_cast<int>(IM_ARRAYSIZE(kResPresets)); ++i) {
@@ -2067,7 +2067,7 @@ void ImGuiPrefsPanel::DrawGraphicsSoundTab(const DrawContext &ctx)
 			}
 		}
 		const bool is_custom_selected = custom_resolution_mode_;
-		if (ImGui::Selectable("Custom", is_custom_selected)) {
+		if (ImGui::Selectable("Custom...", is_custom_selected)) {
 			custom_resolution_mode_ = true;
 			if (width <= 0 || height <= 0) {
 				width = 1024;
@@ -2080,7 +2080,7 @@ void ImGuiPrefsPanel::DrawGraphicsSoundTab(const DrawContext &ctx)
 		}
 		ImGui::EndCombo();
 	}
-	HelpMarker("Choose 'Maximum' to use the native display dimensions, a preset size, or 'Custom' for arbitrary dimensions.");
+	HelpMarker("Choose 'Maximum' to use the native display dimensions, a preset size, or 'Custom...' for arbitrary dimensions.");
 
 	if (custom_resolution_mode_) {
 		constexpr float kComboWidth = 200.0f;
