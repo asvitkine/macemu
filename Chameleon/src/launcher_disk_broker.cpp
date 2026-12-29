@@ -3,7 +3,6 @@
 
 #include "sysdeps.h"
 
-#include <cctype>
 #include <cstring>
 #include <errno.h>
 #include <fcntl.h>
@@ -11,6 +10,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "ascii_ctype.h"
 #include "launcher_disk_broker.h"
 
 namespace {
@@ -26,8 +26,7 @@ bool HasExtensionCI(const std::string &path, const char *ext)
 	}
 	const size_t offset = path.size() - ext_len;
 	for (size_t i = 0; i < ext_len; ++i) {
-		if (std::tolower(static_cast<unsigned char>(path[offset + i])) !=
-		    std::tolower(static_cast<unsigned char>(ext[i]))) {
+		if (AsciiToLower(path[offset + i]) != AsciiToLower(ext[i])) {
 			return false;
 		}
 	}

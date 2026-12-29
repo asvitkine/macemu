@@ -26,11 +26,11 @@
 #include "misc/cpp/imgui_stdlib.h"
 
 #include "sysdeps.h"
+#include "ascii_ctype.h"
 #include "prefs.h"
 #include "disk_generic.h"
 
 #include <algorithm>
-#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -49,8 +49,7 @@ static fs::path Utf8ToPath(const std::string &s)
 
 static std::string ToLowerAscii(std::string s)
 {
-	std::transform(s.begin(), s.end(), s.begin(),
-	               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+	std::transform(s.begin(), s.end(), s.begin(), AsciiToLower);
 	return s;
 }
 
@@ -61,9 +60,7 @@ static bool EndsWithIgnoreCase(const std::string &str, const char *suffix)
 		return false;
 	}
 	for (size_t i = 0; i < slen; ++i) {
-		unsigned char a = static_cast<unsigned char>(str[str.size() - slen + i]);
-		unsigned char b = static_cast<unsigned char>(suffix[i]);
-		if (std::tolower(a) != std::tolower(b)) {
+		if (AsciiToLower(str[str.size() - slen + i]) != AsciiToLower(suffix[i])) {
 			return false;
 		}
 	}
@@ -472,11 +469,11 @@ bool PrefsDocument::LoadFromFile(const std::string &path)
 		}
 
 		size_t pos = 0;
-		while (pos < line.size() && !std::isspace(static_cast<unsigned char>(line[pos]))) {
+		while (pos < line.size() && !IsAsciiSpace(line[pos])) {
 			++pos;
 		}
 		std::string key = line.substr(0, pos);
-		while (pos < line.size() && std::isspace(static_cast<unsigned char>(line[pos]))) {
+		while (pos < line.size() && IsAsciiSpace(line[pos])) {
 			++pos;
 		}
 		std::string val = (pos < line.size()) ? line.substr(pos) : "";
@@ -2607,7 +2604,7 @@ void ImGuiPrefsPanel::DrawJitMiscTab(const DrawContext &ctx)
 				if (ImGui::Checkbox(label, &checked)) {
 					std::string updated;
 					for (char c : drives_str) {
-						if (std::toupper(static_cast<unsigned char>(c)) != static_cast<unsigned char>(letter)) {
+						if (AsciiToUpper(c) != letter) {
 							updated.push_back(c);
 						}
 					}

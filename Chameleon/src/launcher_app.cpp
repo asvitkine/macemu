@@ -12,10 +12,10 @@
 #endif
 
 #include "sysdeps.h"
+#include "ascii_ctype.h"
 #include "disk_generic.h"
 
 #include <algorithm>
-#include <cctype>
 #include <cerrno>
 #include <csignal>
 #include <cstdio>
@@ -130,16 +130,14 @@ static float CalcArchComboWidth()
 
 static std::string ToLowerStr(std::string s)
 {
-	std::transform(s.begin(), s.end(), s.begin(),
-	               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+	std::transform(s.begin(), s.end(), s.begin(), AsciiToLower);
 	return s;
 }
 
 static std::string TrimWhitespace(std::string s)
 {
-	auto is_ws = [](unsigned char c) { return std::isspace(c) != 0; };
-	auto first = std::find_if_not(s.begin(), s.end(), is_ws);
-	auto last = std::find_if_not(s.rbegin(), s.rend(), is_ws).base();
+	auto first = std::find_if_not(s.begin(), s.end(), IsAsciiSpace);
+	auto last = std::find_if_not(s.rbegin(), s.rend(), IsAsciiSpace).base();
 	if (first >= last) {
 		return {};
 	}

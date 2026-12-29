@@ -53,7 +53,7 @@ links:
 	@list='adb.cpp audio.cpp cdrom.cpp disk.cpp disk_sparsebundle.cpp extfs.cpp imagewriter.cpp pict.c \
 	       prefs.cpp scsi.cpp scsi_target.cpp sony.cpp timer.cpp xpram.cpp \
 	       bincue.cpp include/bincue.h \
-	       include/adb.h include/audio.h include/audio_defs.h \
+	       include/adb.h include/ascii_ctype.h include/audio.h include/audio_defs.h \
 	       include/cdrom.h include/clip.h include/debug.h include/disk.h include/disk_generic.h \
 	       include/emu_mode.h \
 	       include/extfs.h include/extfs_defs.h include/imagewriter.h include/pict.h \
