@@ -34,6 +34,7 @@
 #include "disk.h"
 #include "cdrom.h"
 #include "scsi.h"
+#include "scsi_sim.h"
 #include "video.h"
 #include "audio.h"
 #include "ether.h"
@@ -116,6 +117,9 @@ bool InitAll(const char *vmdir)
 	i16 = PrefsFindInt32("bootdriver");
 	XPRAM[0x137a] = i16 >> 8;
 	XPRAM[0x137b] = i16 & 0xff;
+
+	// Init emulated SCSI bus and apply "bootscsi" startup record to XPRAM
+	ScsiSimInit();
 
 	// Create BootGlobs at top of Mac memory
 	memset(RAMBaseHost + RAMSize - 4096, 0, 4096);
@@ -321,6 +325,7 @@ void ExitAll(void)
 	ExtFSExit();
 
 	// Exit drivers
+	ScsiSimExit();
 	SCSIExit();
 	CDROMExit();
 	DiskExit();

@@ -44,7 +44,7 @@ SRCS = ../main.cpp ../prefs.cpp ../prefs_items.cpp ../vm_bundle.cpp \
     sys_unix.cpp ../rom_patches.cpp ../slot_rom.cpp ../rsrc_patches.cpp \
     ../emul_op.cpp ../macos_util.cpp ../xpram.cpp xpram_unix.cpp ../timer.cpp \
     timer_unix.cpp ../adb.cpp ../serial.cpp ../imagewriter.cpp ../ether.cpp \
-    ../sony.cpp ../disk.cpp ../cdrom.cpp ../scsi.cpp ../video.cpp \
+    ../sony.cpp ../disk.cpp ../cdrom.cpp ../scsi.cpp ../scsi_target.cpp ../video.cpp \
     ../audio.cpp ../extfs.cpp ../disk_sparsebundle.cpp \
     ../third_party/tinyxml2/tinyxml2.cpp \
     ../user_strings.cpp user_strings_unix.cpp sshpty.c strlcpy.c \

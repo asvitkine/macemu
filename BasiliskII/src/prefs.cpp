@@ -23,6 +23,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <ctype.h>
+#include <vector>
 
 #include "sysdeps.h"
 #include "sys.h"
@@ -496,3 +497,82 @@ void SavePrefsToStream(FILE *f)
 	write_prefs(f, common_prefs_items);
 	write_prefs(f, platform_prefs_items);
 }
+
+
+// Write the current value of one prefs item into the prefs file at path and
+// leave the rest of the file as it is (SavePrefs() would also write what the
+// emulator itself changed at run time, like detected devices)
+template <typename OpenFn>
+static bool update_prefs_file_item(OpenFn open_file, const char *name)
+{
+	const prefs_desc *d = find_prefs_desc(name);
+	if (d == NULL) {
+		return false;
+	}
+	prefs_desc item[2] = {*d, {NULL, TYPE_ANY, false, NULL}};
+
+	// Read the file, dropping old lines for `name` and remembering where it went
+	size_t len = strlen(name);
+	std::vector<std::string> lines;
+	size_t insert_pos = std::string::npos;
+	FILE *f = open_file(false);
+	if (f) {
+		std::string line;
+		while (read_line(f, line)) {
+			bool match = line.compare(0, len, name) == 0 && (line.size() == len || isspace(static_cast<unsigned char>(line[len])));
+			if (!match) {
+				lines.push_back(std::move(line));
+			} else if (insert_pos == std::string::npos) {
+				insert_pos = lines.size();
+			}
+		}
+		bool err = ferror(f) != 0;
+		fclose(f);
+		if (err) {
+			return false;
+		}
+	}
+	if (insert_pos == std::string::npos) {
+		insert_pos = lines.size();
+	}
+
+	if ((f = open_file(true)) == NULL) {
+		return false;
+	}
+	for (size_t i = 0; i < lines.size(); i++) {
+		if (i == insert_pos) {
+			write_prefs(f, item);
+		}
+		fprintf(f, "%s\n", lines[i].c_str());
+	}
+	if (insert_pos == lines.size()) {
+		write_prefs(f, item);
+	}
+	bool ok = !ferror(f);
+	if (fclose(f) != 0) {
+		ok = false;
+	}
+	return ok;
+}
+
+bool UpdatePrefsFileItem(const char *path, const char *name)
+{
+	if (path == NULL || path[0] == 0) {
+		return false;
+	}
+	return update_prefs_file_item([path](bool write) {
+		return fopen(path, write ? "w" : "r");
+	}, name);
+}
+
+#ifdef _WIN32
+bool UpdatePrefsFileItem(const wchar_t *path, const char *name)
+{
+	if (path == NULL || path[0] == 0) {
+		return false;
+	}
+	return update_prefs_file_item([path](bool write) {
+		return _wfopen(path, write ? L"w" : L"r");
+	}, name);
+}
+#endif

@@ -64,7 +64,7 @@ OBJ_SS     = obj_ss
 # -------------------------------------------------------------------------
 COMMON_SRCS = \
 	main_chameleon.cpp emu_runtime.cpp chameleon_icon.cpp prefs_items_unified.cpp user_strings_unified.cpp launcher_app.cpp @DISK_BROKER_SRC@ launcher_print_spool.cpp \
-	prefs.cpp vm_bundle.cpp timer.cpp adb.cpp imagewriter.cpp sony.cpp disk.cpp disk_sparsebundle.cpp cdrom.cpp scsi.cpp audio.cpp extfs.cpp @BINCUE_SRCS@ \
+	prefs.cpp vm_bundle.cpp timer.cpp adb.cpp imagewriter.cpp sony.cpp disk.cpp disk_sparsebundle.cpp cdrom.cpp scsi.cpp scsi_target.cpp audio.cpp extfs.cpp @BINCUE_SRCS@ \
 	vm_alloc.cpp sigsegv.cpp video_blit.cpp \
 	sys_unix.cpp prefs_unix.cpp timer_unix.cpp serial_unix.cpp tinyxml2.cpp sshpty.c strlcpy.c \
 	scsi_dummy.cpp \
@@ -96,7 +96,7 @@ B2_OBJS = $(addprefix $(OBJ_B2)/,$(addsuffix .o,$(basename $(B2_SRCS))))
 # -------------------------------------------------------------------------
 SS_SRCS = \
 	ss_bridge.cpp \
-	main.cpp rom_patches.cpp rsrc_patches.cpp emul_op.cpp name_registry.cpp nanokernel2.cpp macos_util.cpp xpram.cpp gfxaccel.cpp video.cpp ether.cpp thunks.cpp serial.cpp \
+	main.cpp rom_patches.cpp rsrc_patches.cpp emul_op.cpp name_registry.cpp nanokernel2.cpp scsi_sim.cpp macos_util.cpp xpram.cpp gfxaccel.cpp video.cpp ether.cpp thunks.cpp serial.cpp \
 	main_unix.cpp xpram_unix.cpp ether_unix.cpp \
 	video_sdl.cpp video_sdl2.cpp video_sdl3.cpp \
 	@SS_CPU_SRCS@

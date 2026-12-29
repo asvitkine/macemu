@@ -32,6 +32,7 @@
 #include "main.h"
 #include "user_strings.h"
 #include "scsi.h"
+#include "scsi_target.h"
 
 #define DEBUG 0
 #include "debug.h"
@@ -81,6 +82,27 @@ static int sg_index;					// Index of first unused entry in S/G table
 static uint8 *sg_ptr[SG_TABLE_SIZE];	// Scatter/gather table data pointer (host address space)
 static uint32 sg_len[SG_TABLE_SIZE];	// Scatter/gather table data length
 static uint32 sg_total_length;			// Total data length
+
+// Devices backed by image files ("scsidisk"/"scsicdrom", scsi_target.cpp)
+// take their IDs; the other IDs go to the host's SCSI devices ("scsi0".."scsi6")
+static bool image_target;				// Active target is an image
+static uint8 cmd_buf[12];				// Command for an image target
+static int cmd_len;
+static int cmd_lun;
+
+// The 68k ROM loads the driver of every SCSI device at startup, also from a
+// CD: CDs made from a disk carry Apple's disk driver, often an older one, and
+// that copy then takes on the disks too (Apple's drivers are shared), so no
+// driver is installed for the disk's ID and the startup device in PRAM (a
+// driver reference number) isn't found. So when the Mac is to start up from
+// another SCSI device ("bootscsi"), image CD-ROM drives don't answer the ROM.
+// Nor do they answer anyone until the System file of the startup volume is
+// open: a driver the ROM loaded (from the startup CD) takes on the other CDs
+// too, and then the Mac doesn't start up from any of them. The CD driver
+// (Apple CD-ROM extension) mounts them later.
+static bool caller_in_rom;				// Current call comes from ROM code
+static int boot_id = -1;				// "bootscsi" device
+static bool system_open = false;		// The startup volume's System file is open
 
 
 /*
@@ -163,6 +185,19 @@ static int16 exec_tib(uint32 tib)
 }
 
 
+// Where the current _SCSIDispatch call comes from, and the startup device
+void SCSISetCaller(bool in_rom, int startup_id)
+{
+	caller_in_rom = in_rom;
+	boot_id = startup_id;
+}
+
+void SCSISetSystemOpen(bool open)
+{
+	system_open = open;
+}
+
+
 /*
  *  Reset SCSI bus
  */
@@ -214,7 +249,12 @@ int16 SCSISelect(int id)
 
 	// Target present?
 	target_id = id;
-	if (!scsi_is_target_present(target_id)) {
+	image_target = ScsiTargetPresent(target_id);
+	if (image_target && (caller_in_rom || !system_open) && boot_id >= 0 && target_id != boot_id && ScsiTargetIsCDROM(target_id)) {
+		image_target = false;
+	}
+	bool present = image_target || scsi_is_target_present(target_id);
+	if (!present) {
 		phase = PH_FREE;
 		fake_status = 0x0000;	// Bus free
 		return scCommErr;
@@ -255,6 +295,15 @@ int16 SCSICmd(int cmd_length, uint8 *cmd)
 	// Commdn length valid?
 	if (cmd_length != 6 && cmd_length != 10 && cmd_length != 12)
 		return scBadParmsErr;
+
+	if (image_target) {
+		memcpy(cmd_buf, cmd, cmd_length);
+		cmd_len = cmd_length;
+		cmd_lun = (cmd[1] >> 5) & 7;
+		phase = PH_TRANSFER;
+		fake_status = 0x006e;	// Target selected, data phase
+		return 0;
+	}
 
 	// Set command, extract LUN
 	scsi_set_cmd(cmd_length, cmd);
@@ -316,7 +365,8 @@ int16 SCSIComplete(uint32 timeout, uint32 message, uint32 stat)
 
 	// Send command, process S/G table
 	uint16 scsi_stat = 0;
-	bool success = scsi_send_cmd(sg_total_length, reading, sg_index, sg_ptr, sg_len, &scsi_stat, timeout);
+	bool success = image_target ? ScsiTargetOldCommand(target_id, cmd_lun, cmd_buf, cmd_len, reading, sg_index, sg_ptr, sg_len, &scsi_stat)
+	                            : scsi_send_cmd(sg_total_length, reading, sg_index, sg_ptr, sg_len, &scsi_stat, timeout);
 	WriteMacInt16(stat, scsi_stat);
 
 	// Complete command

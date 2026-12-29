@@ -153,7 +153,18 @@ int FindFreeDriveNumber(int num)
 /*
  *  Move drives of the given driver to the front of the drive queue
  */
+static bool same_driver(uint32 refNum, void *driverRefNum)
+{
+	return (refNum & 0xffff) == (*(uint32 *)driverRefNum & 0xffff);
+}
+
 void MoveDrivesFromDriverToFront(uint32 driverRefNum) {
+	MoveDrivesToFront(same_driver, &driverRefNum);
+}
+
+// Move the drives whose driver matches to the front of the drive queue
+// (keeping their order)
+void MoveDrivesToFront(bool (*match)(uint32 refNum, void *arg), void *arg) {
 
 	const uint32 DrvQHdr = 0x308; // drive queue address
 
@@ -167,7 +178,7 @@ void MoveDrivesFromDriverToFront(uint32 driverRefNum) {
 		uint32 d = e - dsQLink;
 		uint32 curRefNum = ReadMacInt16(d + dsQRefNum);
 
-		if ((curRefNum & 0xffff) == (driverRefNum & 0xffff)) {
+		if (match(curRefNum, arg)) {
 			RemoveQueueEntry(ptrToElem, DrvQHdr);
 			InsertQueueEntry(e, nextInsertPos, DrvQHdr);
 

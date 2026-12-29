@@ -120,6 +120,11 @@ void SavePrefs(void)
 	}
 }
 
+bool SavePrefsItem(const char *name)
+{
+	return UpdatePrefsFileItem(prefs_path.c_str(), name);
+}
+
 
 /*
  *  Add defaults of platform-specific prefs items
