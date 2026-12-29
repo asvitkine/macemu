@@ -51,10 +51,8 @@ private:
 	bool SaveVmPrefs(VmEntry &vm);
 	void LaunchVm(VmEntry &vm);
 	void StopVm(VmEntry &vm);
-#ifndef _WIN32
 	void ForceStopVm(VmEntry &vm);
 	void OpenForceStopDialog(const VmEntry &vm);
-#endif
 	void OpenInsertDiskDialogForVm(VmEntry &vm);
 	VmEntry *FindActiveBrokerVm(const std::string &bundle_path);
 	void SendDiskImageToVm(VmEntry &vm, const std::string &path, bool no_follow = false);
@@ -69,9 +67,7 @@ private:
 	void DrawNewVmModal();
 	void DrawRenameModal();
 	void DrawRemoveConfirmModal();
-#ifndef _WIN32
 	void DrawForceStopModal();
-#endif
 	void DrawQuitConfirmModal();
 	void DrawLogModal();
 	void DrawDropConfirmModal();
@@ -117,11 +113,9 @@ private:
 	bool open_remove_modal_ = false;
 	int remove_vm_idx_ = -1;
 
-#ifndef _WIN32
 	// Force stop confirmation modal state
 	bool open_force_stop_modal_ = false;
 	std::string force_stop_bundle_;
-#endif
 
 	// Quit confirmation modal state
 	bool open_quit_modal_ = false;

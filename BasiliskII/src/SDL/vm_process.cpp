@@ -494,16 +494,42 @@ bool VmProcess::PollExited(int *exit_code_out, std::string *final_output_out)
 #endif
 }
 
+#ifdef _WIN32
+struct Win32CloseWindowCtx {
+	DWORD pid = 0;
+	bool posted = false;
+};
+
+static BOOL CALLBACK PostCloseToPidWindow(HWND hwnd, LPARAM lparam)
+{
+	auto *ctx = reinterpret_cast<Win32CloseWindowCtx *>(lparam);
+	DWORD wpid = 0;
+	GetWindowThreadProcessId(hwnd, &wpid);
+	if (wpid == ctx->pid && IsWindowVisible(hwnd) && GetWindow(hwnd, GW_OWNER) == nullptr) {
+		if (PostMessageW(hwnd, WM_CLOSE, 0, 0) != 0) {
+			ctx->posted = true;
+		}
+	}
+	return TRUE;
+}
+#endif
+
 void VmProcess::Terminate()
 {
 	if (!IsRunning()) {
 		return;
 	}
 #ifdef _WIN32
-	if (impl_->hJob && TerminateJobObject(impl_->hJob, 1)) {
-		return;
+	const DWORD target_pid = GetProcessId(impl_->hProcess);
+	if (target_pid != 0) {
+		Win32CloseWindowCtx ctx{target_pid, false};
+		EnumWindows(PostCloseToPidWindow, reinterpret_cast<LPARAM>(&ctx));
+		if (ctx.posted) {
+			return;
+		}
 	}
-	TerminateProcess(impl_->hProcess, 1);
+	// Fallback if no top-level window exists yet (e.g. still starting up or stuck pre-window).
+	Kill();
 #else
 	kill(impl_->pid, SIGTERM);
 #endif
@@ -515,7 +541,10 @@ void VmProcess::Kill()
 		return;
 	}
 #ifdef _WIN32
-	Terminate();
+	if (impl_->hJob && TerminateJobObject(impl_->hJob, 1)) {
+		return;
+	}
+	TerminateProcess(impl_->hProcess, 1);
 #else
 	kill(impl_->pid, SIGKILL);
 #endif
