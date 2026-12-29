@@ -970,6 +970,24 @@ void LauncherApp::StopVm(VmEntry &vm)
 	SetStatus("Sent stop signal to " + vm.display_name + ".");
 }
 
+#ifndef _WIN32
+void LauncherApp::ForceStopVm(VmEntry &vm)
+{
+	if (!vm.process.IsRunning()) {
+		return;
+	}
+	vm.stop_requested = true;
+	vm.process.Kill();
+	SetStatus("Forcing " + vm.display_name + " to stop.");
+}
+
+void LauncherApp::OpenForceStopDialog(const VmEntry &vm)
+{
+	force_stop_bundle_ = vm.bundle_path;
+	open_force_stop_modal_ = true;
+}
+#endif
+
 VmEntry *LauncherApp::FindActiveBrokerVm(const std::string &bundle_path)
 {
 	for (auto &vm : vms_) {
@@ -1377,6 +1395,9 @@ void LauncherApp::DrawUi()
 	DrawNewVmModal();
 	DrawRenameModal();
 	DrawRemoveConfirmModal();
+#ifndef _WIN32
+	DrawForceStopModal();
+#endif
 	DrawQuitConfirmModal();
 	DrawLogModal();
 	DrawDropConfirmModal();
@@ -1458,6 +1479,11 @@ void LauncherApp::DrawVmLibraryPane()
 				if (ImGui::MenuItem("Stop Virtual Machine")) {
 					StopVm(vm);
 				}
+#ifndef _WIN32
+				if (ImGui::MenuItem("Force Stop...")) {
+					OpenForceStopDialog(vm);
+				}
+#endif
 			}
 			ImGui::Separator();
 			if (ImGui::MenuItem("Rename...", nullptr, false, !is_running && !vm.missing)) {
@@ -1667,11 +1693,18 @@ void LauncherApp::DrawVmWorkspacePane()
 	{
 		// Row 1: VM title + status on left (clipped), action buttons on right
 		const bool show_insert_disk = is_running && vm.disk_broker.IsActive();
+#ifndef _WIN32
+		const bool show_force_stop = is_running && vm.stop_requested;
+#else
+		const bool show_force_stop = false;
+#endif
 		const float btn_log_w = 56.0f * ui_s;
 		const float btn_reload_w = 74.0f * ui_s;
 		const float btn_save_w = 76.0f * ui_s;
 		const float btn_insert_w = 104.0f * ui_s;
-		const float btn_launch_w = 104.0f * ui_s;
+		const float btn_launch_w = show_force_stop
+			? std::max(104.0f * ui_s, ImGui::CalcTextSize("Force Stop...").x + ImGui::GetStyle().FramePadding.x * 2.0f + 8.0f * ui_s)
+			: 104.0f * ui_s;
 		const float sp = ImGui::GetStyle().ItemSpacing.x;
 		float right_w = btn_log_w + btn_launch_w + sp;
 		if (!is_running) {
@@ -1753,6 +1786,17 @@ void LauncherApp::DrawVmWorkspacePane()
 					ImGui::SetTooltip("VM bundle cannot be found on disk:\n%s", vm.bundle_path.c_str());
 				}
 			}
+#ifndef _WIN32
+		} else if (show_force_stop) {
+			// On 68k, SIGTERM sends the guest power key; a frozen guest will not
+			// respond, so offer a force-stop option after the first Stop click.
+			if (DrawDangerButton("Force Stop...", ImVec2(btn_launch_w, 0.0f))) {
+				OpenForceStopDialog(vm);
+			}
+			if (ImGui::IsItemHovered(kTooltipHoverFlags)) {
+				ImGui::SetTooltip("Immediately terminate the VM process without shutting down the guest OS");
+			}
+#endif
 		} else {
 			if (DrawDangerButton("Stop", ImVec2(btn_launch_w, 0.0f))) {
 				StopVm(vm);
@@ -2082,6 +2126,53 @@ void LauncherApp::DrawRemoveConfirmModal()
 
 	ImGui::EndPopup();
 }
+
+#ifndef _WIN32
+void LauncherApp::DrawForceStopModal()
+{
+	if (!BeginCenteredModal("Force Stop", open_force_stop_modal_, 440.0f)) {
+		return;
+	}
+	const float ui_s = UiScale();
+
+	VmEntry *vm = nullptr;
+	for (auto &entry : vms_) {
+		if (entry.bundle_path == force_stop_bundle_) {
+			vm = &entry;
+			break;
+		}
+	}
+	if (!vm || !vm->process.IsRunning()) {
+		force_stop_bundle_.clear();
+		ImGui::CloseCurrentPopup();
+		ImGui::EndPopup();
+		return;
+	}
+
+	ImGui::TextWrapped("Force stop '%s'?", vm->display_name.c_str());
+	ImGui::Spacing();
+	ImGui::TextWrapped("The virtual machine will be terminated immediately and any unsaved work will be lost.");
+	ImGui::Spacing();
+	ImGui::Separator();
+	ImGui::Spacing();
+
+	const float force_btn_w = std::max(
+		110.0f * ui_s,
+		ImGui::CalcTextSize("Force Stop").x + ImGui::GetStyle().FramePadding.x * 2.0f + 8.0f * ui_s);
+	if (DrawDangerButton("Force Stop", ImVec2(force_btn_w, 0.0f))) {
+		ForceStopVm(*vm);
+		force_stop_bundle_.clear();
+		ImGui::CloseCurrentPopup();
+	}
+	ImGui::SameLine();
+	if (ImGui::Button("Cancel", ImVec2(90.0f * ui_s, 0.0f)) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+		force_stop_bundle_.clear();
+		ImGui::CloseCurrentPopup();
+	}
+
+	ImGui::EndPopup();
+}
+#endif
 
 void LauncherApp::DrawQuitConfirmModal()
 {
