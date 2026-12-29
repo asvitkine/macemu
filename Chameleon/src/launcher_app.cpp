@@ -1788,7 +1788,7 @@ void LauncherApp::DrawVmWorkspacePane()
 			}
 #ifndef _WIN32
 		} else if (show_force_stop) {
-			// On 68k, SIGTERM sends the guest power key; a frozen guest will not
+			// SIGTERM sends the guest power key; a frozen guest will not
 			// respond, so offer a force-stop option after the first Stop click.
 			if (DrawDangerButton("Force Stop...", ImVec2(btn_launch_w, 0.0f))) {
 				OpenForceStopDialog(vm);

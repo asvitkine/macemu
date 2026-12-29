@@ -727,9 +727,10 @@ static bool init_sdl()
 	}
 #endif
 
-	// Don't let SDL catch SIGINT and SIGTERM signals
+	// Don't let SDL catch SIGINT (allow Ctrl+C to exit immediately),
+	// but keep SDL's SIGTERM handler so SIGTERM sends the guest power key
+	// (consistent with Basilisk II and Chameleon's Stop / Force Stop flow).
 	signal(SIGINT, SIG_DFL);
-	signal(SIGTERM, SIG_DFL);
 	return true;
 }
 #endif
