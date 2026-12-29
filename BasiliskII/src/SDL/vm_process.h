@@ -46,7 +46,8 @@ public:
 	std::string ReadOutput();
 	// Non-blocking poll: returns true if process has exited (drains final output, sets exit_code, cleans up handle).
 	bool PollExited(int *exit_code_out = nullptr, std::string *final_output_out = nullptr);
-	void Terminate();
+	void Terminate();	// Ask the process to end (SIGTERM on POSIX; immediate termination on Windows)
+	void Kill();		// Terminate the process immediately (SIGKILL on POSIX)
 	void Close();
 
 private:

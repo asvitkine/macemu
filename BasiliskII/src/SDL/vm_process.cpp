@@ -509,6 +509,18 @@ void VmProcess::Terminate()
 #endif
 }
 
+void VmProcess::Kill()
+{
+	if (!IsRunning()) {
+		return;
+	}
+#ifdef _WIN32
+	Terminate();
+#else
+	kill(impl_->pid, SIGKILL);
+#endif
+}
+
 VmProcess::VmProcess() : impl_(std::make_unique<Impl>()) {}
 VmProcess::~VmProcess() { Close(); }
 VmProcess::VmProcess(VmProcess &&) noexcept = default;
