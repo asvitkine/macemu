@@ -62,6 +62,13 @@ const int BUTTON_BUFFER_SIZE = 32;
 static uint8 button_buffer[BUTTON_BUFFER_SIZE];
 static unsigned int button_read_ptr = 0, button_write_ptr = 0;
 
+// Minimum guest tick spacing between delivered mouse button transitions so
+// Mac OS Event Manager / Finder don't see press/release bursts at the same
+// Ticks (0x16a) value and drop double-clicks.
+static const uint32 BUTTON_MIN_TICK_INTERVAL = 2;
+static uint32 last_button_tick = 0;
+static bool has_last_button_tick = false;
+
 static uint8 mouse_reg_3[2] = {0x63, 0x01};	// Mouse ADB register 3
 
 static uint8 key_reg_2[2] = {0xff, 0xff};	// Keyboard ADB register 2
@@ -80,6 +87,14 @@ static B2_mutex *mouse_lock;
 void ADBInit(void)
 {
 	mouse_lock = B2_create_mutex();
+	mouse_x = mouse_y = 0;
+	old_mouse_x = old_mouse_y = 0;
+	mouse_button[0] = mouse_button[1] = mouse_button[2] = false;
+	old_mouse_button[0] = old_mouse_button[1] = old_mouse_button[2] = false;
+	button_read_ptr = button_write_ptr = 0;
+	last_button_tick = 0;
+	has_last_button_tick = false;
+	key_read_ptr = key_write_ptr = 0;
 	m_keyboard_type = (uint8)PrefsFindInt32("keyboardtype");
 	key_reg_3[1] = m_keyboard_type;
 }
@@ -250,19 +265,71 @@ void ADBMouseMoved(int x, int y)
 }
 
 
+static void push_button_event(uint8 ev)
+{
+	B2_mutex *lock = mouse_lock;
+	if (lock) {
+		B2_lock_mutex(lock);
+	}
+	unsigned int next_write = (button_write_ptr + 1) % BUTTON_BUFFER_SIZE;
+	if (next_write != button_read_ptr) {
+		button_buffer[button_write_ptr] = ev;
+		button_write_ptr = next_write;
+	} else {
+		// Buffer full: overwrite the newest entry to preserve final button state
+		button_buffer[(button_write_ptr + BUTTON_BUFFER_SIZE - 1) % BUTTON_BUFFER_SIZE] = ev;
+	}
+	if (lock) {
+		B2_unlock_mutex(lock);
+	}
+	SetInterruptFlag(INTFLAG_ADB);
+	TriggerInterrupt();
+}
+
+static bool has_pending_button_event(void)
+{
+	B2_mutex *lock = mouse_lock;
+	if (lock) {
+		B2_lock_mutex(lock);
+	}
+	bool pending = (button_read_ptr != button_write_ptr);
+	if (lock) {
+		B2_unlock_mutex(lock);
+	}
+	return pending;
+}
+
+static bool pop_button_event(uint8 &ev)
+{
+	B2_mutex *lock = mouse_lock;
+	if (lock) {
+		B2_lock_mutex(lock);
+	}
+	bool ok = false;
+	if (button_read_ptr != button_write_ptr) {
+		ev = button_buffer[button_read_ptr];
+		button_read_ptr = (button_read_ptr + 1) % BUTTON_BUFFER_SIZE;
+		ok = true;
+	}
+	if (lock) {
+		B2_unlock_mutex(lock);
+	}
+	return ok;
+}
+
+static inline bool can_deliver_button_event(uint32 now)
+{
+	return !has_last_button_tick || uint32(now - last_button_tick) >= BUTTON_MIN_TICK_INTERVAL;
+}
+
+
 /*
  *  Mouse button pressed
  */
 
 void ADBMouseDown(int button)
 {
-    // O2S: Add button to buffer
-    button_buffer[button_write_ptr] = button;
-    button_write_ptr = (button_write_ptr + 1) % BUTTON_BUFFER_SIZE;
-
-    // O2S: mouse_button[button] = true;
-	SetInterruptFlag(INTFLAG_ADB);
-	TriggerInterrupt();
+	push_button_event(button);
 }
 
 
@@ -272,13 +339,7 @@ void ADBMouseDown(int button)
 
 void ADBMouseUp(int button)
 {
-    // O2S: Add button to buffer
-    button_buffer[button_write_ptr] = button | 0x80;
-    button_write_ptr = (button_write_ptr + 1) % BUTTON_BUFFER_SIZE;
-
-    // O2S: mouse_button[button] = false;
-	SetInterruptFlag(INTFLAG_ADB);
-	TriggerInterrupt();
+	push_button_event(button | 0x80);
 }
 
 
@@ -368,46 +429,66 @@ void ADBInterrupt(void)
 	uint32 mouse_base = adb_base + 16;
 
 	if (rel) {
-        while (mx != 0 || my != 0 || button_read_ptr != button_write_ptr) {
-            // One ADB report carries signed 7-bit deltas (-64..63), or 10-bit
-            // (-512..511) with the extended mouse protocol. Split larger moves
-            // across multiple reports so they don't wrap around.
-            const int lim = mouse_reg_3[1] == 4 ? 511 : 63;
-            const int cx = mx < -lim - 1 ? -lim - 1 : mx > lim ? lim : mx;
-            const int cy = my < -lim - 1 ? -lim - 1 : my > lim ? lim : my;
-            if (mx == cx && my == cy && button_read_ptr != button_write_ptr) {
-                // Read button event once motion finishes so rapid taps aren't
-                // stretched into drags across split motion reports.
-                uint8 button = button_buffer[button_read_ptr];
-                button_read_ptr = (button_read_ptr + 1) % BUTTON_BUFFER_SIZE;
-                mouse_button[button & 0x3] = (button & 0x80) ? false : true;
-            }
-            // Call mouse ADB handler
-            if (mouse_reg_3[1] == 4) {
-                // Extended mouse protocol
-                WriteMacInt8(tmp_data, 3);
-                WriteMacInt8(tmp_data + 1, (cy & 0x7f) | (mouse_button[0] ? 0 : 0x80));
-                WriteMacInt8(tmp_data + 2, (cx & 0x7f) | (mouse_button[1] ? 0 : 0x80));
-                WriteMacInt8(tmp_data + 3, ((cy >> 3) & 0x70) | ((cx >> 7) & 0x07) | (mouse_button[2] ? 0x08 : 0x88));
-            } else {
-                // 100/200 dpi mode
-                WriteMacInt8(tmp_data, 2);
-                WriteMacInt8(tmp_data + 1, (cy & 0x7f) | (mouse_button[0] ? 0 : 0x80));
-                WriteMacInt8(tmp_data + 2, (cx & 0x7f) | (mouse_button[1] ? 0 : 0x80));
-            }
-            r.a[0] = tmp_data;
-            r.a[1] = ReadMacInt32(mouse_base);
-            r.a[2] = ReadMacInt32(mouse_base + 4);
-            r.a[3] = adb_base;
-            r.d[0] = (mouse_reg_3[0] << 4) | 0x0c;    // Talk 0
-            Execute68k(r.a[1], &r);
+		while (mx != 0 || my != 0 || has_pending_button_event()) {
+			// One ADB report carries signed 7-bit deltas (-64..63), or 10-bit
+			// (-512..511) with the extended mouse protocol. Split larger moves
+			// across multiple reports so they don't wrap around.
+			const int lim = mouse_reg_3[1] == 4 ? 511 : 63;
+			const int cx = mx < -lim - 1 ? -lim - 1 : mx > lim ? lim : mx;
+			const int cy = my < -lim - 1 ? -lim - 1 : my > lim ? lim : my;
+			bool button_changed = false;
+			if (mx == cx && my == cy && has_pending_button_event()) {
+				uint32 now = ReadMacInt32(0x16a);
+				if (!can_deliver_button_event(now)) {
+					SetInterruptFlag(INTFLAG_ADB);
+					if (mx == 0 && my == 0) {
+						break;
+					}
+				} else {
+					// Read button event once motion finishes so rapid taps aren't
+					// stretched into drags across split motion reports.
+					uint8 button = 0;
+					if (pop_button_event(button)) {
+						mouse_button[button & 0x3] = (button & 0x80) ? false : true;
+						button_changed = (mouse_button[0] != old_mouse_button[0] ||
+						                  mouse_button[1] != old_mouse_button[1] ||
+						                  mouse_button[2] != old_mouse_button[2]);
+					}
+				}
+			}
+			if (cx == 0 && cy == 0 && !button_changed) {
+				continue;
+			}
+			// Call mouse ADB handler
+			if (mouse_reg_3[1] == 4) {
+				// Extended mouse protocol
+				WriteMacInt8(tmp_data, 3);
+				WriteMacInt8(tmp_data + 1, (cy & 0x7f) | (mouse_button[0] ? 0 : 0x80));
+				WriteMacInt8(tmp_data + 2, (cx & 0x7f) | (mouse_button[1] ? 0 : 0x80));
+				WriteMacInt8(tmp_data + 3, ((cy >> 3) & 0x70) | ((cx >> 7) & 0x07) | (mouse_button[2] ? 0x08 : 0x88));
+			} else {
+				// 100/200 dpi mode
+				WriteMacInt8(tmp_data, 2);
+				WriteMacInt8(tmp_data + 1, (cy & 0x7f) | (mouse_button[0] ? 0 : 0x80));
+				WriteMacInt8(tmp_data + 2, (cx & 0x7f) | (mouse_button[1] ? 0 : 0x80));
+			}
+			r.a[0] = tmp_data;
+			r.a[1] = ReadMacInt32(mouse_base);
+			r.a[2] = ReadMacInt32(mouse_base + 4);
+			r.a[3] = adb_base;
+			r.d[0] = (mouse_reg_3[0] << 4) | 0x0c;	// Talk 0
+			Execute68k(r.a[1], &r);
 
-            old_mouse_button[0] = mouse_button[0];
-            old_mouse_button[1] = mouse_button[1];
-            old_mouse_button[2] = mouse_button[2];
-            mx -= cx;
-            my -= cy;
-        }
+			if (button_changed) {
+				old_mouse_button[0] = mouse_button[0];
+				old_mouse_button[1] = mouse_button[1];
+				old_mouse_button[2] = mouse_button[2];
+				last_button_tick = ReadMacInt32(0x16a);
+				has_last_button_tick = true;
+			}
+			mx -= cx;
+			my -= cy;
+		}
 
 	} else {
 
@@ -445,41 +526,51 @@ void ADBInterrupt(void)
 			old_mouse_y = my;
 		}
 
-        // O2S: Process accumulated button events
-        while (button_read_ptr != button_write_ptr) {
-            // Read button event
-            uint8 button = button_buffer[button_read_ptr];
-            button_read_ptr = (button_read_ptr + 1) % BUTTON_BUFFER_SIZE;
-            mouse_button[button & 0x3] = (button & 0x80) ? false : true;
+		// O2S: Process accumulated button events, spacing transitions by at
+		// least BUTTON_MIN_TICK_INTERVAL guest ticks so rapid or queued clicks
+		// don't arrive at the same Ticks (0x16a) value and break double-clicks.
+		while (has_pending_button_event()) {
+			uint32 now = ReadMacInt32(0x16a);
+			if (!can_deliver_button_event(now)) {
+				SetInterruptFlag(INTFLAG_ADB);
+				break;
+			}
 
-            if (mouse_button[0] != old_mouse_button[0] || mouse_button[1] != old_mouse_button[1] || mouse_button[2] != old_mouse_button[2]) {
-                uint32 mouse_base = adb_base + 16;
+			// Read button event
+			uint8 button = 0;
+			if (!pop_button_event(button)) {
+				break;
+			}
+			mouse_button[button & 0x3] = (button & 0x80) ? false : true;
 
-                // Call mouse ADB handler
-                if (mouse_reg_3[1] == 4) {
-                    // Extended mouse protocol
-                    WriteMacInt8(tmp_data, 3);
-                    WriteMacInt8(tmp_data + 1, mouse_button[0] ? 0 : 0x80);
-                    WriteMacInt8(tmp_data + 2, mouse_button[1] ? 0 : 0x80);
-                    WriteMacInt8(tmp_data + 3, mouse_button[2] ? 0x08 : 0x88);
-                } else {
-                    // 100/200 dpi mode
-                    WriteMacInt8(tmp_data, 2);
-                    WriteMacInt8(tmp_data + 1, mouse_button[0] ? 0 : 0x80);
-                    WriteMacInt8(tmp_data + 2, mouse_button[1] ? 0 : 0x80);
-                }
-                r.a[0] = tmp_data;
-                r.a[1] = ReadMacInt32(mouse_base);
-                r.a[2] = ReadMacInt32(mouse_base + 4);
-                r.a[3] = adb_base;
-                r.d[0] = (mouse_reg_3[0] << 4) | 0x0c;    // Talk 0
-                Execute68k(r.a[1], &r);
+			if (mouse_button[0] != old_mouse_button[0] || mouse_button[1] != old_mouse_button[1] || mouse_button[2] != old_mouse_button[2]) {
+				// Call mouse ADB handler
+				if (mouse_reg_3[1] == 4) {
+					// Extended mouse protocol
+					WriteMacInt8(tmp_data, 3);
+					WriteMacInt8(tmp_data + 1, mouse_button[0] ? 0 : 0x80);
+					WriteMacInt8(tmp_data + 2, mouse_button[1] ? 0 : 0x80);
+					WriteMacInt8(tmp_data + 3, mouse_button[2] ? 0x08 : 0x88);
+				} else {
+					// 100/200 dpi mode
+					WriteMacInt8(tmp_data, 2);
+					WriteMacInt8(tmp_data + 1, mouse_button[0] ? 0 : 0x80);
+					WriteMacInt8(tmp_data + 2, mouse_button[1] ? 0 : 0x80);
+				}
+				r.a[0] = tmp_data;
+				r.a[1] = ReadMacInt32(mouse_base);
+				r.a[2] = ReadMacInt32(mouse_base + 4);
+				r.a[3] = adb_base;
+				r.d[0] = (mouse_reg_3[0] << 4) | 0x0c;	// Talk 0
+				Execute68k(r.a[1], &r);
 
-                old_mouse_button[0] = mouse_button[0];
-                old_mouse_button[1] = mouse_button[1];
-                old_mouse_button[2] = mouse_button[2];
-            }
-        }
+				old_mouse_button[0] = mouse_button[0];
+				old_mouse_button[1] = mouse_button[1];
+				old_mouse_button[2] = mouse_button[2];
+				last_button_tick = ReadMacInt32(0x16a);
+				has_last_button_tick = true;
+			}
+		}
 
 	}
 
