@@ -35,6 +35,7 @@
 #include "cdrom.h"
 #include "scsi.h"
 #include "scsi_sim.h"
+#include "usb_uim.h"
 #include "video.h"
 #include "audio.h"
 #include "ether.h"
@@ -330,6 +331,7 @@ void ExitAll(void)
 	ExtFSExit();
 
 	// Exit drivers
+	USBExit();
 	ScsiSimExit();
 	SCSIExit();
 	CDROMExit();

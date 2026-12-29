@@ -49,6 +49,8 @@ prefs_desc common_prefs_items[] = {
 	{"fpu", TYPE_BOOLEAN, false,      "enable FPU emulation"},
 	{"nocdrom", TYPE_BOOLEAN, false,  "don't install CD-ROM driver"},
 	{"nosound", TYPE_BOOLEAN, false,  "don't enable sound output"},
+	{"usbuim", TYPE_BOOLEAN, false,   "install the experimental USB UIM"},
+	{"usbdevice", TYPE_STRING, true,  "host USB device to pass through, VVVV:PPPP (needs usbuim)"},
 	{"noclipconversion", TYPE_BOOLEAN, false, "don't convert clipboard contents"},
 	{"nogui", TYPE_BOOLEAN, false,    "disable GUI"},
 	{"sandbox", TYPE_BOOLEAN, false,  "enable OS sandboxing for the emulator process"},
@@ -112,6 +114,7 @@ void AddPrefsDefaults(void)
 		PrefsAddBool("gfxaccel", true);
 		PrefsAddBool("raveaccel", true);
 		PrefsAddBool("nonet", false);
+		PrefsAddBool("usbuim", false);
 		PrefsAddBool("ignoreillegal", true);
 #if USE_PPC_JIT
 		PrefsAddBool("jit", true);
