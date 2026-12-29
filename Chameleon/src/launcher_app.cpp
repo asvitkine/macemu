@@ -967,10 +967,9 @@ void LauncherApp::StopVm(VmEntry &vm)
 	}
 	vm.stop_requested = true;
 	vm.process.Terminate();
-	SetStatus("Sent stop signal to " + vm.display_name + ".");
+	SetStatus("Sent stop request to " + vm.display_name + ".");
 }
 
-#ifndef _WIN32
 void LauncherApp::ForceStopVm(VmEntry &vm)
 {
 	if (!vm.process.IsRunning()) {
@@ -986,7 +985,6 @@ void LauncherApp::OpenForceStopDialog(const VmEntry &vm)
 	force_stop_bundle_ = vm.bundle_path;
 	open_force_stop_modal_ = true;
 }
-#endif
 
 VmEntry *LauncherApp::FindActiveBrokerVm(const std::string &bundle_path)
 {
@@ -1395,9 +1393,7 @@ void LauncherApp::DrawUi()
 	DrawNewVmModal();
 	DrawRenameModal();
 	DrawRemoveConfirmModal();
-#ifndef _WIN32
 	DrawForceStopModal();
-#endif
 	DrawQuitConfirmModal();
 	DrawLogModal();
 	DrawDropConfirmModal();
@@ -1479,11 +1475,9 @@ void LauncherApp::DrawVmLibraryPane()
 				if (ImGui::MenuItem("Stop Virtual Machine")) {
 					StopVm(vm);
 				}
-#ifndef _WIN32
 				if (ImGui::MenuItem("Force Stop...")) {
 					OpenForceStopDialog(vm);
 				}
-#endif
 			}
 			ImGui::Separator();
 			if (ImGui::MenuItem("Rename...", nullptr, false, !is_running && !vm.missing)) {
@@ -1693,11 +1687,7 @@ void LauncherApp::DrawVmWorkspacePane()
 	{
 		// Row 1: VM title + status on left (clipped), action buttons on right
 		const bool show_insert_disk = is_running && vm.disk_broker.IsActive();
-#ifndef _WIN32
 		const bool show_force_stop = is_running && vm.stop_requested;
-#else
-		const bool show_force_stop = false;
-#endif
 		const float btn_log_w = 56.0f * ui_s;
 		const float btn_reload_w = 74.0f * ui_s;
 		const float btn_save_w = 76.0f * ui_s;
@@ -1786,9 +1776,8 @@ void LauncherApp::DrawVmWorkspacePane()
 					ImGui::SetTooltip("VM bundle cannot be found on disk:\n%s", vm.bundle_path.c_str());
 				}
 			}
-#ifndef _WIN32
 		} else if (show_force_stop) {
-			// On 68k, SIGTERM sends the guest power key; a frozen guest will not
+			// Stop asks the guest to shut down (power key); a frozen guest will not
 			// respond, so offer a force-stop option after the first Stop click.
 			if (DrawDangerButton("Force Stop...", ImVec2(btn_launch_w, 0.0f))) {
 				OpenForceStopDialog(vm);
@@ -1796,7 +1785,6 @@ void LauncherApp::DrawVmWorkspacePane()
 			if (ImGui::IsItemHovered(kTooltipHoverFlags)) {
 				ImGui::SetTooltip("Immediately terminate the VM process without shutting down the guest OS");
 			}
-#endif
 		} else {
 			if (DrawDangerButton("Stop", ImVec2(btn_launch_w, 0.0f))) {
 				StopVm(vm);
@@ -2127,7 +2115,6 @@ void LauncherApp::DrawRemoveConfirmModal()
 	ImGui::EndPopup();
 }
 
-#ifndef _WIN32
 void LauncherApp::DrawForceStopModal()
 {
 	if (!BeginCenteredModal("Force Stop", open_force_stop_modal_, 440.0f)) {
@@ -2172,7 +2159,6 @@ void LauncherApp::DrawForceStopModal()
 
 	ImGui::EndPopup();
 }
-#endif
 
 void LauncherApp::DrawQuitConfirmModal()
 {

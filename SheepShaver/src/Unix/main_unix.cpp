@@ -711,25 +711,36 @@ static bool init_sdl()
 	const int SDL_EVENT_TIMEOUT = 100;
 	for (int i = 0; i < SDL_EVENT_TIMEOUT; i++) {
 		SDL_Event event;
-		SDL_PollEvent(&event);
+		if (SDL_PollEvent(&event)) {
 #if SDL_VERSION_ATLEAST(3, 0, 0)
-		if (event.type == SDL_EVENT_DROP_FILE) {
-			sdl_vmdir = event.drop.data;
-			break;
-		}
+			if (event.type == SDL_EVENT_QUIT) {
+				return false;
+			}
+			if (event.type == SDL_EVENT_DROP_FILE) {
+				sdl_vmdir = event.drop.data;
+				break;
+			}
 #else
-		if (event.type == SDL_DROPFILE) {
-			sdl_vmdir = event.drop.file;
-			break;
-		}
+			if (event.type == SDL_QUIT) {
+				return false;
+			}
+			if (event.type == SDL_DROPFILE) {
+				sdl_vmdir = event.drop.file;
+				break;
+			}
 #endif
+		}
 		SDL_Delay(1);
 	}
 #endif
 
-	// Don't let SDL catch SIGINT and SIGTERM signals
+	// Don't let SDL catch SIGINT (allow Ctrl+C to exit immediately).
 	signal(SIGINT, SIG_DFL);
+#if !EMULATED_PPC || !SDL_VERSION_ATLEAST(2, 0, 0)
+	// On native PPC (!EMULATED_PPC), emul_thread runs on Mac OS stacks without
+	// SA_ONSTACK, and SDL 1.2's SDL_HandleSIG is not async-signal-safe.
 	signal(SIGTERM, SIG_DFL);
+#endif
 	return true;
 }
 #endif
