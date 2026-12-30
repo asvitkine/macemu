@@ -194,7 +194,7 @@ NO_CONFIGURE=1 ./autogen.sh
 ```
 
 ### Configure & Build
-Pass cached `ac_cv_*` values for the `AC_TRY_RUN` probes (matching `src/MacOSX/config/config-macosx-ppc_32.h`), `PKG_CONFIG="pkg-config --static"` so `sdl.pc`'s `Libs.private` frameworks are linked, and `AS="powerpc-apple-darwin8-as -arch ppc"` so `ppc_asm.S` invokes the Darwin PPC assembler:
+Pass cached `ac_cv_*` values for the `AC_TRY_RUN` probes, `PKG_CONFIG="pkg-config --static"` so `sdl.pc`'s `Libs.private` frameworks are linked, and `AS="powerpc-apple-darwin8-as -arch ppc"` so `ppc_asm.S` invokes the Darwin PPC assembler:
 
 ```sh
 export PATH="$HOME/toolchains/powerpc-apple-darwin8/bin:$PATH"

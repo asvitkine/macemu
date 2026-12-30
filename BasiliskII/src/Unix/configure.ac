@@ -178,13 +178,11 @@ DEFINES="$DEFINES -DOS_$OS_TYPE"
 dnl Target CPU type.
 HAVE_I386=no
 HAVE_M68K=no
-HAVE_SPARC=no
 HAVE_POWERPC=no
 HAVE_X86_64=no
 case "$target_cpu" in
   i386* | i486* | i586* | i686* | i786* ) HAVE_I386=yes;;
   m68k* ) HAVE_M68K=yes;;
-  sparc* ) HAVE_SPARC=yes;;
   powerpc* ) HAVE_POWERPC=yes;;
   x86_64* | amd64* ) HAVE_X86_64=yes;;
 esac
@@ -1652,29 +1650,6 @@ elif [[ "x$HAVE_GCC30" = "xyes" -a "x$HAVE_X86_64" = "xyes" ]]; then
     JITSRCS="cpuemu1_nf.cpp cpuemu2_nf.cpp cpuemu3_nf.cpp cpuemu4_nf.cpp cpuemu5_nf.cpp cpuemu6_nf.cpp cpuemu7_nf.cpp cpuemu8_nf.cpp $JITSRCS"
     CAN_JIT=yes
   fi
-elif [[ "x$HAVE_GCC27" = "xyes" -a "x$HAVE_SPARC" = "xyes" -a "x$HAVE_GAS" = "xyes" ]]; then
-  dnl SPARC CPU
-  case "$target_os" in
-  solaris*)
-    AC_MSG_CHECKING(SPARC CPU architecture)
-    SPARC_TYPE=`Solaris/which_sparc`
-    AC_MSG_RESULT($SPARC_TYPE)
-    case "$SPARC_TYPE" in
-    SPARC_V8)
-      ASM_OPTIMIZATIONS="SPARC V8 architecture"
-      DEFINES="$DEFINES -DSPARC_V8_ASSEMBLY" dnl -DOPTIMIZED_FLAGS"
-      CFLAGS="$CFLAGS -Wa,-Av8"
-      CXXFLAGS="$CXXFLAGS -Wa,-Av8"
-      ;;
-    SPARC_V9)
-      ASM_OPTIMIZATIONS="SPARC V9 architecture"
-      DEFINES="$DEFINES -DSPARC_V9_ASSEMBLY" dnl -DOPTIMIZED_FLAGS"
-      CFLAGS="$CFLAGS -Wa,-Av9"
-      CXXFLAGS="$CXXFLAGS -Wa,-Av9"
-      ;;
-    esac
-    ;;
-  esac
 elif [[ "x$WANT_NATIVE_M68K" = "xyes" ]]; then
   dnl Native m68k, no emulation
   CPUINCLUDES="-I../native_cpu"
