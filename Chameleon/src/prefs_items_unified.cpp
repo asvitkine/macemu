@@ -41,6 +41,7 @@ prefs_desc common_prefs_items[] = {
 	{"bootscsi", TYPE_INT32, false,   "SCSI ID (0-6) of the \"scsidisk\"/\"scsicdrom\" to start up from, -1 = none"},
 	{"ramsize", TYPE_INT32, false,    "size of Mac RAM in bytes"},
 	{"frameskip", TYPE_INT32, false,  "number of frames to skip in refreshed video modes"},
+	{"singlemode", TYPE_BOOLEAN, false, "offer only the configured screen size"},
 	{"gfxaccel", TYPE_BOOLEAN, false, "turn on QuickDraw acceleration"},
 	{"raveaccel", TYPE_BOOLEAN, false,"enable RAVE 3D acceleration"},
 	{"modelid", TYPE_INT32, false,    "Mac Model ID (Gestalt Model ID minus 6)"},
