@@ -178,13 +178,11 @@ DEFINES="$DEFINES -DOS_$OS_TYPE"
 dnl Target CPU type.
 HAVE_I386=no
 HAVE_M68K=no
-HAVE_SPARC=no
 HAVE_POWERPC=no
 HAVE_X86_64=no
 case "$target_cpu" in
   i386* | i486* | i586* | i686* | i786* ) HAVE_I386=yes;;
   m68k* ) HAVE_M68K=yes;;
-  sparc* ) HAVE_SPARC=yes;;
   powerpc* ) HAVE_POWERPC=yes;;
   x86_64* | amd64* ) HAVE_X86_64=yes;;
 esac
