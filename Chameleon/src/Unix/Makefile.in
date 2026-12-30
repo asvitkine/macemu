@@ -33,6 +33,7 @@ datadir = @datadir@
 DESTDIR =
 
 APP_ID = org.macemu.Chameleon
+PACKAGE_VERSION = @PACKAGE_VERSION@
 
 B2_SRC = ../../../BasiliskII/src
 SS_SRC = ../../../SheepShaver/src
@@ -137,15 +138,31 @@ $(APP): libchameleon_common.a libchameleon_b2.a libchameleon_ss.a $(WIN_RES_OBJS
 Chameleon_app: $(APP) $(CH_SRC)/MacOSX/Info.plist $(CH_SRC)/MacOSX/Chameleon$(ICNS_SUFFIX).icns $(B2_SRC)/MacOSX/BasiliskII$(ICNS_SUFFIX).icns $(SS_SRC)/MacOSX/SheepShaver$(ICNS_SUFFIX).icns $(SS_SRC)/MacOSX/SheepShaver.entitlements
 	rm -rf Chameleon.app/Contents
 	mkdir -p Chameleon.app/Contents/MacOS Chameleon.app/Contents/Resources
+	BUILD_DATE=$$(date +%Y%m%d); \
 	if test "$(ICNS_SUFFIX)" = "-tiger"; then \
-		sed 's|<string>10.15.0</string>|<string>10.4.0</string>|g' $(CH_SRC)/MacOSX/Info.plist > Chameleon.app/Contents/Info.plist; \
+		MIN_OS="10.4.0"; \
 	else \
-		cp $(CH_SRC)/MacOSX/Info.plist Chameleon.app/Contents/; \
-	fi
+		MIN_OS="10.15.0"; \
+	fi; \
+	sed -e "s|@CHAMELEON_VERSION@|$(PACKAGE_VERSION)|g" \
+	    -e "s|@BUILD_DATE@|built $$BUILD_DATE|g" \
+	    -e "s|<string>10.15.0</string>|<string>$$MIN_OS</string>|g" \
+	    $(CH_SRC)/MacOSX/Info.plist > Chameleon.app/Contents/Info.plist
 	printf 'APPL????' > Chameleon.app/Contents/PkgInfo
 	cp $(APP) Chameleon.app/Contents/MacOS/Chameleon
 	$(STRIP) -x Chameleon.app/Contents/MacOS/Chameleon
 	$(BLESS) Chameleon.app/Contents/MacOS/Chameleon
+	printf '%s\n' \
+		'{\rtf1\ansi\ansicpg1252\cocoartf1038' \
+		'{\fonttbl\f0\fswiss\fcharset0 Helvetica;\f1\fswiss\fcharset0 Helvetica-Bold;}' \
+		'\pard\qc\pardirnatural' \
+		'\f1\b\fs22 by Alexei Svitkine\' \
+		'\f0\b0\fs20\' \
+		'Based on Basilisk II and SheepShaver\' \
+		'by Christian Bauer, Mar"c" Hellwig, et al.\' \
+		'\' \
+		'https://github.com/asvitkine/macemu' \
+		'}' > Chameleon.app/Contents/Resources/Credits.rtf
 	cp $(CH_SRC)/MacOSX/Chameleon$(ICNS_SUFFIX).icns Chameleon.app/Contents/Resources/Chameleon.icns
 	cp $(B2_SRC)/MacOSX/BasiliskII$(ICNS_SUFFIX).icns Chameleon.app/Contents/Resources/BasiliskII.icns
 	cp $(SS_SRC)/MacOSX/SheepShaver$(ICNS_SUFFIX).icns Chameleon.app/Contents/Resources/SheepShaver.icns
@@ -180,9 +197,10 @@ COMPILE_COMMON_CC  = $(CC)  $(CPPFLAGS) $(COMMON_INC) $(COMMON_DEFS) $(CFLAGS) -
 
 $(OBJ_COMMON)/chameleon_icon.o: chameleon_icon_data.h
 $(OBJ_COMMON)/chameleon_icon_macos.o: chameleon_icon_data.h
+$(OBJ_COMMON)/launcher_app.o: chameleon_icon_data.h
 
-chameleon_icon_data.h: $(CH_SRC)/gen_icon_data.pl $(B2_SRC)/MacOSX/BasiliskII.icns $(SS_SRC)/MacOSX/SheepShaver.icns
-	$(PERL) $(CH_SRC)/gen_icon_data.pl $(B2_SRC)/MacOSX/BasiliskII.icns $(SS_SRC)/MacOSX/SheepShaver.icns $@
+chameleon_icon_data.h: $(CH_SRC)/gen_icon_data.pl $(B2_SRC)/MacOSX/BasiliskII.icns $(SS_SRC)/MacOSX/SheepShaver.icns $(CH_SRC)/MacOSX/Chameleon.icns
+	$(PERL) $(CH_SRC)/gen_icon_data.pl $(B2_SRC)/MacOSX/BasiliskII.icns $(SS_SRC)/MacOSX/SheepShaver.icns $(CH_SRC)/MacOSX/Chameleon.icns $@
 
 $(OBJ_COMMON)/%.o: $(CH_SRC)/%.cpp | $(OBJ_COMMON) ; $(COMPILE_COMMON_CXX)
 $(OBJ_COMMON)/%.o: $(CH_SRC)/%.mm | $(OBJ_COMMON) ; $(COMPILE_COMMON_CXX)

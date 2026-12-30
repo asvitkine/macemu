@@ -189,9 +189,11 @@ int RunEmulator(int argc, char **argv)
 	// Initialize variables
 	RAMBase = 0;
 
+#ifndef CHAMELEON_UNIFIED
 	// Print some info
 	printf(GetString(STR_ABOUT_TEXT1), VERSION_MAJOR, VERSION_MINOR);
 	printf(" %s\n", GetString(STR_ABOUT_TEXT2));
+#endif
 
 	// Parse command line arguments
 

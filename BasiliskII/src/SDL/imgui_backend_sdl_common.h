@@ -538,4 +538,26 @@ bool ImGuiBackend::IsSystemDarkTheme() const
 #endif
 }
 
+uintptr_t ImGuiBackend::CreateTextureRGBA(int width, int height, const unsigned char *rgba)
+{
+	if (!impl_ || !impl_->renderer || !rgba || width <= 0 || height <= 0) {
+		return 0;
+	}
+	SDL_Texture *tex = SDL_CreateTexture(impl_->renderer, SDL_PIXELFORMAT_RGBA32,
+	                                     SDL_TEXTUREACCESS_STATIC, width, height);
+	if (!tex) {
+		return 0;
+	}
+	SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
+	SDL_UpdateTexture(tex, nullptr, rgba, width * 4);
+	return reinterpret_cast<uintptr_t>(tex);
+}
+
+void ImGuiBackend::DestroyTexture(uintptr_t tex_id)
+{
+	if (tex_id != 0) {
+		SDL_DestroyTexture(reinterpret_cast<SDL_Texture *>(tex_id));
+	}
+}
+
 #endif // IMGUI_BACKEND_SDL_COMMON_H

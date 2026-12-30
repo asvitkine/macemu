@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "launcher_app.h"
+#include "chameleon_icon_data.h"
 #include "imgui_style.h"
 
 #include "imgui.h"
@@ -1339,6 +1340,10 @@ int LauncherApp::Run(int argc, char **argv, const std::string &initial_error)
 		vm.disk_broker.Close();
 		vm.process.Close();
 	}
+	if (about_icon_tex_ != 0) {
+		backend_.DestroyTexture(about_icon_tex_);
+		about_icon_tex_ = 0;
+	}
 	backend_.Shutdown();
 	return 0;
 }
@@ -1395,6 +1400,7 @@ void LauncherApp::DrawUi()
 	DrawQuitConfirmModal();
 	DrawLogModal();
 	DrawDropConfirmModal();
+	DrawAboutModal();
 }
 
 void LauncherApp::DrawVmLibraryPane()
@@ -1402,6 +1408,11 @@ void LauncherApp::DrawVmLibraryPane()
 	const float ui_s = UiScale();
 	ImGui::AlignTextToFramePadding();
 	ImGui::TextUnformatted("Virtual Machines");
+	const float about_w = ImGui::CalcTextSize("About").x + ImGui::GetStyle().FramePadding.x * 2.0f;
+	ImGui::SameLine(ImGui::GetContentRegionMax().x - about_w);
+	if (ImGui::Button("About", ImVec2(about_w, 0.0f))) {
+		open_about_modal_ = true;
+	}
 
 	ImGui::Spacing();
 	ImGui::SetNextItemWidth(-1.0f);
@@ -2293,6 +2304,83 @@ void LauncherApp::DrawDropConfirmModal()
 	ImGui::SameLine();
 	if (ImGui::Button("Cancel", ImVec2(90.0f * ui_s, 0.0f)) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
 		drop_confirm_modal_active_ = false;
+		ImGui::CloseCurrentPopup();
+	}
+
+	ImGui::EndPopup();
+}
+
+#ifndef PACKAGE_VERSION
+#define PACKAGE_VERSION "1.1"
+#endif
+
+void LauncherApp::DrawAboutModal()
+{
+	if (!BeginCenteredModal("About Chameleon", open_about_modal_, 360.0f)) {
+		return;
+	}
+	const float ui_s = UiScale();
+	const float win_w = ImGui::GetWindowWidth();
+	auto draw_centered = [win_w](const char *text, bool disabled = false, float scale = 1.0f) {
+		if (scale != 1.0f) {
+			ImGui::SetWindowFontScale(scale);
+		}
+		const float text_w = ImGui::CalcTextSize(text).x;
+		ImGui::SetCursorPosX(std::max(ImGui::GetStyle().WindowPadding.x, (win_w - text_w) * 0.5f));
+		if (disabled) {
+			ImGui::TextDisabled("%s", text);
+		} else {
+			ImGui::TextUnformatted(text);
+		}
+		if (scale != 1.0f) {
+			ImGui::SetWindowFontScale(1.0f);
+		}
+	};
+
+	if (about_icon_tex_ == 0) {
+		about_icon_tex_ = backend_.CreateTextureRGBA(
+			CHAMELEON_ICON_WIDTH, CHAMELEON_ICON_HEIGHT, kChameleonIconRGBA);
+	}
+	if (about_icon_tex_ != 0) {
+		const float icon_sz = 64.0f * ui_s;
+		ImGui::SetCursorPosX((win_w - icon_sz) * 0.5f);
+		ImGui::Image(static_cast<ImTextureID>(about_icon_tex_), ImVec2(icon_sz, icon_sz));
+		ImGui::Spacing();
+	}
+
+	char ver_line[64];
+	std::snprintf(ver_line, sizeof(ver_line), "Version %s (built %s)", PACKAGE_VERSION, ChameleonBuildDateYmd());
+
+	draw_centered("Chameleon", false, 1.25f);
+	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, 2.0f * ui_s));
+	draw_centered(ver_line, true);
+	ImGui::PopStyleVar();
+
+	ImGui::Spacing();
+	draw_centered("by Alexei Svitkine");
+
+	ImGui::Spacing();
+	ImGui::Spacing();
+	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, 2.0f * ui_s));
+	draw_centered("Based on Basilisk II and SheepShaver");
+	draw_centered("by Christian Bauer, Mar\"c\" Hellwig, et al.");
+	ImGui::PopStyleVar();
+
+	ImGui::Spacing();
+	ImGui::Spacing();
+	draw_centered("https://github.com/asvitkine/macemu");
+
+	ImGui::Spacing();
+	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, 2.0f * ui_s));
+	draw_centered("Licensed under the GNU General Public License", true);
+	draw_centered("(GPL v2+)", true);
+	ImGui::PopStyleVar();
+
+	ImGui::Spacing();
+	ImGui::Spacing();
+	const float close_w = 88.0f * ui_s;
+	ImGui::SetCursorPosX((win_w - close_w) * 0.5f);
+	if (DrawPrimaryButton("Close", ImVec2(close_w, 0.0f)) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
 		ImGui::CloseCurrentPopup();
 	}
 
