@@ -1652,29 +1652,6 @@ elif [[ "x$HAVE_GCC30" = "xyes" -a "x$HAVE_X86_64" = "xyes" ]]; then
     JITSRCS="cpuemu1_nf.cpp cpuemu2_nf.cpp cpuemu3_nf.cpp cpuemu4_nf.cpp cpuemu5_nf.cpp cpuemu6_nf.cpp cpuemu7_nf.cpp cpuemu8_nf.cpp $JITSRCS"
     CAN_JIT=yes
   fi
-elif [[ "x$HAVE_GCC27" = "xyes" -a "x$HAVE_SPARC" = "xyes" -a "x$HAVE_GAS" = "xyes" ]]; then
-  dnl SPARC CPU
-  case "$target_os" in
-  solaris*)
-    AC_MSG_CHECKING(SPARC CPU architecture)
-    SPARC_TYPE=`Solaris/which_sparc`
-    AC_MSG_RESULT($SPARC_TYPE)
-    case "$SPARC_TYPE" in
-    SPARC_V8)
-      ASM_OPTIMIZATIONS="SPARC V8 architecture"
-      DEFINES="$DEFINES -DSPARC_V8_ASSEMBLY" dnl -DOPTIMIZED_FLAGS"
-      CFLAGS="$CFLAGS -Wa,-Av8"
-      CXXFLAGS="$CXXFLAGS -Wa,-Av8"
-      ;;
-    SPARC_V9)
-      ASM_OPTIMIZATIONS="SPARC V9 architecture"
-      DEFINES="$DEFINES -DSPARC_V9_ASSEMBLY" dnl -DOPTIMIZED_FLAGS"
-      CFLAGS="$CFLAGS -Wa,-Av9"
-      CXXFLAGS="$CXXFLAGS -Wa,-Av9"
-      ;;
-    esac
-    ;;
-  esac
 elif [[ "x$WANT_NATIVE_M68K" = "xyes" ]]; then
   dnl Native m68k, no emulation
   CPUINCLUDES="-I../native_cpu"

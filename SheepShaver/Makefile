@@ -9,7 +9,7 @@ SRCARCHIVE := $(VERNAME)-$(CVSDATE).tar.gz
 
 TMPDIR := $(shell date +/tmp/build%m%s)
 ISODATE := $(shell date "+%Y-%m-%d %H:%M")
-DOCS := NEWS
+DOCS :=
 SRCS := src
 
 # Where Basilisk II directory can be found
