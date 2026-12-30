@@ -2099,6 +2099,11 @@ void ImGuiPrefsPanel::DrawGraphicsSoundTab(const DrawContext &ctx)
 		}
 	}
 
+	PrefCheckbox(doc, "Allow Resolution Switching", "singlemode", false, /*invert=*/true);
+	if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+		ImGui::SetTooltip("When unchecked (singlemode), only the configured resolution is offered to Mac OS,\npreventing the guest OS or games from switching to other resolutions.");
+	}
+
 	static const IntOption kRefreshRates[] = {
 		{"Dynamic (60 Hz)", 0},
 		{"60 Hz (Skip 1)",  1},
