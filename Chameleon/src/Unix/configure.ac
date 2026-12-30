@@ -1,7 +1,7 @@
 dnl Process this file with autoconf to produce a configure script.
 dnl Chameleon: Unified Basilisk II (68k) + SheepShaver (PowerPC) Emulator
 
-AC_INIT([Chameleon], [1.0])
+AC_INIT([Chameleon], [1.1])
 AC_CONFIG_SRCDIR([../main_chameleon.cpp])
 AC_CONFIG_AUX_DIR([../../../BasiliskII/src/Unix])
 AC_CONFIG_HEADERS([config.h])

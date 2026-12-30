@@ -71,6 +71,9 @@ private:
 	void DrawQuitConfirmModal();
 	void DrawLogModal();
 	void DrawDropConfirmModal();
+#ifndef __APPLE__
+	void DrawAboutModal();
+#endif
 	void HandleDroppedPath(const std::string &path, bool allow_auto_launch = false);
 	bool HasUnsavedChanges() const;
 
@@ -131,11 +134,20 @@ private:
 	std::string drop_confirm_vm_bundle_;
 	std::string drop_confirm_vm_name_;
 	std::string drop_confirm_path_;
+
+#ifndef __APPLE__
+	// About modal state
+	bool open_about_modal_ = false;
+	uintptr_t about_icon_tex_ = 0;
+#endif
 };
 
 // Returns a user-facing message if reading `path` (or its bundle `prefs`) fails
 // with a permission error (EACCES/EPERM), or an empty string otherwise.
 std::string GetBundleAccessDeniedMessage(const std::string &path);
+
+// Returns the compile date formatted as YYYYMMDD (derived from __DATE__).
+const char *ChameleonBuildDateYmd();
 
 // Runs the unified VM launcher UI and returns the process exit code.
 int RunMacEmuLauncher(int argc, char **argv, const std::string &initial_error = {});

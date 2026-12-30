@@ -242,9 +242,11 @@ int RunEmulator(int argc, char **argv)
 	srand(unsigned(time(NULL)));
 	tzset();
 
+#ifndef CHAMELEON_UNIFIED
 	// Print some info
 	printf(GetString(STR_ABOUT_TEXT1), VERSION_MAJOR, VERSION_MINOR);
 	printf(" %s\n", GetString(STR_ABOUT_TEXT2));
+#endif
 
 	// Parse command line arguments
 	for (int i=1; i<argc; i++) {

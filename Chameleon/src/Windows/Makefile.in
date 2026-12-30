@@ -132,9 +132,10 @@ COMPILE_COMMON_CXX = $(CXX) $(CPPFLAGS) $(COMMON_INC) $(COMMON_DEFS) $(CXXFLAGS)
 COMPILE_COMMON_CC  = $(CC)  $(CPPFLAGS) $(COMMON_INC) $(COMMON_DEFS) $(CFLAGS) -c $< -o $@
 
 $(OBJ_COMMON)/chameleon_icon.o: chameleon_icon_data.h
+$(OBJ_COMMON)/launcher_app.o: chameleon_icon_data.h
 
-chameleon_icon_data.h: $(CH_SRC)/gen_icon_data.pl $(B2_SRC)/MacOSX/BasiliskII.icns $(SS_SRC)/MacOSX/SheepShaver.icns
-	$(PERL) $(CH_SRC)/gen_icon_data.pl $(B2_SRC)/MacOSX/BasiliskII.icns $(SS_SRC)/MacOSX/SheepShaver.icns $@
+chameleon_icon_data.h: $(CH_SRC)/gen_icon_data.pl $(B2_SRC)/MacOSX/BasiliskII.icns $(SS_SRC)/MacOSX/SheepShaver.icns $(CH_SRC)/MacOSX/Chameleon.icns
+	$(PERL) $(CH_SRC)/gen_icon_data.pl $(B2_SRC)/MacOSX/BasiliskII.icns $(SS_SRC)/MacOSX/SheepShaver.icns $(CH_SRC)/MacOSX/Chameleon.icns $@
 
 $(OBJ_COMMON)/%.o: $(CH_SRC)/%.cpp | $(OBJ_COMMON) ; $(COMPILE_COMMON_CXX)
 $(OBJ_COMMON)/%.o: $(B2_SRC)/%.cpp | $(OBJ_COMMON) ; $(COMPILE_COMMON_CXX)

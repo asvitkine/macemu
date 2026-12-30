@@ -22,6 +22,7 @@
 #ifndef IMGUI_BACKEND_H
 #define IMGUI_BACKEND_H
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -76,6 +77,10 @@ public:
 	void ApplyTheme(ImGuiTheme theme);
 	ImGuiTheme GetTheme() const { return current_theme_; }
 	bool IsSystemDarkTheme() const;
+
+	// Creates/destroys an ImGui-compatible RGBA texture (returns 0 on failure).
+	uintptr_t CreateTextureRGBA(int width, int height, const unsigned char *rgba);
+	void DestroyTexture(uintptr_t tex_id);
 
 private:
 	struct Impl;

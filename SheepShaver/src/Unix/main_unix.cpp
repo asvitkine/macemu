@@ -757,9 +757,11 @@ int RunEmulator(int argc, char **argv)
 	RAMBase = 0;
 	tzset();
 
+#ifndef CHAMELEON_UNIFIED
 	// Print some info
 	printf(GetString(STR_ABOUT_TEXT1), VERSION_MAJOR, VERSION_MINOR);
 	printf(" %s\n", GetString(STR_ABOUT_TEXT2));
+#endif
 
 #if !EMULATED_PPC
 #ifdef SYSTEM_CLOBBERS_R2

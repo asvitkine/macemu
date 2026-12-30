@@ -16,6 +16,40 @@
 #include "launcher_app.h"
 #include "vm_bundle.h"
 
+#ifndef PACKAGE_VERSION
+#define PACKAGE_VERSION "1.1"
+#endif
+
+const char *ChameleonBuildDateYmd()
+{
+	static char buf[16] = {};
+	if (buf[0] == '\0') {
+		static const char *kMonths[12] = {
+			"Jan", "Feb", "Mar", "Apr", "May", "Jun",
+			"Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
+		};
+		const char *d = __DATE__; // "Mmm dd yyyy"
+		int month = 1;
+		for (int i = 0; i < 12; ++i) {
+			if (std::strncmp(d, kMonths[i], 3) == 0) {
+				month = i + 1;
+				break;
+			}
+		}
+		int day = (d[4] == ' ' ? 0 : (d[4] - '0') * 10) + (d[5] - '0');
+		std::snprintf(buf, sizeof(buf), "%.4s%02d%02d", d + 7, month, day);
+	}
+	return buf;
+}
+
+static void PrintChameleonBanner()
+{
+	printf(
+		"Chameleon V%s (built %s) by Alexei Svitkine\n"
+		"Based on Basilisk II and SheepShaver by Christian Bauer, Mar\"c\" Hellwig, et al.\n",
+		PACKAGE_VERSION, ChameleonBuildDateYmd());
+}
+
 static void PrintChameleonUsage(const char *prg)
 {
 	printf(
@@ -32,6 +66,16 @@ static void PrintChameleonUsage(const char *prg)
 
 int main(int argc, char **argv)
 {
+	// Ensure VM child output reaches the launcher's log pipe immediately even if
+	// the process is force-stopped (pipes default to full block buffering, and
+	// Windows MSVCRT treats _IOLBF as _IOFBF).
+#ifdef _WIN32
+	std::setvbuf(stdout, NULL, _IONBF, 0);
+#else
+	std::setvbuf(stdout, NULL, _IOLBF, 0);
+#endif
+	PrintChameleonBanner();
+
 	bool want_launcher = false;
 	std::string vmdir;
 	std::vector<char *> forwarded_argv;
