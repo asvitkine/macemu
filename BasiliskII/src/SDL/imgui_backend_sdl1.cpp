@@ -760,7 +760,7 @@ uintptr_t ImGuiBackend::CreateTextureRGBA(int width, int height, const unsigned 
 
 void ImGuiBackend::DestroyTexture(uintptr_t tex_id)
 {
-	if (tex_id != 0) {
+	if (tex_id != 0 && impl_ && impl_->surface) {
 		GLuint tex = static_cast<GLuint>(tex_id);
 		glDeleteTextures(1, &tex);
 	}

@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "launcher_app.h"
+#ifndef __APPLE__
 #include "chameleon_icon_data.h"
+#endif
 #include "imgui_style.h"
 
 #include "imgui.h"
@@ -1340,10 +1342,12 @@ int LauncherApp::Run(int argc, char **argv, const std::string &initial_error)
 		vm.disk_broker.Close();
 		vm.process.Close();
 	}
+#ifndef __APPLE__
 	if (about_icon_tex_ != 0) {
 		backend_.DestroyTexture(about_icon_tex_);
 		about_icon_tex_ = 0;
 	}
+#endif
 	backend_.Shutdown();
 	return 0;
 }
@@ -1400,7 +1404,9 @@ void LauncherApp::DrawUi()
 	DrawQuitConfirmModal();
 	DrawLogModal();
 	DrawDropConfirmModal();
+#ifndef __APPLE__
 	DrawAboutModal();
+#endif
 }
 
 void LauncherApp::DrawVmLibraryPane()
@@ -1408,11 +1414,13 @@ void LauncherApp::DrawVmLibraryPane()
 	const float ui_s = UiScale();
 	ImGui::AlignTextToFramePadding();
 	ImGui::TextUnformatted("Virtual Machines");
+#ifndef __APPLE__
 	const float about_w = ImGui::CalcTextSize("About").x + ImGui::GetStyle().FramePadding.x * 2.0f;
 	ImGui::SameLine(ImGui::GetContentRegionMax().x - about_w);
 	if (ImGui::Button("About", ImVec2(about_w, 0.0f))) {
 		open_about_modal_ = true;
 	}
+#endif
 
 	ImGui::Spacing();
 	ImGui::SetNextItemWidth(-1.0f);
@@ -2310,6 +2318,7 @@ void LauncherApp::DrawDropConfirmModal()
 	ImGui::EndPopup();
 }
 
+#ifndef __APPLE__
 #ifndef PACKAGE_VERSION
 #define PACKAGE_VERSION "1.1"
 #endif
@@ -2320,6 +2329,8 @@ void LauncherApp::DrawAboutModal()
 		return;
 	}
 	const float ui_s = UiScale();
+	// Keep AlwaysAutoResize from shrinking the modal across frames when only centered items are drawn.
+	ImGui::Dummy(ImVec2(360.0f * ui_s - ImGui::GetStyle().WindowPadding.x * 2.0f, 0.0f));
 	const float win_w = ImGui::GetWindowWidth();
 	auto draw_centered = [win_w](const char *text, bool disabled = false, float scale = 1.0f) {
 		if (scale != 1.0f) {
@@ -2386,6 +2397,7 @@ void LauncherApp::DrawAboutModal()
 
 	ImGui::EndPopup();
 }
+#endif // !__APPLE__
 
 int RunMacEmuLauncher(int argc, char **argv, const std::string &initial_error)
 {

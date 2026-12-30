@@ -22,7 +22,7 @@
 
 const char *ChameleonBuildDateYmd()
 {
-	static char buf[9] = {};
+	static char buf[16] = {};
 	if (buf[0] == '\0') {
 		static const char *kMonths[12] = {
 			"Jan", "Feb", "Mar", "Apr", "May", "Jun",

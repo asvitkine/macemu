@@ -71,7 +71,9 @@ private:
 	void DrawQuitConfirmModal();
 	void DrawLogModal();
 	void DrawDropConfirmModal();
+#ifndef __APPLE__
 	void DrawAboutModal();
+#endif
 	void HandleDroppedPath(const std::string &path, bool allow_auto_launch = false);
 	bool HasUnsavedChanges() const;
 
@@ -133,9 +135,11 @@ private:
 	std::string drop_confirm_vm_name_;
 	std::string drop_confirm_path_;
 
+#ifndef __APPLE__
 	// About modal state
 	bool open_about_modal_ = false;
 	uintptr_t about_icon_tex_ = 0;
+#endif
 };
 
 // Returns a user-facing message if reading `path` (or its bundle `prefs`) fails
