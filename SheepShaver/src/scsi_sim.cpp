@@ -179,7 +179,12 @@ static bool is_scsi_boot_driver(uint32 refnum, void *arg)
 		return false;
 	}
 	uint32 unit = ~ref & 0xffff;
-	if (unit < 48 || unit >= ReadMacInt16(0x1d2)) {	// SCSI drivers go to unit 48 and up (UnitNtryCnt)
+	// Our bus takes old SCSI Manager calls, so a driver may sit in the
+	// classic unit of its target, 32 + ID (refnum -33 - ID)
+	if (unit >= 32 && unit < 32 + SCSI_MAX_TARGETS) {
+		return unit - 32 == uint32(*(uint8 *)arg >> 3);
+	}
+	if (unit < 48 || unit >= ReadMacInt16(0x1d2)) {	// SCSI Manager 4.3 drivers: unit 48 and up (UnitNtryCnt)
 		return false;
 	}
 	uint32 handle = ReadMacInt32(ReadMacInt32(0x11c) + unit * 4);	// UTableBase
