@@ -15,6 +15,7 @@
 #endif
 
 #include "sysdeps.h"
+#include "my_sdl.h"
 #include "ascii_ctype.h"
 #include "disk_generic.h"
 
@@ -961,6 +962,20 @@ void LauncherApp::LaunchVm(VmEntry &vm)
 	SetStatus("Launched " + vm.display_name + ".");
 }
 
+static bool SupportsGracefulStop(const VmEntry &vm)
+{
+#if !defined(_WIN32) && (!SDL_VERSION_ATLEAST(2, 0, 0) || !EMULATED_PPC)
+	// On SDL 1.2 / native PPC (Tiger), SheepShaver keeps SIGTERM as SIG_DFL
+	// for signal safety, so Stop cannot trigger a graceful guest shutdown.
+	if (vm.arch == VmArch::PPC) {
+		return false;
+	}
+#else
+	(void)vm;
+#endif
+	return true;
+}
+
 void LauncherApp::StopVm(VmEntry &vm)
 {
 	if (!vm.process.IsRunning()) {
@@ -1489,7 +1504,7 @@ void LauncherApp::DrawVmLibraryPane()
 				if (vm.disk_broker.IsActive() && ImGui::MenuItem("Insert Disk Image...")) {
 					OpenInsertDiskDialogForVm(vm);
 				}
-				if (ImGui::MenuItem("Stop Virtual Machine")) {
+				if (SupportsGracefulStop(vm) && ImGui::MenuItem("Stop Virtual Machine")) {
 					StopVm(vm);
 				}
 				if (ImGui::MenuItem("Force Stop...")) {
@@ -1704,7 +1719,7 @@ void LauncherApp::DrawVmWorkspacePane()
 	{
 		// Row 1: VM title + status on left (clipped), action buttons on right
 		const bool show_insert_disk = is_running && vm.disk_broker.IsActive();
-		const bool show_force_stop = is_running && vm.stop_requested;
+		const bool show_force_stop = is_running && (!SupportsGracefulStop(vm) || vm.stop_requested);
 		const float btn_log_w = 56.0f * ui_s;
 		const float btn_reload_w = 74.0f * ui_s;
 		const float btn_save_w = 76.0f * ui_s;
@@ -1794,8 +1809,8 @@ void LauncherApp::DrawVmWorkspacePane()
 				}
 			}
 		} else if (show_force_stop) {
-			// Stop asks the guest to shut down (power key); a frozen guest will not
-			// respond, so offer a force-stop option after the first Stop click.
+			// Shown immediately when graceful Stop isn't supported (SDL 1.2 / native PPC),
+			// or after the first Stop click in case a frozen guest does not respond.
 			if (DrawDangerButton("Force Stop...", ImVec2(btn_launch_w, 0.0f))) {
 				OpenForceStopDialog(vm);
 			}
