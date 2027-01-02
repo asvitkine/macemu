@@ -520,20 +520,26 @@ static void TransformPrefsPaths(PrefsDocument &doc, Fn &&fn)
 			}
 		}
 	}
-	for (const char *key : {"disk", "cdrom"}) {
-		auto items = doc.GetStrings(key);
-		bool changed = false;
-		const bool allow_ro = (std::strcmp(key, "disk") == 0);
-		for (auto &item : items) {
-			std::string updated = fn(item, allow_ro);
-			if (updated != item) {
-				item = std::move(updated);
-				changed = true;
-			}
+	static const std::vector<std::string> kVolumeKeys = {"disk", "floppy", "cdrom", "scsidisk", "scsicdrom"};
+	auto entries = doc.GetEntriesForKeys(kVolumeKeys);
+	bool changed = false;
+	for (auto &e : entries) {
+		const bool is_scsi = (e.key == "scsidisk" || e.key == "scsicdrom");
+		const bool allow_ro = (e.key == "disk" || e.key == "floppy" || e.key == "scsidisk");
+		std::string scsi_prefix;
+		std::string val = e.value;
+		if (is_scsi && val.size() >= 2 && val[0] >= '0' && val[0] <= '6' && val[1] == ':') {
+			scsi_prefix = val.substr(0, 2);
+			val.erase(0, 2);
 		}
-		if (changed) {
-			doc.SetStrings(key, items);
+		std::string updated = scsi_prefix + fn(val, allow_ro);
+		if (updated != e.value) {
+			e.value = std::move(updated);
+			changed = true;
 		}
+	}
+	if (changed) {
+		doc.SetEntriesForKeys(kVolumeKeys, entries);
 	}
 }
 
@@ -1057,6 +1063,27 @@ void LauncherApp::HandleVmExited(VmEntry &vm, int exit_code, const std::string &
 	vm.disk_broker.Close();
 	vm.print_spool.Poll(vm.display_name, true);
 	vm.print_spool.Cleanup();
+
+	// Sync bootscsi written to disk by the guest's Startup Disk control panel
+	if (!vm.missing && vm.prefs) {
+		fs::path prefs_file = Utf8ToPath(vm.bundle_path) / "prefs";
+		PrefsDocument disk_doc;
+		if (disk_doc.LoadFromFile(PathToUtf8(prefs_file))) {
+			const bool was_dirty = vm.prefs->IsDirty();
+			if (disk_doc.HasKey("bootscsi")) {
+				const int32_t disk_bootscsi = disk_doc.GetInt("bootscsi", -1);
+				if (!vm.prefs->HasKey("bootscsi") || vm.prefs->GetInt("bootscsi", -1) != disk_bootscsi) {
+					vm.prefs->SetInt("bootscsi", disk_bootscsi);
+				}
+			} else if (vm.prefs->HasKey("bootscsi")) {
+				vm.prefs->RemoveKey("bootscsi");
+			}
+			if (!was_dirty) {
+				vm.prefs->ClearDirty();
+			}
+		}
+	}
+
 	AppendVmLog(vm.output_log, final_out);
 	if (!vm.output_log.empty() && vm.output_log.back() != '\n') {
 		vm.output_log.push_back('\n');
