@@ -1581,7 +1581,7 @@ static std::string CheckScsiDiskFormatWarning(const std::string &resolved)
 		(buf[1024] == 'B' && buf[1025] == 'D') ||
 		(buf[1024] == 'H' && (buf[1025] == '+' || buf[1025] == 'X')) ||
 		(buf[1024] == 0xD2 && buf[1025] == 0xD7);
-	std::string name = Utf8ToPath(resolved).filename().u8string();
+	std::string name = VolumeDisplayName(resolved);
 	if (is_flat_hfs) {
 		return "Note: " + name + " looks like a flat HFS/HFS+ volume without an Apple Partition Map — Mac OS won't mount it as a SCSI Disk.";
 	}
@@ -2101,6 +2101,9 @@ void ImGuiPrefsPanel::DrawVolumesTab(const DrawContext &ctx)
 									if (!warn.empty()) {
 										SetFeedback(std::move(warn), FeedbackKind::Warning, 8.0);
 									}
+								} else if (copy_feedback_kind_ == FeedbackKind::Warning) {
+									copy_feedback_.clear();
+									copy_feedback_until_ = 0.0;
 								}
 							}
 							if (close_popup) {

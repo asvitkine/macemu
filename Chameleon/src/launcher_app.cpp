@@ -525,7 +525,7 @@ static void TransformPrefsPaths(PrefsDocument &doc, Fn &&fn)
 	bool changed = false;
 	for (auto &e : entries) {
 		const bool is_scsi = (e.key == "scsidisk" || e.key == "scsicdrom");
-		const bool allow_ro = (e.key == "disk" || e.key == "floppy" || e.key == "scsidisk");
+		const bool allow_ro = (e.key != "cdrom");
 		std::string scsi_prefix;
 		std::string val = e.value;
 		if (is_scsi && val.size() >= 2 && val[0] >= '0' && val[0] <= '6' && val[1] == ':') {
