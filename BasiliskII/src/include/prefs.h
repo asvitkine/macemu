@@ -56,6 +56,7 @@ extern const char *PrefsFindString(const char *name, int index = 0);
 extern "C" const char *PrefsFindStringC(const char *name, int index = 0);
 extern bool PrefsFindBool(const char *name);
 extern int32 PrefsFindInt32(const char *name);
+extern void PrefsForEachString(void (*callback)(const char *name, const char *value, void *user), void *user);
 
 extern void PrefsRemoveItem(const char *name, int index = 0);
 

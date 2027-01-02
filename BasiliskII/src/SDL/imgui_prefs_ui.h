@@ -64,6 +64,9 @@ bool AttachDroppedMediaToPrefs(PrefsDocument &doc,
                                const std::string &path,
                                std::string *status_out = nullptr);
 
+const std::vector<std::string> &VolumePrefKeys();
+int StripScsiIdPrefix(std::string &s);
+
 // In-memory representation of a macemu prefs file (compatible with both Basilisk II & SheepShaver).
 // Preserves order and unknown keys on file round-trip.
 class PrefsDocument {
@@ -71,6 +74,7 @@ public:
 	struct Entry {
 		std::string key;
 		std::string value;
+		bool operator==(const Entry &o) const { return key == o.key && value == o.value; }
 	};
 
 	void Clear();
@@ -86,11 +90,13 @@ public:
 	bool HasKey(const std::string &key) const;
 	std::string GetString(const std::string &key, const std::string &def = "") const;
 	std::vector<std::string> GetStrings(const std::string &key) const;
+	std::vector<Entry> GetEntriesForKeys(const std::vector<std::string> &keys) const;
 	bool GetBool(const std::string &key, bool def = false) const;
 	int32_t GetInt(const std::string &key, int32_t def = 0) const;
 
 	void SetString(const std::string &key, const std::string &value);
 	void SetStrings(const std::string &key, const std::vector<std::string> &values);
+	void SetEntriesForKeys(const std::vector<std::string> &keys, const std::vector<Entry> &values);
 	void SetBool(const std::string &key, bool value);
 	void SetInt(const std::string &key, int32_t value);
 	void RemoveKey(const std::string &key);
@@ -167,14 +173,15 @@ private:
 	void DrawCreateDiskModal(const DrawContext &ctx);
 	void DrawConvertDiskModal(const DrawContext &ctx);
 	void CompactSparseBundle(const std::string &resolved);
-	void OpenConvertDiskModal(const std::string &disk_entry, const std::string &resolved, uint64_t fsize);
-	void SetFeedback(std::string msg, bool is_error, double duration_secs = 4.0);
+	void OpenConvertDiskModal(const PrefsDocument::Entry &entry, const std::string &resolved, uint64_t fsize);
+	enum class FeedbackKind { Success, Warning, Error };
+	void SetFeedback(std::string msg, FeedbackKind kind, double duration_secs = 4.0);
+	void ClearFeedback() { copy_feedback_.clear(); copy_feedback_until_ = 0.0; }
 	bool TryCopyIntoBundle(const std::string &bundle_dir, const std::string &resolved_src, std::string &out_rel);
 	void DrawCopyFeedback() const;
 
 	PrefsCategory active_category_ = PrefsCategory::MemoryCpuRom;
-	int selected_disk_idx_ = -1;
-	int selected_cdrom_idx_ = -1;
+	int selected_volume_idx_ = -1;
 	int selected_redir_idx_ = -1;
 	int selected_host_domain_idx_ = -1;
 
@@ -189,9 +196,9 @@ private:
 	struct ConvertSession;
 	std::unique_ptr<ConvertSession> convert_;
 
-	// Inline status feedback (e.g. copy to bundle)
+	// Inline status feedback (e.g. copy to bundle, format warnings)
 	std::string copy_feedback_;
-	bool copy_feedback_is_error_ = false;
+	FeedbackKind copy_feedback_kind_ = FeedbackKind::Success;
 	double copy_feedback_until_ = 0.0;
 
 	// Add redir / host_domain inputs

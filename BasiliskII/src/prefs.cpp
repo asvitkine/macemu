@@ -343,6 +343,18 @@ int32 PrefsFindInt32(const char *name)
 		return 0;
 }
 
+void PrefsForEachString(void (*callback)(const char *name, const char *value, void *user), void *user)
+{
+	if (!callback) {
+		return;
+	}
+	for (prefs_node *p = the_prefs; p != NULL; p = p->next) {
+		if (p->type == TYPE_STRING && p->name && p->data) {
+			callback(p->name, static_cast<const char *>(p->data), user);
+		}
+	}
+}
+
 
 /*
  *  Remove prefs items
@@ -468,9 +480,32 @@ void LoadPrefsFromStream(FILE *f)
  *  Save settings to stream (utility function for SavePrefs() implementation)
  */
 
-static void write_prefs(FILE *f, const prefs_desc *list)
+static bool is_volume_pref_key(const char *name)
+{
+	return !strcmp(name, "disk") || !strcmp(name, "floppy") || !strcmp(name, "cdrom") ||
+	       !strcmp(name, "scsidisk") || !strcmp(name, "scsicdrom");
+}
+
+static void write_volume_prefs(FILE *f)
+{
+	for (prefs_node *p = the_prefs; p != NULL; p = p->next) {
+		if (p->type == TYPE_STRING && p->name && p->data && is_volume_pref_key(p->name)) {
+			fprintf(f, "%s %s\n", p->name, static_cast<const char *>(p->data));
+		}
+	}
+}
+
+static void write_prefs(FILE *f, const prefs_desc *list, bool *wrote_volumes = NULL)
 {
 	while (list->type != TYPE_ANY) {
+		if (wrote_volumes && is_volume_pref_key(list->name)) {
+			if (!*wrote_volumes) {
+				*wrote_volumes = true;
+				write_volume_prefs(f);
+			}
+			list++;
+			continue;
+		}
 		switch (list->type) {
 			case TYPE_STRING: {
 				int index = 0;
@@ -494,8 +529,9 @@ static void write_prefs(FILE *f, const prefs_desc *list)
 
 void SavePrefsToStream(FILE *f)
 {
-	write_prefs(f, common_prefs_items);
-	write_prefs(f, platform_prefs_items);
+	bool wrote_volumes = false;
+	write_prefs(f, common_prefs_items, &wrote_volumes);
+	write_prefs(f, platform_prefs_items, &wrote_volumes);
 }
 
 

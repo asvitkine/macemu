@@ -521,20 +521,22 @@ static void TransformPrefsPaths(PrefsDocument &doc, Fn &&fn)
 			}
 		}
 	}
-	for (const char *key : {"disk", "cdrom"}) {
-		auto items = doc.GetStrings(key);
-		bool changed = false;
-		const bool allow_ro = (std::strcmp(key, "disk") == 0);
-		for (auto &item : items) {
-			std::string updated = fn(item, allow_ro);
-			if (updated != item) {
-				item = std::move(updated);
-				changed = true;
-			}
+	const auto &vol_keys = VolumePrefKeys();
+	auto entries = doc.GetEntriesForKeys(vol_keys);
+	bool changed = false;
+	for (auto &e : entries) {
+		const bool is_scsi = (e.key == "scsidisk" || e.key == "scsicdrom");
+		const bool allow_ro = (e.key != "cdrom");
+		std::string val = e.value;
+		const int scsi_id = is_scsi ? StripScsiIdPrefix(val) : -1;
+		std::string updated = (scsi_id >= 0 ? (std::to_string(scsi_id) + ":") : "") + fn(val, allow_ro);
+		if (updated != e.value) {
+			e.value = std::move(updated);
+			changed = true;
 		}
-		if (changed) {
-			doc.SetStrings(key, items);
-		}
+	}
+	if (changed) {
+		doc.SetEntriesForKeys(vol_keys, entries);
 	}
 }
 
@@ -1072,6 +1074,24 @@ void LauncherApp::HandleVmExited(VmEntry &vm, int exit_code, const std::string &
 	vm.disk_broker.Close();
 	vm.print_spool.Poll(vm.display_name, true);
 	vm.print_spool.Cleanup();
+
+	// Sync bootscsi written to disk by the guest's Startup Disk control panel
+	if (!vm.missing && vm.prefs) {
+		fs::path prefs_file = Utf8ToPath(vm.bundle_path) / "prefs";
+		PrefsDocument disk_doc;
+		if (disk_doc.LoadFromFile(PathToUtf8(prefs_file))) {
+			const bool was_dirty = vm.prefs->IsDirty();
+			if (disk_doc.HasKey("bootscsi")) {
+				vm.prefs->SetInt("bootscsi", disk_doc.GetInt("bootscsi", -1));
+			} else {
+				vm.prefs->RemoveKey("bootscsi");
+			}
+			if (!was_dirty) {
+				vm.prefs->ClearDirty();
+			}
+		}
+	}
+
 	AppendVmLog(vm.output_log, final_out);
 	if (!vm.output_log.empty() && vm.output_log.back() != '\n') {
 		vm.output_log.push_back('\n');
