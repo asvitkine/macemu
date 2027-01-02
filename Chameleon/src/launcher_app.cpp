@@ -520,8 +520,8 @@ static void TransformPrefsPaths(PrefsDocument &doc, Fn &&fn)
 			}
 		}
 	}
-	static const std::vector<std::string> kVolumeKeys = {"disk", "floppy", "cdrom", "scsidisk", "scsicdrom"};
-	auto entries = doc.GetEntriesForKeys(kVolumeKeys);
+	const auto &vol_keys = VolumePrefKeys();
+	auto entries = doc.GetEntriesForKeys(vol_keys);
 	bool changed = false;
 	for (auto &e : entries) {
 		const bool is_scsi = (e.key == "scsidisk" || e.key == "scsicdrom");
@@ -539,7 +539,7 @@ static void TransformPrefsPaths(PrefsDocument &doc, Fn &&fn)
 		}
 	}
 	if (changed) {
-		doc.SetEntriesForKeys(kVolumeKeys, entries);
+		doc.SetEntriesForKeys(vol_keys, entries);
 	}
 }
 
@@ -1071,11 +1071,8 @@ void LauncherApp::HandleVmExited(VmEntry &vm, int exit_code, const std::string &
 		if (disk_doc.LoadFromFile(PathToUtf8(prefs_file))) {
 			const bool was_dirty = vm.prefs->IsDirty();
 			if (disk_doc.HasKey("bootscsi")) {
-				const int32_t disk_bootscsi = disk_doc.GetInt("bootscsi", -1);
-				if (!vm.prefs->HasKey("bootscsi") || vm.prefs->GetInt("bootscsi", -1) != disk_bootscsi) {
-					vm.prefs->SetInt("bootscsi", disk_bootscsi);
-				}
-			} else if (vm.prefs->HasKey("bootscsi")) {
+				vm.prefs->SetInt("bootscsi", disk_doc.GetInt("bootscsi", -1));
+			} else {
 				vm.prefs->RemoveKey("bootscsi");
 			}
 			if (!was_dirty) {

@@ -64,6 +64,8 @@ bool AttachDroppedMediaToPrefs(PrefsDocument &doc,
                                const std::string &path,
                                std::string *status_out = nullptr);
 
+const std::vector<std::string> &VolumePrefKeys();
+
 // In-memory representation of a macemu prefs file (compatible with both Basilisk II & SheepShaver).
 // Preserves order and unknown keys on file round-trip.
 class PrefsDocument {
@@ -71,6 +73,7 @@ public:
 	struct Entry {
 		std::string key;
 		std::string value;
+		bool operator==(const Entry &o) const { return key == o.key && value == o.value; }
 	};
 
 	void Clear();
@@ -169,10 +172,10 @@ private:
 	void DrawCreateDiskModal(const DrawContext &ctx);
 	void DrawConvertDiskModal(const DrawContext &ctx);
 	void CompactSparseBundle(const std::string &resolved);
-	void OpenConvertDiskModal(const std::string &pref_key, const std::string &disk_entry,
-	                          const std::string &resolved, uint64_t fsize);
+	void OpenConvertDiskModal(const PrefsDocument::Entry &entry, const std::string &resolved, uint64_t fsize);
 	enum class FeedbackKind { Success, Warning, Error };
 	void SetFeedback(std::string msg, FeedbackKind kind, double duration_secs = 4.0);
+	void ClearFeedback() { copy_feedback_.clear(); copy_feedback_until_ = 0.0; }
 	bool TryCopyIntoBundle(const std::string &bundle_dir, const std::string &resolved_src, std::string &out_rel);
 	void DrawCopyFeedback() const;
 

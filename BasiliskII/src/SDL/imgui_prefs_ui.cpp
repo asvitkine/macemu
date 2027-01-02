@@ -510,7 +510,7 @@ bool PrefsDocument::SaveToFile(const std::string &path) const
 	return f.good();
 }
 
-static const std::vector<std::string> &VolumePrefKeys()
+const std::vector<std::string> &VolumePrefKeys()
 {
 	static const std::vector<std::string> kKeys = {"disk", "floppy", "cdrom", "scsidisk", "scsicdrom"};
 	return kKeys;
@@ -755,27 +755,14 @@ void PrefsDocument::SetStrings(const std::string &key, const std::vector<std::st
 
 void PrefsDocument::SetEntriesForKeys(const std::vector<std::string> &keys, const std::vector<Entry> &values)
 {
-	auto cur = GetEntriesForKeys(keys);
-	bool same = (cur.size() == values.size());
-	for (size_t i = 0; same && i < cur.size(); ++i) {
-		if (cur[i].key != values[i].key || cur[i].value != values[i].value) {
-			same = false;
-		}
-	}
-	if (same) {
+	if (GetEntriesForKeys(keys) == values) {
 		return;
 	}
-
 	auto matches = [&](const Entry &e) {
 		return std::find(keys.begin(), keys.end(), e.key) != keys.end();
 	};
-	size_t insert_pos = entries_.size();
-	for (size_t i = 0; i < entries_.size(); ++i) {
-		if (matches(entries_[i])) {
-			insert_pos = i;
-			break;
-		}
-	}
+	auto first = std::find_if(entries_.begin(), entries_.end(), matches);
+	const size_t insert_pos = static_cast<size_t>(first - entries_.begin());
 	entries_.erase(std::remove_if(entries_.begin(), entries_.end(), matches), entries_.end());
 	entries_.insert(entries_.begin() + static_cast<std::ptrdiff_t>(insert_pos), values.begin(), values.end());
 	dirty_ = true;
@@ -1182,70 +1169,36 @@ struct ScsiSlotInfo {
 	bool bus_full = false;
 };
 
-static const char *VolumeTypeKey(VolumeType type)
+struct VolumeTypeMeta {
+	VolumeType type;
+	const char *key;
+	const char *label;
+	ImU32 dot_color;
+	bool is_scsi;
+	bool always_ro;
+	bool supports_sparse;
+};
+
+static const VolumeTypeMeta kVolumeTypes[] = {
+	{VolumeType::Disk,      "disk",      "Disk",        IM_COL32(59, 130, 246, 255),  false, false, true},
+	{VolumeType::Cdrom,     "cdrom",     "CD-ROM",      IM_COL32(20, 184, 166, 255),  false, true,  false},
+	{VolumeType::Floppy,    "floppy",    "Floppy",      IM_COL32(245, 158, 11, 255),  false, false, false},
+	{VolumeType::ScsiDisk,  "scsidisk",  "SCSI Disk",   IM_COL32(168, 85, 247, 255),  true,  false, true},
+	{VolumeType::ScsiCdrom, "scsicdrom", "SCSI CD-ROM", IM_COL32(192, 132, 252, 255), true,  true,  false},
+};
+
+static const VolumeTypeMeta &VolumeTypeInfo(VolumeType type)
 {
-	switch (type) {
-		case VolumeType::Disk:      return "disk";
-		case VolumeType::Cdrom:     return "cdrom";
-		case VolumeType::Floppy:    return "floppy";
-		case VolumeType::ScsiDisk:  return "scsidisk";
-		case VolumeType::ScsiCdrom: return "scsicdrom";
-		default:                    return "disk";
-	}
+	const size_t idx = static_cast<size_t>(type);
+	return (idx < std::size(kVolumeTypes)) ? kVolumeTypes[idx] : kVolumeTypes[0];
 }
 
-static const char *VolumeTypeLabel(VolumeType type)
+static VolumeType VolumeTypeFromKey(std::string_view key)
 {
-	switch (type) {
-		case VolumeType::Disk:      return "Disk";
-		case VolumeType::Cdrom:     return "CD-ROM";
-		case VolumeType::Floppy:    return "Floppy";
-		case VolumeType::ScsiDisk:  return "SCSI Disk";
-		case VolumeType::ScsiCdrom: return "SCSI CD-ROM";
-		default:                    return "Disk";
-	}
-}
-
-static bool IsScsiVolumeType(VolumeType type)
-{
-	return type == VolumeType::ScsiDisk || type == VolumeType::ScsiCdrom;
-}
-
-static bool IsAlwaysReadOnlyVolumeType(VolumeType type)
-{
-	return type == VolumeType::Cdrom || type == VolumeType::ScsiCdrom;
-}
-
-static bool SupportsSparseBundle(VolumeType type)
-{
-	return type == VolumeType::Disk || type == VolumeType::ScsiDisk;
-}
-
-static ImU32 VolumeTypeDotColor(VolumeType type)
-{
-	switch (type) {
-		case VolumeType::Disk:      return IM_COL32(59, 130, 246, 255);  // Blue
-		case VolumeType::Cdrom:     return IM_COL32(20, 184, 166, 255);  // Teal
-		case VolumeType::Floppy:    return IM_COL32(245, 158, 11, 255);  // Amber
-		case VolumeType::ScsiDisk:  return IM_COL32(168, 85, 247, 255);  // Purple
-		case VolumeType::ScsiCdrom: return IM_COL32(192, 132, 252, 255); // Light Purple
-		default:                    return IM_COL32(148, 163, 184, 255);
-	}
-}
-
-static VolumeType VolumeTypeFromKey(const std::string &key)
-{
-	if (key == "cdrom") {
-		return VolumeType::Cdrom;
-	}
-	if (key == "floppy") {
-		return VolumeType::Floppy;
-	}
-	if (key == "scsidisk") {
-		return VolumeType::ScsiDisk;
-	}
-	if (key == "scsicdrom") {
-		return VolumeType::ScsiCdrom;
+	for (const auto &meta : kVolumeTypes) {
+		if (key == meta.key) {
+			return meta.type;
+		}
 	}
 	return VolumeType::Disk;
 }
@@ -1254,8 +1207,9 @@ static VolumeRow ParseVolumeEntry(const PrefsDocument::Entry &e)
 {
 	VolumeRow row;
 	row.type = VolumeTypeFromKey(e.key);
+	const auto &meta = VolumeTypeInfo(row.type);
 	std::string s = e.value;
-	if (IsScsiVolumeType(row.type) && s.size() >= 2 &&
+	if (meta.is_scsi && s.size() >= 2 &&
 	    s[0] >= '0' && s[0] < '0' + kScsiMaxTargets && s[1] == ':') {
 		row.scsi_id = s[0] - '0';
 		s.erase(0, 2);
@@ -1264,7 +1218,7 @@ static VolumeRow ParseVolumeEntry(const PrefsDocument::Entry &e)
 		row.read_only = true;
 		s.erase(0, 1);
 	}
-	if (IsAlwaysReadOnlyVolumeType(row.type)) {
+	if (meta.always_ro) {
 		row.read_only = true;
 	}
 	row.path = std::move(s);
@@ -1273,16 +1227,17 @@ static VolumeRow ParseVolumeEntry(const PrefsDocument::Entry &e)
 
 static PrefsDocument::Entry FormatVolumeEntry(const VolumeRow &r)
 {
+	const auto &meta = VolumeTypeInfo(r.type);
 	std::string val;
-	if (IsScsiVolumeType(r.type) && r.scsi_id >= 0 && r.scsi_id < kScsiMaxTargets) {
+	if (meta.is_scsi && r.scsi_id >= 0 && r.scsi_id < kScsiMaxTargets) {
 		val.push_back(static_cast<char>('0' + r.scsi_id));
 		val.push_back(':');
 	}
-	if (!IsAlwaysReadOnlyVolumeType(r.type) && r.read_only) {
+	if (!meta.always_ro && r.read_only) {
 		val.push_back('*');
 	}
 	val += r.path;
-	return {VolumeTypeKey(r.type), std::move(val)};
+	return {meta.key, std::move(val)};
 }
 
 // Mirrors ScsiTargetInit() in scsi_target.cpp: explicit IDs reserve first,
@@ -1293,7 +1248,7 @@ static std::vector<ScsiSlotInfo> ResolveScsiIds(const std::vector<VolumeRow> &ro
 	bool used[kScsiMaxTargets] = {};
 	int explicit_count[kScsiMaxTargets] = {};
 	for (const auto &r : rows) {
-		if (IsScsiVolumeType(r.type) && r.scsi_id >= 0 && r.scsi_id < kScsiMaxTargets) {
+		if (VolumeTypeInfo(r.type).is_scsi && r.scsi_id >= 0 && r.scsi_id < kScsiMaxTargets) {
 			used[r.scsi_id] = true;
 			explicit_count[r.scsi_id]++;
 		}
@@ -1375,7 +1330,7 @@ static bool AppendVolumeIfUnique(PrefsDocument &doc, const std::string &bundle_d
 	}
 	VolumeRow added;
 	added.type = type;
-	added.read_only = IsAlwaysReadOnlyVolumeType(type);
+	added.read_only = VolumeTypeInfo(type).always_ro;
 	added.path = rel;
 	entries.push_back(FormatVolumeEntry(added));
 	doc.SetEntriesForKeys(VolumePrefKeys(), entries);
@@ -1501,8 +1456,7 @@ static std::string FormatScreenPref(bool fullscreen, int w, int h)
 
 struct ImGuiPrefsPanel::ConvertSession {
 	bool open_modal = true;
-	std::string orig_key;
-	std::string orig_entry;
+	PrefsDocument::Entry orig_entry;
 	std::string dst_path;
 	bool delete_original = false;
 	uint64_t bytes_done = 0;
@@ -1567,14 +1521,7 @@ static std::string CheckScsiDiskFormatWarning(const std::string &resolved)
 		return {};
 	}
 	// All-zero image — blank disk ready to be initialized in Drive Setup
-	bool all_zero = true;
-	for (unsigned char b : buf) {
-		if (b != 0) {
-			all_zero = false;
-			break;
-		}
-	}
-	if (all_zero) {
+	if (std::all_of(std::begin(buf), std::end(buf), [](unsigned char b) { return b == 0; })) {
 		return {};
 	}
 	const bool is_flat_hfs =
@@ -1602,14 +1549,12 @@ void ImGuiPrefsPanel::CompactSparseBundle(const std::string &resolved)
 	}
 }
 
-void ImGuiPrefsPanel::OpenConvertDiskModal(const std::string &pref_key,
-                                           const std::string &disk_entry,
+void ImGuiPrefsPanel::OpenConvertDiskModal(const PrefsDocument::Entry &entry,
                                            const std::string &resolved,
                                            uint64_t fsize)
 {
 	convert_ = std::make_unique<ConvertSession>();
-	convert_->orig_key = pref_key;
-	convert_->orig_entry = disk_entry;
+	convert_->orig_entry = entry;
 	convert_->bytes_total = fsize;
 	fs::path p = Utf8ToPath(resolved);
 	convert_->dst_path = UniqueChildPath(p.parent_path(), p.stem().u8string(), ".sparsebundle").u8string();
@@ -1866,6 +1811,232 @@ void HandleDragDropReorderTarget(const char *payload_type, int row_idx,
 	}
 }
 
+static bool DrawVolumeTypeButton(const VolumeRow &row, const ScsiSlotInfo &si, float row_h, float ui_s)
+{
+	const auto &meta = VolumeTypeInfo(row.type);
+	std::string type_text = meta.label;
+	bool warn_type = false;
+	bool err_type = false;
+	if (meta.is_scsi) {
+		if (si.bus_full) {
+			type_text += " (Full)";
+			err_type = true;
+		} else if (row.scsi_id >= 0) {
+			type_text += " (" + std::to_string(row.scsi_id) + (si.duplicate ? "!" : "") + ")";
+			warn_type = si.duplicate;
+		} else if (si.resolved_id >= 0) {
+			type_text += " (Auto " + std::to_string(si.resolved_id) + ")";
+		} else {
+			type_text += " (Auto)";
+		}
+	}
+
+	const float btn_w = ImGui::GetContentRegionAvail().x;
+	const ImVec2 p0 = ImGui::GetCursorScreenPos();
+	const ImVec2 p1(p0.x + btn_w, p0.y + row_h);
+	ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_FrameBg));
+	ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGui::GetStyleColorVec4(ImGuiCol_FrameBgHovered));
+	ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImGui::GetStyleColorVec4(ImGuiCol_FrameBgActive));
+	const bool clicked = ImGui::Button("##type_btn", ImVec2(btn_w, row_h));
+	ImGui::PopStyleColor(3);
+
+	if (err_type && ImGui::BeginItemTooltip()) {
+		ImGui::TextUnformatted("All 7 SCSI IDs (0-6) are already in use; this device will be ignored.");
+		ImGui::EndTooltip();
+	} else if (warn_type && ImGui::BeginItemTooltip()) {
+		if (si.resolved_id >= 0) {
+			ImGui::Text("Duplicate SCSI ID %d; this device will be mounted, others with this ID will be ignored.", row.scsi_id);
+		} else {
+			ImGui::Text("Duplicate SCSI ID %d; another device already claimed this ID, so this device will be ignored.", row.scsi_id);
+		}
+		ImGui::EndTooltip();
+	}
+
+	// Colored dot, clipped label, and dropdown chevron
+	ImDrawList *dl = ImGui::GetWindowDrawList();
+	const float cy = (p0.y + p1.y) * 0.5f;
+	const float dot_r = 3.5f * ui_s;
+	const float dot_x = p0.x + 8.0f * ui_s + dot_r;
+	dl->AddCircleFilled(ImVec2(dot_x, cy), dot_r, meta.dot_color);
+
+	const ImU32 text_col = err_type ? ImGui::GetColorU32(ColorError())
+	                     : (warn_type ? ImGui::GetColorU32(ColorWarning())
+	                                  : ImGui::GetColorU32(ImGuiCol_Text));
+	const float text_x = dot_x + dot_r + 6.0f * ui_s;
+	const float text_y = cy - ImGui::CalcTextSize(type_text.c_str()).y * 0.5f;
+	dl->PushClipRect(ImVec2(text_x, p0.y), ImVec2(std::max(text_x, p1.x - 16.0f * ui_s), p1.y), true);
+	dl->AddText(ImVec2(text_x, text_y), text_col, type_text.c_str());
+	dl->PopClipRect();
+
+	const float ax = p1.x - 10.0f * ui_s;
+	const float aw = 3.5f * ui_s;
+	const float ah = 2.0f * ui_s;
+	dl->AddTriangleFilled(ImVec2(ax - aw, cy - ah), ImVec2(ax + aw, cy - ah),
+	                      ImVec2(ax, cy + ah + 1.0f * ui_s), ImGui::GetColorU32(ImGuiCol_TextDisabled));
+	return clicked;
+}
+
+static void DrawVolumeTypePopup(const std::vector<VolumeRow> &rows,
+                                const std::vector<ScsiSlotInfo> &scsi_info,
+                                int row_idx, bool read_only, float ui_s,
+                                const std::function<void(VolumeType)> &on_type_changed,
+                                const std::function<void(int)> &on_scsi_id_changed)
+{
+	if (!ImGui::BeginPopup("##TypePopup")) {
+		return;
+	}
+	if (read_only) {
+		ImGui::CloseCurrentPopup();
+		ImGui::EndPopup();
+		return;
+	}
+
+	const VolumeRow &row = rows[row_idx];
+	auto draw_type_option = [&](VolumeType opt, bool close_popup) {
+		const auto &meta = VolumeTypeInfo(opt);
+		const ImVec2 op_pos = ImGui::GetCursorScreenPos();
+		const ImGuiSelectableFlags flags = close_popup ? ImGuiSelectableFlags_None
+		                                               : ImGuiSelectableFlags_NoAutoClosePopups;
+		if (ImGui::Selectable((std::string("    ") + meta.label).c_str(), row.type == opt, flags)) {
+			on_type_changed(opt);
+			if (close_popup) {
+				ImGui::CloseCurrentPopup();
+			}
+		}
+		ImGui::GetWindowDrawList()->AddCircleFilled(
+			ImVec2(op_pos.x + 6.0f * ui_s, op_pos.y + ImGui::GetTextLineHeight() * 0.5f),
+			3.5f * ui_s, meta.dot_color);
+	};
+
+	draw_type_option(VolumeType::Disk, true);
+	draw_type_option(VolumeType::Cdrom, true);
+	draw_type_option(VolumeType::Floppy, true);
+	ImGui::Separator();
+	draw_type_option(VolumeType::ScsiDisk, false);
+	draw_type_option(VolumeType::ScsiCdrom, false);
+
+	if (!VolumeTypeInfo(row.type).is_scsi) {
+		ImGui::EndPopup();
+		return;
+	}
+
+	ImGui::Separator();
+	ImGui::TextDisabled("SCSI ID");
+
+	int owner_row[kScsiMaxTargets];
+	bool owner_pinned[kScsiMaxTargets] = {};
+	std::fill_n(owner_row, kScsiMaxTargets, -1);
+	for (int j = 0; j < static_cast<int>(rows.size()); ++j) {
+		if (j == row_idx || !VolumeTypeInfo(rows[j].type).is_scsi) {
+			continue;
+		}
+		const int rid = scsi_info[j].resolved_id;
+		const int sid = rows[j].scsi_id;
+		if (rid >= 0 && rid < kScsiMaxTargets) {
+			owner_row[rid] = j;
+			owner_pinned[rid] = (sid >= 0);
+		} else if (sid >= 0 && sid < kScsiMaxTargets && owner_row[sid] < 0) {
+			owner_row[sid] = j;
+			owner_pinned[sid] = true;
+		}
+	}
+
+	std::string auto_label = "Auto";
+	if (row.scsi_id < 0 && scsi_info[row_idx].resolved_id >= 0) {
+		auto_label += " (" + std::to_string(scsi_info[row_idx].resolved_id) + ")";
+	}
+	if (ImGui::Selectable(auto_label.c_str(), row.scsi_id < 0)) {
+		on_scsi_id_changed(-1);
+		ImGui::CloseCurrentPopup();
+	}
+
+	const float id_btn_w = 26.0f * ui_s;
+	for (int id = 0; id < kScsiMaxTargets; ++id) {
+		if (id > 0) {
+			ImGui::SameLine(0.0f, 4.0f * ui_s);
+		}
+		const bool is_sel_id = (row.scsi_id == id);
+		const bool pinned_other = (owner_row[id] >= 0 && owner_pinned[id]);
+		if (is_sel_id) {
+			ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+		} else if (pinned_other) {
+			ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+		}
+		char id_buf[16];
+		std::snprintf(id_buf, sizeof(id_buf), "%d##id%d", id, id);
+		if (ImGui::Button(id_buf, ImVec2(id_btn_w, 0.0f))) {
+			on_scsi_id_changed(id);
+			ImGui::CloseCurrentPopup();
+		}
+		if (is_sel_id || pinned_other) {
+			ImGui::PopStyleColor();
+		}
+		if (owner_row[id] >= 0 && ImGui::BeginItemTooltip()) {
+			std::string dname = VolumeDisplayName(rows[owner_row[id]].path);
+			ImGui::Text("%s %s", owner_pinned[id] ? "Pinned by" : "Auto-assigned to", dname.c_str());
+			ImGui::EndTooltip();
+		}
+	}
+	ImGui::EndPopup();
+}
+
+static void DrawBootFromCombo(PrefsDocument &doc,
+                              const std::vector<VolumeRow> &rows,
+                              const std::vector<ScsiSlotInfo> &scsi_info,
+                              int boot_row, bool boot_is_scsi,
+                              int bootscsi, int bootdriver, int bootdrive,
+                              bool nocdrom, float ui_s,
+                              const std::function<void(int, int, int)> &set_boot)
+{
+	std::string preview;
+	if (boot_is_scsi) {
+		preview = (boot_row >= 0)
+			? ("SCSI " + std::to_string(bootscsi) + ": " + VolumeDisplayName(rows[boot_row].path))
+			: ("SCSI ID " + std::to_string(bootscsi));
+	} else if (bootdriver == kCdromBootDriver) {
+		preview = "CD-ROM";
+	} else if (boot_row >= 0) {
+		preview = "Disk " + std::to_string(bootdrive) + ": " + VolumeDisplayName(rows[boot_row].path);
+	} else if (bootdrive > 0) {
+		preview = "Drive #" + std::to_string(bootdrive);
+	} else {
+		preview = "Any (Default)";
+	}
+
+	ImGui::SetNextItemWidth(300.0f * ui_s);
+	if (ImGui::BeginCombo("Boot From", preview.c_str())) {
+		if (ImGui::Selectable("Any (Default)", !boot_is_scsi && bootdriver == 0 && bootdrive == 0)) {
+			set_boot(-1, 0, 0);
+		}
+		if (!nocdrom || (!boot_is_scsi && bootdriver == kCdromBootDriver)) {
+			if (ImGui::Selectable("CD-ROM", !boot_is_scsi && bootdriver == kCdromBootDriver)) {
+				set_boot(-1, kCdromBootDriver, 0);
+				doc.SetBool("nocdrom", false);
+			}
+		}
+		int disk_ord = 0;
+		for (int i = 0; i < static_cast<int>(rows.size()); ++i) {
+			ImGui::PushID(i);
+			if (rows[i].type == VolumeType::Disk) {
+				++disk_ord;
+				std::string label = "Disk " + std::to_string(disk_ord) + ": " + VolumeDisplayName(rows[i].path);
+				if (ImGui::Selectable(label.c_str(), !boot_is_scsi && bootdriver == 0 && bootdrive == disk_ord)) {
+					set_boot(-1, 0, disk_ord);
+				}
+			} else if (VolumeTypeInfo(rows[i].type).is_scsi && scsi_info[i].resolved_id >= 0) {
+				const int sid = scsi_info[i].resolved_id;
+				std::string label = "SCSI " + std::to_string(sid) + ": " + VolumeDisplayName(rows[i].path);
+				if (ImGui::Selectable(label.c_str(), bootscsi == sid)) {
+					set_boot(sid, 0, 0);
+				}
+			}
+			ImGui::PopID();
+		}
+		ImGui::EndCombo();
+	}
+	HelpMarker("Select the startup volume. Choosing a SCSI device sets 'bootscsi' and syncs with Mac OS's Startup Disk control panel.");
+}
+
 void ImGuiPrefsPanel::DrawVolumesTab(const DrawContext &ctx)
 {
 	PrefsDocument &doc = *ctx.doc;
@@ -1890,30 +2061,34 @@ void ImGuiPrefsPanel::DrawVolumesTab(const DrawContext &ctx)
 	int bootdriver = doc.GetInt("bootdriver", 0);
 	int bootscsi = doc.GetInt("bootscsi", -1);
 
-	int boot_disk_row = -1;
-	if (bootscsi < 0 && bootdriver == 0 && bootdrive >= 1) {
-		int disk_ord = 0;
-		for (int i = 0; i < static_cast<int>(rows.size()); ++i) {
-			if (rows[i].type == VolumeType::Disk) {
-				++disk_ord;
-				if (disk_ord == bootdrive) {
-					boot_disk_row = i;
-					break;
-				}
+	bool boot_is_scsi = (bootscsi >= 0 && bootscsi < kScsiMaxTargets);
+	int boot_row = -1;
+	int disk_ord = 0;
+	for (int i = 0; i < static_cast<int>(rows.size()); ++i) {
+		if (boot_is_scsi) {
+			if (VolumeTypeInfo(rows[i].type).is_scsi && scsi_info[i].resolved_id == bootscsi) {
+				boot_row = i;
+				break;
 			}
-		}
-	}
-	int boot_scsi_row = -1;
-	if (bootscsi >= 0 && bootscsi < kScsiMaxTargets) {
-		for (int i = 0; i < static_cast<int>(rows.size()); ++i) {
-			if (IsScsiVolumeType(rows[i].type) && scsi_info[i].resolved_id == bootscsi) {
-				boot_scsi_row = i;
+		} else if (bootdriver == 0 && bootdrive >= 1 && rows[i].type == VolumeType::Disk) {
+			if (++disk_ord == bootdrive) {
+				boot_row = i;
 				break;
 			}
 		}
 	}
 
-	auto commit_rows = [&](int new_boot_disk_row, int new_boot_scsi_row) {
+	auto set_boot = [&](int scsi, int driver, int drive) {
+		bootscsi = scsi;
+		bootdriver = driver;
+		bootdrive = drive;
+		boot_is_scsi = (scsi >= 0 && scsi < kScsiMaxTargets);
+		doc.SetInt("bootscsi", scsi);
+		doc.SetInt("bootdriver", driver);
+		doc.SetInt("bootdrive", drive);
+	};
+
+	auto commit_rows = [&]() {
 		std::vector<PrefsDocument::Entry> out;
 		out.reserve(rows.size());
 		for (const auto &r : rows) {
@@ -1922,41 +2097,31 @@ void ImGuiPrefsPanel::DrawVolumesTab(const DrawContext &ctx)
 		doc.SetEntriesForKeys(VolumePrefKeys(), out);
 		scsi_info = ResolveScsiIds(rows);
 
-		if (boot_disk_row >= 0) {
-			if (new_boot_disk_row >= 0 && new_boot_disk_row < static_cast<int>(rows.size()) &&
-			    rows[new_boot_disk_row].type == VolumeType::Disk) {
-				int ord = 0;
-				for (int j = 0; j <= new_boot_disk_row; ++j) {
-					if (rows[j].type == VolumeType::Disk) {
-						++ord;
-					}
-				}
-				bootdrive = ord;
-				doc.SetInt("bootdrive", ord);
-				boot_disk_row = new_boot_disk_row;
-			} else {
-				bootdrive = 0;
-				doc.SetInt("bootdrive", 0);
-				boot_disk_row = -1;
-			}
+		if (boot_row < 0) {
+			return;
 		}
-		if (boot_scsi_row >= 0) {
-			if (new_boot_scsi_row >= 0 && new_boot_scsi_row < static_cast<int>(rows.size()) &&
-			    IsScsiVolumeType(rows[new_boot_scsi_row].type) &&
-			    scsi_info[new_boot_scsi_row].resolved_id >= 0) {
-				bootscsi = scsi_info[new_boot_scsi_row].resolved_id;
+		const bool in_bounds = (boot_row < static_cast<int>(rows.size()));
+		if (boot_is_scsi) {
+			if (in_bounds && VolumeTypeInfo(rows[boot_row].type).is_scsi && scsi_info[boot_row].resolved_id >= 0) {
+				bootscsi = scsi_info[boot_row].resolved_id;
 				doc.SetInt("bootscsi", bootscsi);
-				boot_scsi_row = new_boot_scsi_row;
 			} else {
-				bootscsi = -1;
-				bootdriver = 0;
-				bootdrive = 0;
-				doc.SetInt("bootscsi", -1);
-				doc.SetInt("bootdriver", 0);
-				doc.SetInt("bootdrive", 0);
-				boot_scsi_row = -1;
-				boot_disk_row = -1;
+				set_boot(-1, 0, 0);
+				boot_row = -1;
 			}
+		} else if (in_bounds && rows[boot_row].type == VolumeType::Disk) {
+			int ord = 0;
+			for (int j = 0; j <= boot_row; ++j) {
+				if (rows[j].type == VolumeType::Disk) {
+					++ord;
+				}
+			}
+			bootdrive = ord;
+			doc.SetInt("bootdrive", ord);
+		} else {
+			bootdrive = 0;
+			doc.SetInt("bootdrive", 0);
+			boot_row = -1;
 		}
 	};
 
@@ -2007,207 +2172,47 @@ void ImGuiPrefsPanel::DrawVolumesTab(const DrawContext &ctx)
 
 			// Column 0: Type (with SCSI ID in parens + popup to pick type & SCSI ID)
 			ImGui::TableSetColumnIndex(0);
-			{
-				const ScsiSlotInfo si = scsi_info[i];
-				std::string type_text = VolumeTypeLabel(row.type);
-				bool warn_type = false;
-				bool err_type = false;
-				if (IsScsiVolumeType(row.type)) {
-					if (si.bus_full) {
-						type_text += " (Full)";
-						err_type = true;
-					} else if (row.scsi_id >= 0) {
-						type_text += " (" + std::to_string(row.scsi_id) + (si.duplicate ? "!" : "") + ")";
-						warn_type = si.duplicate;
-					} else if (si.resolved_id >= 0) {
-						type_text += " (Auto " + std::to_string(si.resolved_id) + ")";
-					} else {
-						type_text += " (Auto)";
-					}
-				}
-
-				const float btn_w = ImGui::GetContentRegionAvail().x;
-				ImVec2 p0 = ImGui::GetCursorScreenPos();
-				ImVec2 p1(p0.x + btn_w, p0.y + row_h);
-				ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_FrameBg));
-				ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGui::GetStyleColorVec4(ImGuiCol_FrameBgHovered));
-				ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImGui::GetStyleColorVec4(ImGuiCol_FrameBgActive));
-				if (ImGui::Button("##type_btn", ImVec2(btn_w, row_h))) {
-					selected_volume_idx_ = i;
-					if (!ctx.callbacks.read_only) {
-						ImGui::OpenPopup("##TypePopup");
-					}
-				}
-				ImGui::PopStyleColor(3);
-
-				if (err_type && ImGui::BeginItemTooltip()) {
-					ImGui::TextUnformatted("All 7 SCSI IDs (0-6) are already in use; this device will be ignored.");
-					ImGui::EndTooltip();
-				} else if (warn_type && ImGui::BeginItemTooltip()) {
-					if (si.resolved_id >= 0) {
-						ImGui::Text("Duplicate SCSI ID %d; this device will be mounted, others with this ID will be ignored.", row.scsi_id);
-					} else {
-						ImGui::Text("Duplicate SCSI ID %d; another device already claimed this ID, so this device will be ignored.", row.scsi_id);
-					}
-					ImGui::EndTooltip();
-				}
-
-				// Draw colored dot, type text, and dropdown chevron inside the button
-				ImDrawList *dl = ImGui::GetWindowDrawList();
-				const float cy = (p0.y + p1.y) * 0.5f;
-				const float dot_r = 3.5f * ui_s;
-				const float dot_x = p0.x + 8.0f * ui_s + dot_r;
-				dl->AddCircleFilled(ImVec2(dot_x, cy), dot_r, VolumeTypeDotColor(row.type));
-
-				ImU32 text_col = err_type ? ImGui::GetColorU32(ColorError())
-				               : (warn_type ? ImGui::GetColorU32(ColorWarning())
-				                            : ImGui::GetColorU32(ImGuiCol_Text));
-				const float text_x = dot_x + dot_r + 6.0f * ui_s;
-				const float arrow_area = 16.0f * ui_s;
-				ImVec2 text_sz = ImGui::CalcTextSize(type_text.c_str());
-				const float text_y = cy - text_sz.y * 0.5f;
-				dl->PushClipRect(ImVec2(text_x, p0.y), ImVec2(std::max(text_x, p1.x - arrow_area), p1.y), true);
-				dl->AddText(ImVec2(text_x, text_y), text_col, type_text.c_str());
-				dl->PopClipRect();
-
-				// Dropdown chevron
-				const float ax = p1.x - 10.0f * ui_s;
-				const float aw = 3.5f * ui_s;
-				const float ah = 2.0f * ui_s;
-				ImU32 arrow_col = ImGui::GetColorU32(ImGuiCol_TextDisabled);
-				dl->AddTriangleFilled(ImVec2(ax - aw, cy - ah), ImVec2(ax + aw, cy - ah), ImVec2(ax, cy + ah + 1.0f * ui_s), arrow_col);
-
-				if (ImGui::BeginPopup("##TypePopup")) {
-					if (ctx.callbacks.read_only) {
-						ImGui::CloseCurrentPopup();
-					} else {
-						selected_volume_idx_ = i;
-						auto set_row_type = [&](VolumeType new_type, bool close_popup) {
-							if (row.type != new_type) {
-								const bool was_always_ro = IsAlwaysReadOnlyVolumeType(row.type);
-								const bool was_scsi = IsScsiVolumeType(row.type);
-								row.type = new_type;
-								if (!IsScsiVolumeType(new_type) || !was_scsi) {
-									row.scsi_id = -1;
-								}
-								if (IsAlwaysReadOnlyVolumeType(new_type)) {
-									row.read_only = true;
-								} else if (was_always_ro) {
-									row.read_only = false;
-								}
-								commit_rows(boot_disk_row, boot_scsi_row);
-								if (new_type == VolumeType::ScsiDisk) {
-									std::string warn = CheckScsiDiskFormatWarning(resolved);
-									if (!warn.empty()) {
-										SetFeedback(std::move(warn), FeedbackKind::Warning, 8.0);
-									}
-								} else if (copy_feedback_kind_ == FeedbackKind::Warning) {
-									copy_feedback_.clear();
-									copy_feedback_until_ = 0.0;
-								}
-							}
-							if (close_popup) {
-								ImGui::CloseCurrentPopup();
-							}
-						};
-
-						auto draw_type_option = [&](VolumeType opt, bool close_popup) {
-							const bool is_cur = (row.type == opt);
-							ImVec2 op_pos = ImGui::GetCursorScreenPos();
-							const float opt_h = ImGui::GetTextLineHeight();
-							if (ImGui::Selectable((std::string("    ") + VolumeTypeLabel(opt)).c_str(), is_cur,
-							                      close_popup ? ImGuiSelectableFlags_None : ImGuiSelectableFlags_NoAutoClosePopups)) {
-								set_row_type(opt, close_popup);
-							}
-							ImGui::GetWindowDrawList()->AddCircleFilled(
-								ImVec2(op_pos.x + 6.0f * ui_s, op_pos.y + opt_h * 0.5f),
-								3.5f * ui_s, VolumeTypeDotColor(opt));
-						};
-
-						draw_type_option(VolumeType::Disk, true);
-						draw_type_option(VolumeType::Cdrom, true);
-						draw_type_option(VolumeType::Floppy, true);
-						ImGui::Separator();
-						draw_type_option(VolumeType::ScsiDisk, false);
-						draw_type_option(VolumeType::ScsiCdrom, false);
-
-						if (IsScsiVolumeType(row.type)) {
-							ImGui::Separator();
-							ImGui::TextDisabled("SCSI ID");
-
-							// Determine which IDs are claimed by other SCSI rows (prefer mounted owner; distinguish pinned vs auto)
-							int owner_row[kScsiMaxTargets];
-							bool owner_pinned[kScsiMaxTargets] = {};
-							for (int k = 0; k < kScsiMaxTargets; ++k) {
-								owner_row[k] = -1;
-							}
-							for (int j = 0; j < static_cast<int>(rows.size()); ++j) {
-								if (j == i || !IsScsiVolumeType(rows[j].type)) {
-									continue;
-								}
-								if (scsi_info[j].resolved_id >= 0 && scsi_info[j].resolved_id < kScsiMaxTargets) {
-									owner_row[scsi_info[j].resolved_id] = j;
-									owner_pinned[scsi_info[j].resolved_id] = (rows[j].scsi_id >= 0);
-								}
-							}
-							for (int j = 0; j < static_cast<int>(rows.size()); ++j) {
-								if (j == i || !IsScsiVolumeType(rows[j].type)) {
-									continue;
-								}
-								if (rows[j].scsi_id >= 0 && rows[j].scsi_id < kScsiMaxTargets && owner_row[rows[j].scsi_id] < 0) {
-									owner_row[rows[j].scsi_id] = j;
-									owner_pinned[rows[j].scsi_id] = true;
-								}
-							}
-
-							std::string auto_label = "Auto";
-							if (row.scsi_id < 0 && scsi_info[i].resolved_id >= 0) {
-								auto_label += " (" + std::to_string(scsi_info[i].resolved_id) + ")";
-							}
-							if (ImGui::Selectable(auto_label.c_str(), row.scsi_id < 0)) {
-								if (row.scsi_id != -1) {
-									row.scsi_id = -1;
-									commit_rows(boot_disk_row, boot_scsi_row);
-								}
-								ImGui::CloseCurrentPopup();
-							}
-
-							const float id_btn_w = 26.0f * ui_s;
-							for (int id = 0; id < kScsiMaxTargets; ++id) {
-								if (id > 0) {
-									ImGui::SameLine(0.0f, 4.0f * ui_s);
-								}
-								const bool is_sel_id = (row.scsi_id == id);
-								const bool pinned_other = (owner_row[id] >= 0 && owner_pinned[id]);
-								if (is_sel_id) {
-									ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
-								} else if (pinned_other) {
-									ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-								}
-								char id_buf[16];
-								std::snprintf(id_buf, sizeof(id_buf), "%d##id%d", id, id);
-								if (ImGui::Button(id_buf, ImVec2(id_btn_w, 0.0f))) {
-									if (row.scsi_id != id) {
-										row.scsi_id = id;
-										commit_rows(boot_disk_row, boot_scsi_row);
-									}
-									ImGui::CloseCurrentPopup();
-								}
-								if (is_sel_id || pinned_other) {
-									ImGui::PopStyleColor();
-								}
-								if (owner_row[id] >= 0 && ImGui::BeginItemTooltip()) {
-									std::string dname = VolumeDisplayName(rows[owner_row[id]].path);
-									ImGui::Text("%s %s", owner_pinned[id] ? "Pinned by" : "Auto-assigned to", dname.c_str());
-									ImGui::EndTooltip();
-								}
-							}
-						}
-					}
-
-					ImGui::EndPopup();
+			if (DrawVolumeTypeButton(row, scsi_info[i], row_h, ui_s)) {
+				selected_volume_idx_ = i;
+				if (!ctx.callbacks.read_only) {
+					ImGui::OpenPopup("##TypePopup");
 				}
 			}
+			DrawVolumeTypePopup(
+				rows, scsi_info, i, ctx.callbacks.read_only, ui_s,
+				[&](VolumeType new_type) {
+					selected_volume_idx_ = i;
+					if (row.type == new_type) {
+						return;
+					}
+					const auto &old_meta = VolumeTypeInfo(row.type);
+					const auto &new_meta = VolumeTypeInfo(new_type);
+					row.type = new_type;
+					if (!new_meta.is_scsi || !old_meta.is_scsi) {
+						row.scsi_id = -1;
+					}
+					if (new_meta.always_ro) {
+						row.read_only = true;
+					} else if (old_meta.always_ro) {
+						row.read_only = false;
+					}
+					commit_rows();
+					if (new_type == VolumeType::ScsiDisk) {
+						std::string warn = CheckScsiDiskFormatWarning(resolved);
+						if (!warn.empty()) {
+							SetFeedback(std::move(warn), FeedbackKind::Warning, 8.0);
+						}
+					} else if (copy_feedback_kind_ == FeedbackKind::Warning) {
+						ClearFeedback();
+					}
+				},
+				[&](int new_id) {
+					selected_volume_idx_ = i;
+					if (row.scsi_id != new_id) {
+						row.scsi_id = new_id;
+						commit_rows();
+					}
+				});
 
 			// Column 1: Volume Path (row selection + drag-drop + context menu)
 			ImGui::TableSetColumnIndex(1);
@@ -2253,14 +2258,13 @@ void ImGuiPrefsPanel::DrawVolumesTab(const DrawContext &ctx)
 				if (ImGui::MenuItem(kRevealInFileManagerLabel, nullptr, false, exists)) {
 					RevealInFileManager(resolved);
 				}
-				if (!ctx.callbacks.read_only && SupportsSparseBundle(row.type) &&
+				if (!ctx.callbacks.read_only && VolumeTypeInfo(row.type).supports_sparse &&
 				    (is_sparse || (is_reg_file && fsize > 0))) {
 					ImGui::Separator();
 					if (is_sparse && ImGui::MenuItem("Compact Sparse Bundle")) {
 						CompactSparseBundle(resolved);
 					} else if (!is_sparse && ImGui::MenuItem("Convert to Sparse Bundle...")) {
-						PrefsDocument::Entry formatted = FormatVolumeEntry(row);
-						OpenConvertDiskModal(formatted.key, formatted.value, resolved, fsize);
+						OpenConvertDiskModal(FormatVolumeEntry(row), resolved, fsize);
 					}
 				}
 				ImGui::EndPopup();
@@ -2289,12 +2293,12 @@ void ImGuiPrefsPanel::DrawVolumesTab(const DrawContext &ctx)
 				if (col_w > cb_w) {
 					ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (col_w - cb_w) * 0.5f);
 				}
-				const bool always_ro = IsAlwaysReadOnlyVolumeType(row.type);
+				const bool always_ro = VolumeTypeInfo(row.type).always_ro;
 				bool ro_val = always_ro ? true : row.read_only;
 				ImGui::BeginDisabled(always_ro);
 				if (ImGui::Checkbox("##ro", &ro_val) && !always_ro) {
 					row.read_only = ro_val;
-					commit_rows(boot_disk_row, boot_scsi_row);
+					commit_rows();
 				}
 				ImGui::EndDisabled();
 			}
@@ -2313,22 +2317,14 @@ void ImGuiPrefsPanel::DrawVolumesTab(const DrawContext &ctx)
 		rows.erase(rows.begin() + drag_src);
 		rows.insert(rows.begin() + drag_dst, std::move(moved));
 		selected_volume_idx_ = drag_dst;
-		auto shift_idx = [&](int idx) {
-			if (idx < 0) {
-				return -1;
-			}
-			if (idx == drag_src) {
-				return drag_dst;
-			}
-			if (drag_src < idx && idx <= drag_dst) {
-				return idx - 1;
-			}
-			if (drag_dst <= idx && idx < drag_src) {
-				return idx + 1;
-			}
-			return idx;
-		};
-		commit_rows(shift_idx(boot_disk_row), shift_idx(boot_scsi_row));
+		if (boot_row == drag_src) {
+			boot_row = drag_dst;
+		} else if (drag_src < boot_row && boot_row <= drag_dst) {
+			--boot_row;
+		} else if (drag_dst <= boot_row && boot_row < drag_src) {
+			++boot_row;
+		}
+		commit_rows();
 	}
 
 	auto pick_volume = [&](bool folder) {
@@ -2391,13 +2387,13 @@ void ImGuiPrefsPanel::DrawVolumesTab(const DrawContext &ctx)
 	if (ImGui::Button("Remove") && selected_volume_idx_ >= 0 && selected_volume_idx_ < static_cast<int>(rows.size())) {
 		const int rem = selected_volume_idx_;
 		rows.erase(rows.begin() + rem);
-		auto after_remove = [&](int idx) {
-			if (idx < 0 || idx == rem) {
-				return -1;
-			}
-			return (idx > rem) ? (idx - 1) : idx;
-		};
-		commit_rows(after_remove(boot_disk_row), after_remove(boot_scsi_row));
+		if (boot_row == rem) {
+			set_boot(-1, 0, 0);
+			boot_row = -1;
+		} else if (boot_row > rem) {
+			--boot_row;
+		}
+		commit_rows();
 		if (selected_volume_idx_ >= static_cast<int>(rows.size())) {
 			selected_volume_idx_ = static_cast<int>(rows.size()) - 1;
 		}
@@ -2405,12 +2401,12 @@ void ImGuiPrefsPanel::DrawVolumesTab(const DrawContext &ctx)
 	auto swap_rows = [&](int a, int b) {
 		std::swap(rows[a], rows[b]);
 		selected_volume_idx_ = b;
-		auto after_swap = [&](int idx) {
-			if (idx == a) { return b; }
-			if (idx == b) { return a; }
-			return idx;
-		};
-		commit_rows(after_swap(boot_disk_row), after_swap(boot_scsi_row));
+		if (boot_row == a) {
+			boot_row = b;
+		} else if (boot_row == b) {
+			boot_row = a;
+		}
+		commit_rows();
 	};
 	ImGui::SameLine();
 	ImGui::BeginDisabled(selected_volume_idx_ <= 0);
@@ -2445,7 +2441,7 @@ void ImGuiPrefsPanel::DrawVolumesTab(const DrawContext &ctx)
 	}
 	if (!ctx.bundle_dir.empty() && can_reveal && selected_volume_idx_ >= 0 &&
 	    selected_volume_idx_ < static_cast<int>(rows.size()) &&
-	    !IsAlwaysReadOnlyVolumeType(rows[selected_volume_idx_].type)) {
+	    !VolumeTypeInfo(rows[selected_volume_idx_].type).always_ro) {
 		const std::string &raw_path = rows[selected_volume_idx_].path;
 		if (!IsPathInsideBundle(ctx.bundle_dir, raw_path)) {
 			ImGui::SameLine();
@@ -2453,7 +2449,7 @@ void ImGuiPrefsPanel::DrawVolumesTab(const DrawContext &ctx)
 				std::string rel_name;
 				if (TryCopyIntoBundle(ctx.bundle_dir, ResolvePathInBundle(ctx.bundle_dir, raw_path), rel_name)) {
 					rows[selected_volume_idx_].path = rel_name;
-					commit_rows(boot_disk_row, boot_scsi_row);
+					commit_rows();
 				}
 			}
 		}
@@ -2464,68 +2460,8 @@ void ImGuiPrefsPanel::DrawVolumesTab(const DrawContext &ctx)
 
 	SectionHeader("Boot & Shared Folder");
 
-	{
-		std::string preview;
-		if (bootscsi >= 0 && bootscsi < kScsiMaxTargets) {
-			if (boot_scsi_row >= 0 && boot_scsi_row < static_cast<int>(rows.size())) {
-				preview = "SCSI " + std::to_string(bootscsi) + ": " + VolumeDisplayName(rows[boot_scsi_row].path);
-			} else {
-				preview = "SCSI ID " + std::to_string(bootscsi);
-			}
-		} else if (bootdriver == kCdromBootDriver) {
-			preview = "CD-ROM";
-		} else if (boot_disk_row >= 0 && boot_disk_row < static_cast<int>(rows.size())) {
-			preview = "Disk " + std::to_string(bootdrive) + ": " + VolumeDisplayName(rows[boot_disk_row].path);
-		} else if (bootdrive > 0) {
-			preview = "Drive #" + std::to_string(bootdrive);
-		} else {
-			preview = "Any (Default)";
-		}
-
-		ImGui::SetNextItemWidth(300.0f * ui_s);
-		if (ImGui::BeginCombo("Boot From", preview.c_str())) {
-			const bool is_any = (bootscsi < 0 && bootdriver == 0 && bootdrive == 0);
-			if (ImGui::Selectable("Any (Default)", is_any)) {
-				doc.SetInt("bootscsi", -1);
-				doc.SetInt("bootdriver", 0);
-				doc.SetInt("bootdrive", 0);
-			}
-			if (!nocdrom || (bootscsi < 0 && bootdriver == kCdromBootDriver)) {
-				if (ImGui::Selectable("CD-ROM", bootscsi < 0 && bootdriver == kCdromBootDriver)) {
-					doc.SetInt("bootscsi", -1);
-					doc.SetInt("bootdriver", kCdromBootDriver);
-					doc.SetInt("bootdrive", 0);
-					doc.SetBool("nocdrom", false);
-				}
-			}
-			int disk_ord = 0;
-			for (int i = 0; i < static_cast<int>(rows.size()); ++i) {
-				if (rows[i].type == VolumeType::Disk) {
-					++disk_ord;
-					std::string label = "Disk " + std::to_string(disk_ord) + ": " + VolumeDisplayName(rows[i].path);
-					ImGui::PushID(i);
-					if (ImGui::Selectable(label.c_str(), bootscsi < 0 && bootdriver == 0 && bootdrive == disk_ord)) {
-						doc.SetInt("bootscsi", -1);
-						doc.SetInt("bootdriver", 0);
-						doc.SetInt("bootdrive", disk_ord);
-					}
-					ImGui::PopID();
-				} else if (IsScsiVolumeType(rows[i].type) && scsi_info[i].resolved_id >= 0) {
-					const int sid = scsi_info[i].resolved_id;
-					std::string label = "SCSI " + std::to_string(sid) + ": " + VolumeDisplayName(rows[i].path);
-					ImGui::PushID(i);
-					if (ImGui::Selectable(label.c_str(), bootscsi == sid)) {
-						doc.SetInt("bootscsi", sid);
-						doc.SetInt("bootdriver", 0);
-						doc.SetInt("bootdrive", 0);
-					}
-					ImGui::PopID();
-				}
-			}
-			ImGui::EndCombo();
-		}
-		HelpMarker("Select the startup volume. Choosing a SCSI device sets 'bootscsi' and syncs with Mac OS's Startup Disk control panel.");
-	}
+	DrawBootFromCombo(doc, rows, scsi_info, boot_row, boot_is_scsi,
+	                  bootscsi, bootdriver, bootdrive, nocdrom, ui_s, set_boot);
 
 	{
 		bool prev_nocdrom = doc.GetBool("nocdrom", false);
@@ -3404,7 +3340,7 @@ void ImGuiPrefsPanel::DrawConvertDiskModal(const DrawContext &ctx)
 		return;
 	}
 	const float ui_s = ImGui::GetFontSize() / 15.0f;
-	VolumeRow orig_row = ParseVolumeEntry({convert_->orig_key, convert_->orig_entry});
+	VolumeRow orig_row = ParseVolumeEntry(convert_->orig_entry);
 	std::string src_path = StripTrailingPathSlashes(ResolvePathInBundle(ctx.bundle_dir, orig_row.path));
 
 	// Frame-sliced conversion: process 4 MB chunks for up to ~25 ms per frame
@@ -3433,9 +3369,7 @@ void ImGuiPrefsPanel::DrawConvertDiskModal(const DrawContext &ctx)
 		if (convert_->dst_disk && convert_->bytes_done >= convert_->bytes_total) {
 			convert_->ResetIO(/*remove_partial=*/false);
 			auto entries = ctx.doc->GetEntriesForKeys(VolumePrefKeys());
-			auto it = std::find_if(entries.begin(), entries.end(), [&](const PrefsDocument::Entry &e) {
-				return e.key == convert_->orig_key && e.value == convert_->orig_entry;
-			});
+			auto it = std::find(entries.begin(), entries.end(), convert_->orig_entry);
 			bool replaced = false;
 			if (it != entries.end()) {
 				orig_row.path = MakeRelativeToBundle(ctx.bundle_dir, convert_->dst_path);
