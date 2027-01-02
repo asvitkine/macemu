@@ -233,7 +233,30 @@ static void read_toc(cdrom_drive_info &info)
 {
 	// Read TOC
 	memset(info.toc, 0, sizeof(info.toc));
-	SysCDReadTOC(info.fh, info.toc);
+	if (!SysCDReadTOC(info.fh, info.toc)) {
+		memset(info.toc, 0, sizeof(info.toc));
+		// Plain disc images (.iso, .toast) have no TOC; synthesize a single data
+		// track matching the file size so Mac OS does not mistake an ISO 9660
+		// image for an audio CD.
+		loff_t blocks = SysGetFileSize(info.fh) / 2048;
+		if (blocks > 449849) {
+			blocks = 449849;	// 99:59:74 (max MSF lead-out representable in a TOC)
+		}
+		if (blocks > 0) {
+			const uint32 end = static_cast<uint32>(blocks);
+			const uint32 at[2] = { 150, end + 150 };	// Standard 2-second pregap
+			info.toc[1] = 2 + 2 * 8;
+			info.toc[2] = info.toc[3] = 1;				// First and last track
+			for (int i = 0; i < 2; i++) {
+				uint8 *t = info.toc + 4 + 8 * i;
+				t[1] = 0x14;							// Data track
+				t[2] = i ? 0xaa : 1;					// Track 1, then lead-out
+				t[5] = at[i] / (60 * 75);
+				t[6] = (at[i] / 75) % 60;
+				t[7] = at[i] % 75;
+			}
+		}
+	}
 	
 #if DEBUG
 	// Dump TOC for debugging
