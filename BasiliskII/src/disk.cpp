@@ -506,6 +506,9 @@ int16 DiskStatus(uint32 pb, uint32 dce)
 
 	// Drive-specific codes
 	switch (code) {
+		case 6:		// Return format list (floppy-only; not applicable to hard disks)
+			return statusErr;
+
 		case 8:		// Get drive status
 			Mac2Mac_memcpy(pb + csParam, info->status, 22);
 			return noErr;
