@@ -24,7 +24,7 @@
 const int CDROMRefNum = -62;			// RefNum of driver
 const uint16 CDROMDriverFlags = 0x6d04;	// Driver flags
 
-extern const uint8 CDROMIcon[258];		// Icon data (copied to ROM by PatchROM())
+extern const uint8 CDROMIcon[263];		// Icon data (copied to ROM by PatchROM())
 
 extern uint32 CDROMIconAddr;			// Icon address (Mac address space, set by PatchROM())
 

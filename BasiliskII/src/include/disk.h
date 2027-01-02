@@ -24,7 +24,7 @@
 const int DiskRefNum = -63;				// RefNum of driver
 const uint16 DiskDriverFlags = 0x6f04;	// Driver flags
 
-extern const uint8 DiskIcon[258];		// Icon data (copied to ROM by PatchROM())
+extern const uint8 DiskIcon[266];		// Icon data (copied to ROM by PatchROM())
 
 extern uint32 DiskIconAddr;				// Icon address (Mac address space, set by PatchROM())
 
