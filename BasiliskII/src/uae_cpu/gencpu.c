@@ -1253,7 +1253,9 @@ static void gen_opcode (unsigned long int opcode)
 	    printf ("\telse if ((format & 0xF000) == 0x9000) { m68k_areg(regs, 7) += 12; break; }\n");
 	    printf ("\telse if ((format & 0xF000) == 0xa000) { m68k_areg(regs, 7) += 24; break; }\n");
 	    printf ("\telse if ((format & 0xF000) == 0xb000) { m68k_areg(regs, 7) += 84; break; }\n");
-	    printf ("\telse { Exception(14,0); goto %s; }\n", endlabelstr);
+	    /* A format error leaves the bad frame on the stack; the 68030 also
+	       stacks its SR without the trace bits (as in fs-uae) */
+	    printf ("\telse { m68k_areg(regs, 7) -= 8; if (CPUType == 3) { regs.t1 = regs.t0 = 0; } Exception(14,0); goto %s; }\n", endlabelstr);
 	    printf ("\tregs.sr = newsr; MakeFromSR();\n}\n");
 	    pop_braces (old_brace_level);
 	    printf ("\tregs.sr = newsr; MakeFromSR();\n");
@@ -1276,6 +1278,8 @@ static void gen_opcode (unsigned long int opcode)
      case i_LINK:
 	genamode (Apdi, "7", sz_long, "old", 2, 0);
 	genamode (curi->smode, "srcreg", sz_long, "src", 1, 0);
+	/* LINK A7: only the 68040 pushes the decremented value */
+	printf ("\tif (srcreg == 7 && CPUType != 4) { src += 4; }\n");
 	genastore ("src", Apdi, "7", sz_long, "old");
 	genastore ("m68k_areg(regs, 7)", curi->smode, "srcreg", sz_long, "src");
 	genamode (curi->dmode, "dstreg", curi->size, "offs", 1, 0);
