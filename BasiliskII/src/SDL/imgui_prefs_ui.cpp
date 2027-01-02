@@ -236,6 +236,17 @@ static bool IsRawDiskExtension(const std::string &ext)
 	       ext == ".hda" || ext == ".hdv" || ext == ".raw" || ext == ".dmg";
 }
 
+static bool IsCdromExtension(const std::string &ext, bool include_bin = false)
+{
+	return ext == ".iso" || ext == ".toast" || ext == ".cdr" || ext == ".cue" ||
+	       (include_bin && ext == ".bin");
+}
+
+static bool IsFloppyExtension(const std::string &ext)
+{
+	return ext == ".flp" || ext == ".image";
+}
+
 static bool IsSparseBundleImage(const std::string &path, uint64_t *size_out = nullptr)
 {
 	std::string clean = StripTrailingPathSlashes(path);
@@ -510,16 +521,64 @@ bool PrefsDocument::SaveToFile(const std::string &path) const
 	return f.good();
 }
 
+static constexpr int kScsiMaxTargets = 7;
+
+enum class VolumeType {
+	Disk = 0,
+	Cdrom,
+	Floppy,
+	ScsiDisk,
+	ScsiCdrom
+};
+
+struct VolumeTypeMeta {
+	VolumeType type;
+	const char *key;
+	const char *label;
+	ImU32 dot_color;
+	bool is_scsi;
+	bool always_ro;
+	bool supports_sparse;
+};
+
+static const VolumeTypeMeta kVolumeTypes[] = {
+	{VolumeType::Disk,      "disk",      "Disk",        IM_COL32(59, 130, 246, 255),  false, false, true},
+	{VolumeType::Cdrom,     "cdrom",     "CD-ROM",      IM_COL32(20, 184, 166, 255),  false, true,  false},
+	{VolumeType::Floppy,    "floppy",    "Floppy",      IM_COL32(245, 158, 11, 255),  false, false, false},
+	{VolumeType::ScsiDisk,  "scsidisk",  "SCSI Disk",   IM_COL32(168, 85, 247, 255),  true,  false, true},
+	{VolumeType::ScsiCdrom, "scsicdrom", "SCSI CD-ROM", IM_COL32(192, 132, 252, 255), true,  true,  false},
+};
+
 const std::vector<std::string> &VolumePrefKeys()
 {
-	static const std::vector<std::string> kKeys = {"disk", "floppy", "cdrom", "scsidisk", "scsicdrom"};
+	static const std::vector<std::string> kKeys = [] {
+		std::vector<std::string> out;
+		for (const auto &meta : kVolumeTypes) {
+			out.emplace_back(meta.key);
+		}
+		return out;
+	}();
 	return kKeys;
+}
+
+int StripScsiIdPrefix(std::string &s)
+{
+	if (s.size() >= 2 && s[0] >= '0' && s[0] < '0' + kScsiMaxTargets && s[1] == ':') {
+		int id = s[0] - '0';
+		s.erase(0, 2);
+		return id;
+	}
+	return -1;
 }
 
 static bool IsVolumePrefKey(std::string_view key)
 {
-	return key == "disk" || key == "floppy" || key == "cdrom" ||
-	       key == "scsidisk" || key == "scsicdrom";
+	for (const auto &meta : kVolumeTypes) {
+		if (key == meta.key) {
+			return true;
+		}
+	}
+	return false;
 }
 
 static void LoadDescList(PrefsDocument &doc, const prefs_desc *list)
@@ -1146,16 +1205,6 @@ static bool IsPathInsideBundle(const std::string &bundle_dir, const std::string 
 	return !Utf8ToPath(rel).is_absolute();
 }
 
-static constexpr int kScsiMaxTargets = 7;
-
-enum class VolumeType {
-	Disk = 0,
-	Cdrom,
-	Floppy,
-	ScsiDisk,
-	ScsiCdrom
-};
-
 struct VolumeRow {
 	VolumeType type = VolumeType::Disk;
 	int scsi_id = -1; // -1 = Auto, 0..6 = explicit SCSI ID
@@ -1167,24 +1216,6 @@ struct ScsiSlotInfo {
 	int resolved_id = -1;
 	bool duplicate = false;
 	bool bus_full = false;
-};
-
-struct VolumeTypeMeta {
-	VolumeType type;
-	const char *key;
-	const char *label;
-	ImU32 dot_color;
-	bool is_scsi;
-	bool always_ro;
-	bool supports_sparse;
-};
-
-static const VolumeTypeMeta kVolumeTypes[] = {
-	{VolumeType::Disk,      "disk",      "Disk",        IM_COL32(59, 130, 246, 255),  false, false, true},
-	{VolumeType::Cdrom,     "cdrom",     "CD-ROM",      IM_COL32(20, 184, 166, 255),  false, true,  false},
-	{VolumeType::Floppy,    "floppy",    "Floppy",      IM_COL32(245, 158, 11, 255),  false, false, false},
-	{VolumeType::ScsiDisk,  "scsidisk",  "SCSI Disk",   IM_COL32(168, 85, 247, 255),  true,  false, true},
-	{VolumeType::ScsiCdrom, "scsicdrom", "SCSI CD-ROM", IM_COL32(192, 132, 252, 255), true,  true,  false},
 };
 
 static const VolumeTypeMeta &VolumeTypeInfo(VolumeType type)
@@ -1209,12 +1240,10 @@ static VolumeRow ParseVolumeEntry(const PrefsDocument::Entry &e)
 	row.type = VolumeTypeFromKey(e.key);
 	const auto &meta = VolumeTypeInfo(row.type);
 	std::string s = e.value;
-	if (meta.is_scsi && s.size() >= 2 &&
-	    s[0] >= '0' && s[0] < '0' + kScsiMaxTargets && s[1] == ':') {
-		row.scsi_id = s[0] - '0';
-		s.erase(0, 2);
+	if (meta.is_scsi) {
+		row.scsi_id = StripScsiIdPrefix(s);
 	}
-	if (!s.empty() && s[0] == '*') {
+	if (row.type != VolumeType::Cdrom && !s.empty() && s[0] == '*') {
 		row.read_only = true;
 		s.erase(0, 1);
 	}
@@ -1301,10 +1330,10 @@ static VolumeType DetectVolumeTypeFromPath(const std::string &resolved_path)
 	}
 	fs::path p = Utf8ToPath(clean);
 	std::string ext = ToLowerAscii(p.extension().u8string());
-	if (ext == ".iso" || ext == ".toast" || ext == ".cdr" || ext == ".cue" || ext == ".bin") {
+	if (IsCdromExtension(ext, /*include_bin=*/true)) {
 		return VolumeType::Cdrom;
 	}
-	if (ext == ".flp" || ext == ".image") {
+	if (IsFloppyExtension(ext)) {
 		return VolumeType::Floppy;
 	}
 	if (ext == ".img") {
@@ -1324,7 +1353,7 @@ static bool AppendVolumeIfUnique(PrefsDocument &doc, const std::string &bundle_d
 	auto entries = doc.GetEntriesForKeys(VolumePrefKeys());
 	for (const auto &e : entries) {
 		VolumeRow r = ParseVolumeEntry(e);
-		if (r.path == rel) {
+		if (StripTrailingPathSlashes(r.path) == rel) {
 			return false;
 		}
 	}
@@ -1360,9 +1389,9 @@ bool AttachDroppedMediaToPrefs(PrefsDocument &doc,
 	std::string name_lc = ToLowerAscii(p.filename().u8string());
 	std::string rel = MakeRelativeToBundle(bundle_dir, clean);
 
-	const bool is_floppy = !is_sparse && (ext == ".flp" || ext == ".image");
+	const bool is_floppy = !is_sparse && IsFloppyExtension(ext);
 	const bool is_disk = is_sparse || IsRawDiskExtension(ext);
-	const bool is_cdrom = !is_sparse && (ext == ".iso" || ext == ".toast" || ext == ".cdr" || ext == ".cue");
+	const bool is_cdrom = !is_sparse && IsCdromExtension(ext);
 	const bool is_rom = !is_sparse && (ext == ".rom" || name_lc == "rom" || name_lc == "mac os rom" ||
 	                     name_lc == "macos rom" || name_lc == "newworld86.rom");
 
@@ -1857,7 +1886,7 @@ static bool DrawVolumeTypeButton(const VolumeRow &row, const ScsiSlotInfo &si, f
 	const float cy = (p0.y + p1.y) * 0.5f;
 	const float dot_r = 3.5f * ui_s;
 	const float dot_x = p0.x + 8.0f * ui_s + dot_r;
-	dl->AddCircleFilled(ImVec2(dot_x, cy), dot_r, meta.dot_color);
+	dl->AddCircleFilled(ImVec2(dot_x, cy), dot_r, ImGui::GetColorU32(ImGui::ColorConvertU32ToFloat4(meta.dot_color)));
 
 	const ImU32 text_col = err_type ? ImGui::GetColorU32(ColorError())
 	                     : (warn_type ? ImGui::GetColorU32(ColorWarning())
@@ -2119,8 +2148,7 @@ void ImGuiPrefsPanel::DrawVolumesTab(const DrawContext &ctx)
 			bootdrive = ord;
 			doc.SetInt("bootdrive", ord);
 		} else {
-			bootdrive = 0;
-			doc.SetInt("bootdrive", 0);
+			set_boot(-1, 0, 0);
 			boot_row = -1;
 		}
 	};
@@ -2197,11 +2225,9 @@ void ImGuiPrefsPanel::DrawVolumesTab(const DrawContext &ctx)
 						row.read_only = false;
 					}
 					commit_rows();
-					if (new_type == VolumeType::ScsiDisk) {
-						std::string warn = CheckScsiDiskFormatWarning(resolved);
-						if (!warn.empty()) {
-							SetFeedback(std::move(warn), FeedbackKind::Warning, 8.0);
-						}
+					std::string warn = (new_type == VolumeType::ScsiDisk) ? CheckScsiDiskFormatWarning(resolved) : std::string();
+					if (!warn.empty()) {
+						SetFeedback(std::move(warn), FeedbackKind::Warning, 8.0);
 					} else if (copy_feedback_kind_ == FeedbackKind::Warning) {
 						ClearFeedback();
 					}
@@ -2398,6 +2424,7 @@ void ImGuiPrefsPanel::DrawVolumesTab(const DrawContext &ctx)
 			selected_volume_idx_ = static_cast<int>(rows.size()) - 1;
 		}
 	}
+	ImGui::EndDisabled();
 	auto swap_rows = [&](int a, int b) {
 		std::swap(rows[a], rows[b]);
 		selected_volume_idx_ = b;
@@ -2454,7 +2481,6 @@ void ImGuiPrefsPanel::DrawVolumesTab(const DrawContext &ctx)
 			}
 		}
 	}
-	ImGui::EndDisabled();
 
 	DrawCopyFeedback();
 

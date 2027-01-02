@@ -65,6 +65,7 @@ bool AttachDroppedMediaToPrefs(PrefsDocument &doc,
                                std::string *status_out = nullptr);
 
 const std::vector<std::string> &VolumePrefKeys();
+int StripScsiIdPrefix(std::string &s);
 
 // In-memory representation of a macemu prefs file (compatible with both Basilisk II & SheepShaver).
 // Preserves order and unknown keys on file round-trip.

@@ -526,13 +526,9 @@ static void TransformPrefsPaths(PrefsDocument &doc, Fn &&fn)
 	for (auto &e : entries) {
 		const bool is_scsi = (e.key == "scsidisk" || e.key == "scsicdrom");
 		const bool allow_ro = (e.key != "cdrom");
-		std::string scsi_prefix;
 		std::string val = e.value;
-		if (is_scsi && val.size() >= 2 && val[0] >= '0' && val[0] <= '6' && val[1] == ':') {
-			scsi_prefix = val.substr(0, 2);
-			val.erase(0, 2);
-		}
-		std::string updated = scsi_prefix + fn(val, allow_ro);
+		const int scsi_id = is_scsi ? StripScsiIdPrefix(val) : -1;
+		std::string updated = (scsi_id >= 0 ? (std::to_string(scsi_id) + ":") : "") + fn(val, allow_ro);
 		if (updated != e.value) {
 			e.value = std::move(updated);
 			changed = true;

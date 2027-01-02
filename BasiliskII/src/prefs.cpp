@@ -486,22 +486,28 @@ static bool is_volume_pref_key(const char *name)
 	       !strcmp(name, "scsidisk") || !strcmp(name, "scsicdrom");
 }
 
+static void write_volume_prefs(FILE *f)
+{
+	for (prefs_node *p = the_prefs; p != NULL; p = p->next) {
+		if (p->type == TYPE_STRING && p->name && p->data && is_volume_pref_key(p->name)) {
+			fprintf(f, "%s %s\n", p->name, static_cast<const char *>(p->data));
+		}
+	}
+}
+
 static void write_prefs(FILE *f, const prefs_desc *list, bool *wrote_volumes = NULL)
 {
 	while (list->type != TYPE_ANY) {
+		if (wrote_volumes && is_volume_pref_key(list->name)) {
+			if (!*wrote_volumes) {
+				*wrote_volumes = true;
+				write_volume_prefs(f);
+			}
+			list++;
+			continue;
+		}
 		switch (list->type) {
 			case TYPE_STRING: {
-				if (wrote_volumes && is_volume_pref_key(list->name)) {
-					if (!*wrote_volumes) {
-						*wrote_volumes = true;
-						for (prefs_node *p = the_prefs; p != NULL; p = p->next) {
-							if (p->type == TYPE_STRING && p->name && p->data && is_volume_pref_key(p->name)) {
-								fprintf(f, "%s %s\n", p->name, static_cast<const char *>(p->data));
-							}
-						}
-					}
-					break;
-				}
 				int index = 0;
 				const char *str;
 				while ((str = PrefsFindString(list->name, index++)) != NULL)
