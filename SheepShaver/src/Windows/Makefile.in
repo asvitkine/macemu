@@ -123,18 +123,20 @@ depend dep:
 	# Manually process emitted obj targets to take out extra directory layers
 	makedepend $(CPPFLAGS) -pobj/ -Y. $(SRCS) -f- 2>/dev/null | sed 's#^obj/.*/\(.*\.o\):#obj/\1:#' >> Makefile
 
+DEPFLAGS = -MMD -MP -MF $@.d
+
 $(OBJ_DIR)/%.ho : %.c
-	$(HOST_CC) $(CPPFLAGS) $(DEFS) $(HOST_CFLAGS) -c $< -o $@
+	$(HOST_CC) $(CPPFLAGS) $(DEFS) $(HOST_CFLAGS) $(DEPFLAGS) -c $< -o $@
 $(OBJ_DIR)/%.ho : %.cpp
-	$(HOST_CXX) $(CPPFLAGS) $(DEFS) $(HOST_CXXFLAGS) -c $< -o $@
+	$(HOST_CXX) $(CPPFLAGS) $(DEFS) $(HOST_CXXFLAGS) $(DEPFLAGS) -c $< -o $@
 $(OBJ_DIR)/slirp-%.o : ../slirp/%.c
-	$(CC) $(CPPFLAGS) $(DEFS) $(CFLAGS) $(SLIRP_CFLAGS) -c $< -o $@
+	$(CC) $(CPPFLAGS) $(DEFS) $(CFLAGS) $(SLIRP_CFLAGS) $(DEPFLAGS) -c $< -o $@
 $(OBJ_DIR)/%.o : %.c
-	$(CC) $(CPPFLAGS) $(DEFS) $(CFLAGS) -c $< -o $@
+	$(CC) $(CPPFLAGS) $(DEFS) $(CFLAGS) $(DEPFLAGS) -c $< -o $@
 $(OBJ_DIR)/%.o : %.cpp
-	$(CXX) $(CPPFLAGS) $(DEFS) $(CXXFLAGS) -c $< -o $@
+	$(CXX) $(CPPFLAGS) $(DEFS) $(CXXFLAGS) $(DEPFLAGS) -c $< -o $@
 $(OBJ_DIR)/%.o : %.mm
-	$(CXX) $(CPPFLAGS) $(DEFS) $(CXXFLAGS) -c $< -o $@
+	$(CXX) $(CPPFLAGS) $(DEFS) $(CXXFLAGS) $(DEPFLAGS) -c $< -o $@
 $(OBJ_DIR)/%.o : %.S
 	$(CPP) $(CPPFLAGS) -D__ASSEMBLY__ $< -o $*.out.s
 	$(AS) $(ASFLAGS) -o $@ $*.out.s
@@ -149,8 +151,8 @@ kpxsrcdir = ../kpx_cpu/src
 GENEXECPL = $(kpxsrcdir)/cpu/ppc/genexec.pl
 
 $(OBJ_DIR)/ppc-execute.o: ppc-execute-impl.cpp
-ppc-execute-impl.cpp: $(kpxsrcdir)/cpu/ppc/ppc-decode.cpp $(GENEXECPL)
-	$(CXX) -E $(CPPFLAGS) -DGENEXEC $< | $(PERL) $(GENEXECPL) > $@
+ppc-execute-impl.cpp: $(kpxsrcdir)/cpu/ppc/ppc-decode.cpp $(GENEXECPL) | $(OBJ_DIR)
+	$(CXX) -E $(CPPFLAGS) -MMD -MP -MT $@ -MF $(OBJ_DIR)/ppc-execute-impl.d -DGENEXEC $< | $(PERL) $(GENEXECPL) > $@
 
 # PowerPC CPU tester
 TESTSRCS_ = mathlib/ieeefp.cpp mathlib/mathlib.cpp cpu/ppc/ppc-cpu.cpp cpu/ppc/ppc-decode.cpp cpu/ppc/ppc-execute.cpp cpu/ppc/ppc-translate.cpp test/test-powerpc.cpp $(MONSRCS) vm_alloc.cpp utils/utils-cpuinfo.cpp
@@ -166,10 +168,12 @@ endef
 TESTOBJS  = $(TESTSRCS_LIST_TO_OBJS)
 
 $(OBJ_DIR)/test-powerpc.o: $(kpxsrcdir)/test/test-powerpc.cpp
-	$(HOST_CXX) $(CPPFLAGS) $(DEFS) $(CXXFLAGS) -DEMU_KHEPERIX -c $< -o $@
+	$(HOST_CXX) $(CPPFLAGS) $(DEFS) $(CXXFLAGS) $(DEPFLAGS) -DEMU_KHEPERIX -c $< -o $@
 
 test-powerpc.exe: $(TESTOBJS)
 	$(HOST_CXX) -o $@ $(LDFLAGS) $(TESTOBJS) -mconsole
+
+-include $(wildcard $(OBJ_DIR)/*.d)
 
 #-------------------------------------------------------------------------
 # DO NOT DELETE THIS LINE -- make depend depends on it.

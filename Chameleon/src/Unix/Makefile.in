@@ -192,8 +192,9 @@ universal_app:
 # -------------------------------------------------------------------------
 # Compile rules: COMMON
 # -------------------------------------------------------------------------
-COMPILE_COMMON_CXX = $(CXX) $(CPPFLAGS) $(COMMON_INC) $(COMMON_DEFS) $(CXXFLAGS) -c $< -o $@
-COMPILE_COMMON_CC  = $(CC)  $(CPPFLAGS) $(COMMON_INC) $(COMMON_DEFS) $(CFLAGS) -c $< -o $@
+DEPFLAGS = -MMD -MP -MF $@.d
+COMPILE_COMMON_CXX = $(CXX) $(CPPFLAGS) $(COMMON_INC) $(COMMON_DEFS) $(CXXFLAGS) $(DEPFLAGS) -c $< -o $@
+COMPILE_COMMON_CC  = $(CC)  $(CPPFLAGS) $(COMMON_INC) $(COMMON_DEFS) $(CFLAGS) $(DEPFLAGS) -c $< -o $@
 
 $(OBJ_COMMON)/chameleon_icon.o: chameleon_icon_data.h
 $(OBJ_COMMON)/chameleon_icon_macos.o: chameleon_icon_data.h
@@ -224,8 +225,8 @@ $(OBJ_COMMON)/slirp_%.o: $(B2_SRC)/slirp/%.c | $(OBJ_COMMON) ; $(COMPILE_COMMON_
 # Compile rules: B2 core + UAE 68k codegen
 # -------------------------------------------------------------------------
 B2_CXXFLAGS    = $(CXXFLAGS) -fwrapv
-COMPILE_B2_CXX = $(CXX) $(CPPFLAGS) $(B2_INC) $(B2_DEFS) $(B2_CXXFLAGS) -c $< -o $@
-COMPILE_B2_CC  = $(CC)  $(CPPFLAGS) $(B2_INC) $(B2_DEFS) $(CFLAGS) -c $< -o $@
+COMPILE_B2_CXX = $(CXX) $(CPPFLAGS) $(B2_INC) $(B2_DEFS) $(B2_CXXFLAGS) $(DEPFLAGS) -c $< -o $@
+COMPILE_B2_CC  = $(CC)  $(CPPFLAGS) $(B2_INC) $(B2_DEFS) $(CFLAGS) $(DEPFLAGS) -c $< -o $@
 
 $(OBJ_B2)/b2_bridge.o: $(CH_SRC)/b2_bridge.cpp | $(OBJ_B2) ; $(COMPILE_B2_CXX)
 $(OBJ_B2)/%.o: $(B2_SRC)/%.cpp | $(OBJ_B2) ; $(COMPILE_B2_CXX)
@@ -238,13 +239,13 @@ $(OBJ_B2)/fpu_uae.o: $(B2_SRC)/uae_cpu/fpu/fpu_uae.cpp | $(OBJ_B2) ; $(COMPILE_B
 HOST_B2_DEFS = -DHAVE_CONFIG_H -DCHAMELEON_UNIFIED $(OS_DEFINES) -DDIRECT_ADDRESSING -DFPU_UAE
 
 $(OBJ_B2)/host_build68k.o: $(B2_SRC)/uae_cpu/build68k.c | $(OBJ_B2)
-	$(BUILD_CC) $(B2_INC) $(HOST_B2_DEFS) -O2 -c $< -o $@
+	$(BUILD_CC) $(B2_INC) $(HOST_B2_DEFS) -O2 $(DEPFLAGS) -c $< -o $@
 $(OBJ_B2)/host_gencpu.o: $(B2_SRC)/uae_cpu/gencpu.c | $(OBJ_B2)
-	$(BUILD_CC) $(B2_INC) $(HOST_B2_DEFS) -O2 -c $< -o $@
+	$(BUILD_CC) $(B2_INC) $(HOST_B2_DEFS) -O2 $(DEPFLAGS) -c $< -o $@
 $(OBJ_B2)/host_readcpu.o: $(B2_SRC)/uae_cpu/readcpu.cpp | $(OBJ_B2)
-	$(BUILD_CXX) $(B2_INC) $(HOST_B2_DEFS) -O2 -std=c++17 -c $< -o $@
+	$(BUILD_CXX) $(B2_INC) $(HOST_B2_DEFS) -O2 -std=c++17 $(DEPFLAGS) -c $< -o $@
 $(OBJ_B2)/host_cpudefs.o: cpudefs.cpp | $(OBJ_B2)
-	$(BUILD_CXX) $(B2_INC) $(HOST_B2_DEFS) -O2 -std=c++17 -c $< -o $@
+	$(BUILD_CXX) $(B2_INC) $(HOST_B2_DEFS) -O2 -std=c++17 $(DEPFLAGS) -c $< -o $@
 
 $(OBJ_B2)/build68k$(EXEEXT): $(OBJ_B2)/host_build68k.o
 	$(BUILD_CC) -o $@ $<
@@ -261,19 +262,19 @@ $(OBJ_B2)/cpudefs.o: cpudefs.cpp | $(OBJ_B2) ; $(COMPILE_B2_CXX)
 $(OBJ_B2)/cpustbl.o: cpustbl.cpp cputbl.h | $(OBJ_B2) ; $(COMPILE_B2_CXX)
 $(OBJ_B2)/newcpu.o: $(B2_SRC)/uae_cpu/newcpu.cpp cputbl.h | $(OBJ_B2) ; $(COMPILE_B2_CXX)
 $(OBJ_B2)/cpuemu%.o: cpuemu.cpp cputbl.h | $(OBJ_B2)
-	$(CXX) $(CPPFLAGS) $(B2_INC) $(B2_DEFS) -DPART_$* $(B2_CXXFLAGS) -c $< -o $@
+	$(CXX) $(CPPFLAGS) $(B2_INC) $(B2_DEFS) -DPART_$* $(B2_CXXFLAGS) $(DEPFLAGS) -c $< -o $@
 
 # -------------------------------------------------------------------------
 # Compile rules: SS core + KPX PPC + gfxaccel
 # -------------------------------------------------------------------------
-COMPILE_SS_CXX = $(CXX) $(CPPFLAGS) $(SS_INC) $(SS_DEFS) $(CXXFLAGS) -c $< -o $@
-COMPILE_SS_CC  = $(CC)  $(CPPFLAGS) $(SS_INC) $(SS_DEFS) $(CFLAGS) -c $< -o $@
+COMPILE_SS_CXX = $(CXX) $(CPPFLAGS) $(SS_INC) $(SS_DEFS) $(CXXFLAGS) $(DEPFLAGS) -c $< -o $@
+COMPILE_SS_CC  = $(CC)  $(CPPFLAGS) $(SS_INC) $(SS_DEFS) $(CFLAGS) $(DEPFLAGS) -c $< -o $@
 
 $(OBJ_SS)/ss_bridge.o: $(CH_SRC)/ss_bridge.cpp | $(OBJ_SS) ; $(COMPILE_SS_CXX)
 $(OBJ_SS)/%.o: $(SS_SRC)/%.cpp | $(OBJ_SS) ; $(COMPILE_SS_CXX)
 $(OBJ_SS)/%.o: $(SS_SRC)/Unix/%.cpp | $(OBJ_SS) ; $(COMPILE_SS_CXX)
 $(OBJ_SS)/%.o: $(SS_SRC)/Unix/%.S | $(OBJ_SS)
-	$(CC) $(CPPFLAGS) $(SS_INC) $(SS_DEFS) $(CFLAGS) -D__ASSEMBLY__ -c $< -o $@
+	$(CC) $(CPPFLAGS) $(SS_INC) $(SS_DEFS) $(CFLAGS) $(DEPFLAGS) -D__ASSEMBLY__ -c $< -o $@
 $(OBJ_SS)/%.o: $(B2_SRC)/Unix/%.cpp | $(OBJ_SS) ; $(COMPILE_SS_CXX)
 $(OBJ_SS)/%.o: $(B2_SRC)/SDL/%.cpp | $(OBJ_SS) ; $(COMPILE_SS_CXX)
 $(OBJ_SS)/%.o: $(SS_SRC)/kpx_cpu/%.cpp | $(OBJ_SS) ; $(COMPILE_SS_CXX)
@@ -287,8 +288,8 @@ $(OBJ_SS)/gfx_%.o: $(SS_SRC)/gfxaccel/gl/%.cpp | $(OBJ_SS) ; $(COMPILE_SS_CXX)
 $(OBJ_SS)/gfx_%.o: $(SS_SRC)/gfxaccel/sdl/%.cpp | $(OBJ_SS) ; $(COMPILE_SS_CXX)
 
 GENEXECPL = $(SS_SRC)/kpx_cpu/src/cpu/ppc/genexec.pl
-ppc-execute-impl.cpp: $(SS_SRC)/kpx_cpu/src/cpu/ppc/ppc-decode.cpp $(GENEXECPL)
-	$(CXX) -E $(CPPFLAGS) $(SS_INC) $(SS_DEFS) -DGENEXEC $< | $(PERL) $(GENEXECPL) > $@
+ppc-execute-impl.cpp: $(SS_SRC)/kpx_cpu/src/cpu/ppc/ppc-decode.cpp $(GENEXECPL) | $(OBJ_SS)
+	$(CXX) -E $(CPPFLAGS) $(SS_INC) $(SS_DEFS) -MMD -MP -MT $@ -MF $(OBJ_SS)/ppc-execute-impl.d -DGENEXEC $< | $(PERL) $(GENEXECPL) > $@
 $(OBJ_SS)/ppc-execute.o: ppc-execute-impl.cpp
 
 clean:
@@ -296,3 +297,5 @@ clean:
 
 distclean: clean
 	rm -rf autom4te.cache Makefile config.cache config.*.cache config.log config.status config.h
+
+-include $(wildcard $(OBJ_COMMON)/*.d $(OBJ_B2)/*.d $(OBJ_SS)/*.d)
